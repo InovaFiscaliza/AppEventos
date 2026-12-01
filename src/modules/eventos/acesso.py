@@ -2,9 +2,6 @@
 
 from contextlib import closing
 from dataclasses import dataclass
-from typing import cast
-
-from psycopg import sql
 
 from src.infra.db_handler import DbRow
 from src.modules.eventos.persistencia import EventoHandler
@@ -47,35 +44,13 @@ def consultar_acesso_eventos(id_fiscal: int, perfil: str) -> AcessoEventos:
     Raises:
         psycopg.Error: Se a consulta ao banco falhar.
     """
+    papel_global = perfil if perfil in PERFIS_GLOBAIS else None
     with closing(EventoHandler()) as banco:
-        papeis = banco._select_raw(
-            sql.SQL("""
-                SELECT papel."NA_ROLE"
-                FROM "SC_EVENTOS"."TB_FISCAL_ROLE" AS vinculo
-                JOIN "SC_EVENTOS"."TB_ROLES" AS papel
-                    ON papel."ID_ROLE" = vinculo."FK_ROLE"
-                WHERE vinculo."ID_FISCAL" = %s AND vinculo."IS_ACTIVE"
-            """),
-            (id_fiscal,),
-        )
-        globais = {cast(str, papel["NA_ROLE"]) for papel in papeis}
-        globais &= PERFIS_GLOBAIS.keys()
-        acesso_global = perfil in globais
-        eventos = banco._select_raw(
-            sql.SQL("""
-                SELECT evento."ID_EVENTO", evento."NO_EVENTO",
-                       equipe."ID_FISCAL", equipe."IC_COORDENACAO"
-                FROM "SC_EVENTOS"."TB_EVENTO" AS evento
-                LEFT JOIN "SC_EVENTOS"."TB_EVENTO_FISCAL" AS equipe
-                    ON equipe."ID_EVENTO" = evento."ID_EVENTO"
-                    AND equipe."ID_FISCAL" = %s
-                WHERE %s OR equipe."ID_FISCAL" IS NOT NULL
-                ORDER BY evento."NO_EVENTO", evento."ID_EVENTO"
-            """),
-            (id_fiscal, acesso_global),
-        )
+        papeis, vinculados, todos = banco.consultar_acesso(id_fiscal, papel_global)
 
-    coordenados = [evento for evento in eventos if evento["IC_COORDENACAO"] == 1]
+    globais = papeis & PERFIS_GLOBAIS.keys()
+    eventos = vinculados if todos is None else todos
+    coordenados = [evento for evento in vinculados if evento["IC_COORDENACAO"] == 1]
     perfis = {"fiscal": PERFIS_EVENTO["fiscal"]}
     if coordenados:
         perfis["coordenador"] = PERFIS_EVENTO["coordenador"]

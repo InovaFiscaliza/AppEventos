@@ -26,7 +26,16 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 0' TERM INT
 
-/usr/local/bin/appeventos-uvicorn-supervisor.sh uvicorn "${APP_MODULE:-bootstrap:app}" --app-dir /appEventos \
+# O projeto exige Python >= 3.13 e dependências do seu próprio .venv (uv sync);
+# sem ele, sobe a aplicação mínima da imagem.
+app_root=/appEventos/AppEventos
+if [[ -x "$app_root/.venv/bin/python" ]]; then
+    app_cmd=("$app_root/.venv/bin/python" -m uvicorn src.main:app --app-dir "$app_root")
+else
+    printf 'WARNING: %s/.venv not found; starting %s.\n' "$app_root" "${APP_MODULE:-bootstrap:app}" >&2
+    app_cmd=(uvicorn "${APP_MODULE:-bootstrap:app}" --app-dir /appEventos)
+fi
+/usr/local/bin/appeventos-uvicorn-supervisor.sh "${app_cmd[@]}" \
     --host 127.0.0.1 --port 8080 --proxy-headers --forwarded-allow-ips 127.0.0.1 &
 service_pids+=("$!")
 nginx -g 'daemon off;' &

@@ -40,9 +40,13 @@ permanecem no host; não são servidos diretamente pelo NGINX.
 - SSH: `ssh root@IP_DA_VM -p 9087`.
 - Logs: `podman logs -f appEventos-fastAPI`.
 
-A aplicação inicial da imagem responde sem banco de dados. Para executar a
-API própria, coloque seu código em `/appEventos` e defina `APP_MODULE=main:app`
-no ambiente antes do deploy, para importar `app` de `/appEventos/main.py`.
+Se existir `/appEventos/AppEventos/.venv` (criado com `uv sync`), o entrypoint
+executa `src.main:app` com o Python desse ambiente. Sem esse `.venv`, sobe
+`APP_MODULE` (padrão `bootstrap:app`). O `bootstrap` também tenta importar
+`src.main:app`; se falhar (por exemplo, dependência ausente no Python da imagem)
+e o `.venv` existir, substitui o processo pelo Uvicorn desse `.venv`. Caso
+contrário, registra o erro no log e responde com uma aplicação mínima, sem banco
+de dados.
 Mantenha um endpoint `/health` com HTTP 200, usado pelo deploy e pelo healthcheck.
 Adicione dependências da aplicação a `requirements.txt` e reconstrua a imagem.
 O Python do runtime é `/opt/appeventos/venv/bin/python`.

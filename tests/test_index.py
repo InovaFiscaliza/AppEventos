@@ -3,10 +3,12 @@
 import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg import Connection
+from psycopg.pq import TransactionStatus
 
 from src.modules.fiscais import persistencia
 from src.main import app
@@ -149,18 +151,34 @@ def test_contexto_de_eventos_respeita_o_perfil(
         {"ID_EVENTO": 1, "NO_EVENTO": "Evento da equipe", "IC_COORDENACAO": 0},
         {"ID_EVENTO": 2, "NO_EVENTO": "Evento coordenado", "IC_COORDENACAO": 1},
     ]
-    externo = {"ID_EVENTO": 3, "NO_EVENTO": "Evento externo", "IC_COORDENACAO": None}
+    externo = {"ID_EVENTO": 3, "NO_EVENTO": "Evento externo"}
 
-    def consultar(banco, consulta, parametros):
-        assert parametros[0] == 42
-        if '"TB_FISCAL_ROLE"' in consulta.as_string():
-            assert '"IS_ACTIVE"' in consulta.as_string()
+    conexao = MagicMock(spec=Connection)
+    conexao.closed = conexao.broken = False
+    conexao.info.transaction_status = TransactionStatus.IDLE
+    conectar = Mock(return_value=conexao)
+    monkeypatch.setattr(Connection, "connect", conectar)
+
+    def consultar(banco, consulta, parametros=(), **_):
+        assert banco.in_transaction
+        texto = consulta.as_string()
+        if '"TB_FISCAL_ROLE"' in texto:
+            assert '"IS_ACTIVE"' in texto
+            assert parametros == (42, True)
             return papeis
-        return [*vinculados, externo] if parametros[1] else vinculados
+        assert "ORDER BY" in texto
+        if '"TB_EVENTO_FISCAL"' in texto:
+            assert parametros == (42,)
+            return vinculados
+        assert papeis, "A lista completa exige um papel global ativo."
+        colunas = ("ID_EVENTO", "NO_EVENTO")
+        return [{c: linha[c] for c in colunas} for linha in (*vinculados, externo)]
 
     monkeypatch.setattr(EventoHandler, "_select_raw", consultar)
 
     pagina = client.get("/")
+    assert conectar.call_count == 1
+    conexao.close.assert_called()
     assert "Evento da equipe" in pagina.text
     assert "Evento coordenado" in pagina.text
     assert "Evento externo" not in pagina.text

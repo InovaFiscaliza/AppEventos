@@ -10,9 +10,13 @@ FastAPI com Uvicorn, NGINX e SSH. O fluxo HTTP é
 O SSH é publicado em `9087:22`. A rede é `podman`, com IP atribuído pelo Podman.
 O diretório `/appEventos` do host é montado em `/appEventos` com `:z`.
 
-O código da aplicação pertence ao volume. `APP_MODULE` seleciona o import ASGI;
-por padrão, uma aplicação mínima da imagem disponibiliza `/`, `/health` e
-`/docs`, sem criar arquivos no volume ou conectar ao banco. Dependências Python
+O código da aplicação pertence ao volume. Com `/appEventos/AppEventos/.venv`
+presente, o Uvicorn desse ambiente executa `src.main:app`; sem ele, `APP_MODULE`
+seleciona o import ASGI. O padrão, `bootstrap:app`, tenta importar
+`src.main:app`, inclusive pelo Uvicorn do `.venv` do projeto quando o Python da
+imagem não tem as dependências; se falhar, registra o erro e disponibiliza uma
+aplicação mínima
+com `/`, `/health` e `/docs`, sem criar arquivos no volume ou conectar ao banco. Dependências Python
 são instaladas durante o build e pertencem à imagem, fora do volume compartilhado.
 
 Tini administra o processo inicial. O entrypoint supervisiona Uvicorn, NGINX e
