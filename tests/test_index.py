@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 from psycopg import Connection
 from psycopg.pq import TransactionStatus
 
-from src.modules.fiscais import persistencia
+from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.main import app
-from src.modules.eventos.acesso import AcessoEventos, EventoHandler
+from src.modules.eventos.acesso_eventos import AcessoEventos, EventoHandler
 from src.modules.sessao import sessao_fiscal
-from src.web.routers import evento
+from src.web.routers import index
 
 
 class EstruturaPagina(HTMLParser):
@@ -45,7 +45,7 @@ class EstruturaPagina(HTMLParser):
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Cria um cliente HTTP para os testes."""
-    monkeypatch.setattr(evento, "listar_fiscais_para_evento", lambda: [])
+    monkeypatch.setattr(FiscalHandler, "listar_fiscais_para_evento", Mock(return_value=[]))
     return TestClient(app)
 
 
@@ -73,8 +73,8 @@ def test_arquivos_estaticos_do_template_estao_disponiveis(client: TestClient) ->
     pagina.feed(client.get("/").text)
 
     assert [urlsplit(url).path for url in pagina.folhas_estilo] == [
-        "/static/css/AnatelReactiveTheme.AnatelReactiveTheme.css",
-        "/static/css/Desempenho_CW.Desempenho.css",
+        "/static/css/tema_anatel.css",
+        "/static/css/tema_desempenho.css",
         "/static/css/appeventos_base.css",
         "/static/css/style.css",
     ]
@@ -144,7 +144,7 @@ def test_contexto_de_eventos_respeita_o_perfil(
         None.
     """
     assert client.post("/contexto", data={"perfil": papel}).status_code == 401
-    monkeypatch.setattr(persistencia, "sincronizar_fiscal", Mock(return_value=42))
+    monkeypatch.setattr(FiscalHandler, "sincronizar_fiscal", Mock(return_value=42))
     client.headers.update({"X-User-Name": "Fiscal Teste", "X-User-Email": "fiscal@example.test"})
     papeis = [{"NA_ROLE": papel}]
     vinculados = [
@@ -209,7 +209,7 @@ def test_contexto_de_eventos_respeita_o_perfil(
 def test_index_sincroniza_identidade_dos_cabecalhos(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verifica a normalização e a sessão criada pelos cabeçalhos do RF.Fusion.
+    """Verifica a normalização e a sessão criada pelos cabeçalhos X-User-*.
 
     Args:
         client (TestClient): Cliente HTTP da aplicação.
@@ -219,10 +219,11 @@ def test_index_sincroniza_identidade_dos_cabecalhos(
         None.
     """
     sincronizar = Mock(return_value=42)
-    monkeypatch.setattr(persistencia, "sincronizar_fiscal", sincronizar)
+    monkeypatch.setattr(FiscalHandler, "sincronizar_fiscal", sincronizar)
     eventos = [{"ID_EVENTO": 1, "NO_EVENTO": "Evento autorizado"}]
     consultar = Mock(return_value=AcessoEventos({"fiscal": "Fiscal"}, "fiscal", eventos))
-    monkeypatch.setattr(sessao_fiscal, "consultar_acesso_eventos", consultar)
+    for modulo in (sessao_fiscal, index):
+        monkeypatch.setattr(modulo, "consultar_acesso_eventos", consultar)
     assert client.get("/", headers={"X-User-Name": "Fiscal"}).status_code == 200
     sincronizar.assert_not_called()
 
@@ -266,16 +267,72 @@ def test_troca_de_identidade_limpa_evento_ativo(
         None.
     """
     monkeypatch.setattr(
-        persistencia, "sincronizar_fiscal",
-        lambda perfil: 42 if perfil["email"] == "primeiro@example.test" else 43,
+        FiscalHandler, "sincronizar_fiscal",
+        lambda self, perfil: 42 if perfil["email"] == "primeiro@example.test" else 43,
     )
     acesso = AcessoEventos(
         {"fiscal": "Fiscal"}, "fiscal", [{"ID_EVENTO": 1, "NO_EVENTO": "Evento compartilhado"}]
     )
-    monkeypatch.setattr(sessao_fiscal, "consultar_acesso_eventos", Mock(return_value=acesso))
+    for modulo in (sessao_fiscal, index):
+        monkeypatch.setattr(modulo, "consultar_acesso_eventos", Mock(return_value=acesso))
     client.headers.update({"X-User-Name": "Primeiro", "X-User-Email": "primeiro@example.test"})
     assert 'value="1" selected' in client.post("/contexto", data={"id_evento": 1}).text
     client.headers.update({"X-User-Name": "Segundo", "X-User-Email": "segundo@example.test"})
     resposta = client.get("/")
     assert "Segundo" in resposta.text
     assert 'value="1" selected' not in resposta.text
+
+
+@pytest.mark.parametrize(("nome", "email"), [
+    ("", ""), ("A", ""), ("", "a@example.test"), ("A", "sem-arroba"),
+    ("x" * 201, "a@example.test"), ("A", "x" * 250 + "@example.test"), ("A\x01", "a@example.test"),
+])
+def test_perfil_invalido_e_tratado_como_anonimo(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, nome: str, email: str
+) -> None:
+    """Verifica que uma identidade ausente ou malformada não identifica o usuário.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        monkeypatch (pytest.MonkeyPatch): Substitui o cadastro do fiscal.
+        nome (str): Valor de X-User-Name.
+        email (str): Valor de X-User-Email.
+
+    Returns:
+        None.
+    """
+    sincronizar = Mock(return_value=42)
+    monkeypatch.setattr(FiscalHandler, "sincronizar_fiscal", sincronizar)
+
+    resposta = client.get("/", headers={"X-User-Name": nome, "X-User-Email": email})
+
+    assert resposta.status_code == 200
+    assert "Anônimo" in resposta.text
+    sincronizar.assert_not_called()
+
+
+
+@pytest.mark.parametrize(("caminho", "ativo"), [
+    ("/", "Início"),
+    ("/cadastro", "Cadastro"),
+    ("/cadastro/evento", "Cadastro"),
+    ("/cadastro/incidente", "Cadastro"),
+    ("/eventos/novo", "Cadastro"),
+    ("/consulta", "Consulta"),
+    ("/consulta/incidente", "Consulta"),
+])
+def test_menu_lateral_indica_modulo_atual(client: TestClient, caminho: str, ativo: str) -> None:
+    """Verifica o botão do menu e o módulo destacado em cada página.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        caminho (str): Página aberta.
+        ativo (str): Rótulo do único módulo destacado.
+
+    Returns:
+        None.
+    """
+    pagina = client.get(caminho).text
+    assert 'id="botao-menu"' in pagina
+    menu = pagina[pagina.index('<dialog id="menu-lateral"'):pagina.index("</dialog>")]
+    assert re.findall(r'aria-current="page">([^<]+)</a>', menu) == [ativo]

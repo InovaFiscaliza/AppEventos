@@ -5,6 +5,8 @@ import io
 import json
 from pathlib import Path
 from unittest.mock import Mock
+from urllib.error import HTTPError
+from urllib.request import Request
 
 import pytest
 
@@ -33,6 +35,7 @@ def test_consultar_acao_usa_basic_e_le_responsavel_e_participantes(
         "resultado": {"sucesso": True},
         "acaoInspecao": [{
             "coInspecAcao": {"value": "ACAO_2026_00162"},
+            "deInspecAtividade": {"value": " São João\n de Natal "},
             "noFiscalResponsavel": {
                 "value": [{"Id": "71", "Label": "Responsável selecionado"}],
                 "possible_values": [
@@ -44,7 +47,7 @@ def test_consultar_acao_usa_basic_e_le_responsavel_e_participantes(
     }
     cliente = Mock()
     cliente.open.return_value = io.BytesIO(json.dumps(payload).encode())
-    monkeypatch.setattr(api_efiscaliza, "build_opener", Mock(return_value=cliente))
+    monkeypatch.setattr(api_efiscaliza, "_criar_cliente", Mock(return_value=cliente))
 
     acao = api_efiscaliza.consultar_acao(248368)
 
@@ -55,7 +58,7 @@ def test_consultar_acao_usa_basic_e_le_responsavel_e_participantes(
     assert esquema == "Basic"
     assert base64.b64decode(valor) == b"fiscal-teste:"
     assert acao == api_efiscaliza.AcaoFiscalizacao(
-        "ACAO_2026_00162", ("Responsável selecionado",), ("Outro fiscal",)
+        "ACAO_2026_00162", ("Responsável selecionado",), ("Outro fiscal",), "São João de Natal"
     )
 
 
@@ -72,3 +75,26 @@ def test_resposta_explicita_de_acao_inexistente() -> None:
         "acaoInspecao": [],
         "resultado": {"sucesso": False, "mensagem": "Nenhuma ação de inspeção encontrada."},
     }) is None
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_cliente_recusa_redirecionamento(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    """Verifica que o cliente não leva a credencial ao destino de um redirecionamento.
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): Remove a CA configurada no ambiente.
+        status (int): Código HTTP do redirecionamento.
+
+    Returns:
+        None.
+    """
+    monkeypatch.delenv("EFISCALIZA_CA_FILE", raising=False)
+    pedido = Request("https://origem.example.test/", headers={"Authorization": "Basic x"})
+    cabecalhos = {"location": "https://destino.example.test/"}
+
+    with pytest.raises(HTTPError) as erro:
+        api_efiscaliza._criar_cliente().error(
+            "http", pedido, io.BytesIO(), status, "Redirecionado", cabecalhos
+        )
+
+    assert erro.value.code == status

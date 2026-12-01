@@ -2,31 +2,40 @@
 
 import re
 from decimal import Decimal
-from unittest.mock import MagicMock, Mock, call
+from unittest.mock import ANY, MagicMock, Mock, call
 from urllib.parse import urljoin
 
 import pytest
 from fastapi.testclient import TestClient
-from psycopg import Connection
+from psycopg import Connection, OperationalError
 from psycopg.errors import ForeignKeyViolation
 from psycopg.pq import DiagnosticField, TransactionStatus
 
-from src.modules.eventos import cadastro
+from src.modules.eventos import cadastro_evento, comprovante_acao
+from src.modules.eventos.acesso_eventos import AcessoEventos
+from src.modules.fiscais.fiscal_handler import FiscalHandler
+from src.modules.sessao import sessao_fiscal
 from src.main import app
-from src.web.routers import evento
+from src.web.routers import evento, index
+
+ID_FISCAL = 42
 
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Cria um cliente HTTP para os testes."""
     monkeypatch.setattr(
-        evento, "listar_fiscais_para_evento",
-        lambda: [
+        FiscalHandler, "listar_fiscais_para_evento",
+        lambda self: [
             {"ID_FISCAL": 7, "NO_FISCAL": "Fiscal de teste"},
             {"ID_FISCAL": 8, "NO_FISCAL": "Fiscal da equipe"},
         ],
     )
-    return TestClient(app)
+    monkeypatch.setattr(FiscalHandler, "sincronizar_fiscal", lambda self, perfil: ID_FISCAL)
+    acesso = AcessoEventos({"fiscal": "Fiscal"}, "fiscal", [])
+    monkeypatch.setattr(sessao_fiscal, "consultar_acesso_eventos", lambda *_: acesso)
+    identidade = {"X-User-Name": "Fiscal de teste", "X-User-Email": "fiscal@example.test"}
+    return TestClient(app, headers=identidade)
 
 
 @pytest.fixture
@@ -113,7 +122,7 @@ def test_salvar_evento_grava_e_redireciona(
     assert response.status_code == 303
     destino = response.headers["location"]
     assert urljoin("https://example.test" + caminho, destino) == "https://example.test/"
-    base_publica = "https://example.test/rffusion/eventos"
+    base_publica = "https://example.test/prefixo/eventos"
     assert urljoin(base_publica + caminho, destino) == base_publica + "/"
     cursor = conexao.cursor.return_value.__enter__.return_value
     consulta, parametros = cursor.execute.call_args.args
@@ -138,7 +147,7 @@ def test_salvar_evento_associa_municipio_e_fiscal(
         None.
     """
     identificar = Mock(return_value={"codigo": 5300108, "nome": "Brasília", "uf": "DF"})
-    monkeypatch.setattr(cadastro, "identificar_municipio", identificar)
+    monkeypatch.setattr(cadastro_evento, "identificar_municipio", identificar)
 
     response = client.post(
         "/eventos/novo",
@@ -205,7 +214,7 @@ def test_evento_com_coordenadas_sem_municipio_nao_grava(
     Returns:
         None.
     """
-    monkeypatch.setattr(cadastro, "identificar_municipio", Mock(return_value=None))
+    monkeypatch.setattr(cadastro_evento, "identificar_municipio", Mock(return_value=None))
 
     response = client.post(
         "/eventos/novo",
@@ -289,7 +298,7 @@ def test_consulta_municipio_preserva_prefixo_publico(
     assert formulario.status_code == 200
     consulta = re.search(r'data-consulta-url="([^"]+)"', formulario.text)
     assert consulta is not None
-    prefixo = "https://example.test/rffusion/eventos"
+    prefixo = "https://example.test/prefixo/eventos"
     url_publica = urljoin(prefixo + caminho, consulta[1])
     assert url_publica == prefixo + "/eventos/municipio"
 
@@ -315,7 +324,7 @@ def test_consulta_e_salva_acao_validada(
         None.
     """
     consulta = Mock(return_value=evento.api_efiscaliza.AcaoFiscalizacao(
-        "ACAO_2026_00162", ("FISCAL DE TESTE",), ("Fiscal da equipe",),
+        "ACAO_2026_00162", ("FISCAL DE TESTE",), ("Fiscal da equipe",), "São João de Natal",
     ))
     monkeypatch.setattr(evento.api_efiscaliza, "consultar_acao", consulta)
 
@@ -324,6 +333,8 @@ def test_consulta_e_salva_acao_validada(
     resposta = client.get("/eventos/acao-fiscalizacao", params={"codigo": 248368})
     assert resposta.json() == {
         "identificador": "ACAO_2026_00162",
+        "comprovante": ANY,
+        "nome": "São João de Natal",
         "responsavel": 7,
         "participantes": [8],
         "equipe_incompleta": False,
@@ -333,6 +344,7 @@ def test_consulta_e_salva_acao_validada(
         "/cadastro/evento",
         data={
             "nome": "Evento com ação", "codigo_acao": "248368",
+            "comprovante_acao": resposta.json()["comprovante"],
             "id_fiscal_responsavel": "7", "ids_fiscais": ["8"],
             "TX_ACAO_FISCALIZACAO": "valor enviado pelo navegador",
         },
@@ -362,9 +374,223 @@ def test_acao_inexistente_impede_gravacao(
     monkeypatch.setattr(evento.api_efiscaliza, "consultar_acao", Mock(return_value=None))
 
     assert client.get("/eventos/acao-fiscalizacao", params={"codigo": 999}).status_code == 404
-    resposta = client.post("/cadastro/evento", data={"nome": "Evento de teste", "codigo_acao": "999"})
+    resposta = client.post("/cadastro/evento", data={
+        "nome": "Evento de teste", "codigo_acao": "999",
+        "comprovante_acao": comprovante_acao.emitir_comprovante(999, "ACAO_REMOVIDA", ID_FISCAL),
+    })
 
     assert resposta.status_code == 400
     assert 'value="999"' in resposta.text
     assert "Nenhuma ação de inspeção encontrada para esse código." in resposta.text
     conexao.cursor.assert_not_called()
+
+
+@pytest.mark.parametrize("caso", ["ausente", "adulterado", "outra_acao", "outro_fiscal", "expirado"])
+def test_codigo_diferente_da_acao_consultada_impede_gravacao(
+    client: TestClient, conexao: MagicMock, monkeypatch: pytest.MonkeyPatch, caso: str
+) -> None:
+    """Recusa um código válido que não é o da ação consultada pelo fiscal.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        conexao (MagicMock): Sessão simulada que registra tentativas de gravação.
+        monkeypatch (pytest.MonkeyPatch): Substitui a integração externa.
+        caso (str): Forma como o comprovante deixa de corresponder.
+
+    Returns:
+        None.
+    """
+    consulta = Mock(return_value=evento.api_efiscaliza.AcaoFiscalizacao("ACAO_B", (), ()))
+    monkeypatch.setattr(evento.api_efiscaliza, "consultar_acao", consulta)
+    valido = comprovante_acao.emitir_comprovante(222, "ACAO_B", ID_FISCAL)
+    comprovante = {
+        "ausente": "",
+        "adulterado": ("A" if valido[0] != "A" else "B") + valido[1:],
+        "outra_acao": comprovante_acao.emitir_comprovante(111, "ACAO_A", ID_FISCAL),
+        "outro_fiscal": comprovante_acao.emitir_comprovante(222, "ACAO_B", ID_FISCAL + 1),
+        "expirado": valido,
+    }[caso]
+    if caso == "expirado":
+        monkeypatch.setattr(comprovante_acao, "_VALIDADE", -1)
+
+    resposta = client.post("/cadastro/evento", data={
+        "nome": "Evento", "codigo_acao": "222", "comprovante_acao": comprovante,
+    })
+
+    assert resposta.status_code == 400
+    assert "O código não corresponde à ação consultada." in resposta.text
+    assert 'name="comprovante_acao" type="hidden" value=""' in " ".join(resposta.text.split())
+    assert "ACAO_" not in resposta.text
+    consulta.assert_not_called()
+    conexao.cursor.assert_not_called()
+
+
+def test_erro_em_outro_campo_preserva_a_acao_consultada(
+    client: TestClient, conexao: MagicMock
+) -> None:
+    """Reapresenta o texto assinado da ação, e não o enviado pelo navegador.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        conexao (MagicMock): Sessão simulada que registra tentativas de gravação.
+
+    Returns:
+        None.
+    """
+    comprovante = comprovante_acao.emitir_comprovante(222, "ACAO_B", ID_FISCAL)
+
+    resposta = client.post("/cadastro/evento", data={
+        "nome": " ", "codigo_acao": "222", "comprovante_acao": comprovante,
+        "texto_acao": "valor do navegador",
+    })
+
+    assert resposta.status_code == 400
+    assert f'value="{comprovante}"' in resposta.text
+    assert 'value="ACAO_B"' in resposta.text
+    assert "valor do navegador" not in resposta.text
+    conexao.cursor.assert_not_called()
+
+
+def test_nome_sugerido_respeita_o_limite_do_campo(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Limita o nome sugerido ao tamanho aceito no cadastro.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        monkeypatch (pytest.MonkeyPatch): Substitui a integração externa.
+
+    Returns:
+        None.
+    """
+    acao = evento.api_efiscaliza.AcaoFiscalizacao("ACAO_B", (), (), "x" * 300)
+    monkeypatch.setattr(evento.api_efiscaliza, "consultar_acao", Mock(return_value=acao))
+
+    resposta = client.get("/eventos/acao-fiscalizacao", params={"codigo": 222})
+
+    assert resposta.json()["nome"] == "x" * 200
+
+
+@pytest.mark.parametrize("caminho", ["/cadastro/evento", "/eventos/novo"])
+def test_anonimo_nao_cadastra_evento(
+    client: TestClient, conexao: MagicMock, caminho: str
+) -> None:
+    """Recusa o cadastro sem identidade e preserva o que foi preenchido.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        conexao (MagicMock): Sessão simulada que registra tentativas de gravação.
+        caminho (str): Rota de gravação.
+
+    Returns:
+        None.
+    """
+    del client.headers["X-User-Email"]
+
+    formulario = client.get(caminho)
+    assert 'class="btn btn-primary" disabled>Salvar evento' in formulario.text
+    resposta = client.post(caminho, data={"nome": "Evento anônimo"}, follow_redirects=False)
+
+    assert resposta.status_code == 401
+    assert "Sua identidade não foi reconhecida." in resposta.text
+    assert 'value="Evento anônimo"' in resposta.text
+    conexao.cursor.assert_not_called()
+
+
+@pytest.mark.parametrize("perfil", ["fiscal", "coordenador", "admin", "developer"])
+def test_todos_os_perfis_cadastram_evento(
+    client: TestClient, conexao: MagicMock, monkeypatch: pytest.MonkeyPatch, perfil: str
+) -> None:
+    """Verifica que o perfil ativo não restringe o cadastro.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        conexao (MagicMock): Sessão simulada que registra a gravação.
+        monkeypatch (pytest.MonkeyPatch): Define o perfil ativo.
+        perfil (str): Perfil em uso.
+
+    Returns:
+        None.
+    """
+    acesso = AcessoEventos({perfil: perfil}, perfil, [])
+    monkeypatch.setattr(index, "consultar_acesso_eventos", lambda *_: acesso)
+    assert client.post("/contexto", data={"perfil": perfil}).status_code == 200
+
+    assert 'disabled>Salvar evento' not in client.get("/cadastro/evento").text
+    resposta = client.post("/cadastro/evento", data={"nome": "Evento"}, follow_redirects=False)
+
+    assert resposta.status_code == 303
+    conexao.commit.assert_called_once_with()
+
+
+def test_aviso_de_sucesso_aparece_uma_unica_vez(client: TestClient, conexao: MagicMock) -> None:
+    """Exibe o resultado na página inicial, com o nome escapado, e não o repete.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        conexao (MagicMock): Sessão simulada que aceita a gravação.
+
+    Returns:
+        None.
+    """
+    assert "aviso-cadastro" not in client.get("/").text
+
+    pagina = client.post("/cadastro/evento", data={"nome": " Festa <b> "})
+
+    assert pagina.status_code == 200
+    assert "aviso-sucesso" in pagina.text
+    assert "Festa &lt;b&gt; foi cadastrado com sucesso." in pagina.text
+    assert "aviso-cadastro" not in client.get("/").text
+
+
+def test_aviso_de_falha_acompanha_o_formulario(client: TestClient, conexao: MagicMock) -> None:
+    """Exibe o motivo no aviso e não deixa um aviso de sucesso pendente.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        conexao (MagicMock): Sessão simulada que registra tentativas de gravação.
+
+    Returns:
+        None.
+    """
+    assert "aviso-cadastro" not in client.get("/cadastro/evento").text
+
+    pagina = client.post("/cadastro/evento", data={"nome": " "})
+
+    assert pagina.status_code == 400
+    assert "aviso-falha" in pagina.text
+    assert '<p id="aviso-cadastro-texto">Informe o nome do evento.</p>' in pagina.text
+    assert "aviso-cadastro" not in client.get("/").text
+
+
+@pytest.mark.parametrize("falha", ["municipio", "sem_id"])
+def test_falha_inesperada_exibe_aviso_e_preserva_dados(
+    client: TestClient, conexao: MagicMock, monkeypatch: pytest.MonkeyPatch, falha: str
+) -> None:
+    """Reapresenta o formulário quando o banco falha fora da gravação prevista.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        conexao (MagicMock): Sessão simulada.
+        monkeypatch (pytest.MonkeyPatch): Provoca a falha.
+        falha (str): Ponto do cadastro que falha.
+
+    Returns:
+        None.
+    """
+    monkeypatch.setattr(
+        cadastro_evento, "identificar_municipio",
+        Mock(side_effect=OperationalError("detalhe interno")) if falha == "municipio"
+        else Mock(return_value={"codigo": 1, "nome": "M", "uf": "DF"}),
+    )
+    conexao.cursor.return_value.__enter__.return_value.fetchone.return_value = None
+
+    pagina = client.post(
+        "/cadastro/evento", data={"nome": "Evento", "latitude": "-15", "longitude": "-47"}
+    )
+
+    assert pagina.status_code == 503
+    assert "aviso-falha" in pagina.text
+    assert 'value="Evento"' in pagina.text
+    assert "detalhe interno" not in pagina.text
+    conexao.commit.assert_not_called()

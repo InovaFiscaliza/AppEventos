@@ -1,0 +1,27 @@
+{% extends "consulta/base.html" %}
+
+{% set situacoes = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
+
+{% block consulta_conteudo %}
+<section aria-labelledby="consulta-eventos-titulo">
+    <h2 id="consulta-eventos-titulo" class="consulta-titulo">Eventos disponíveis neste perfil</h2>
+    {% if eventos %}
+    <ul class="consulta-cartoes">
+        {% for evento in eventos %}
+        <li>
+            <a class="wf-panel consulta-cartao" href="{{ url_for('consulta_evento_detalhe', id_evento=evento.ID_EVENTO) }}">
+                {% if evento.situacao %}
+                <span class="consulta-situacao consulta-{{ evento.situacao }}">{{ situacoes[evento.situacao] }}</span>
+                {% endif %}
+                <strong>{{ evento.NO_EVENTO }}</strong>
+                <span class="consulta-dado consulta-local">{{ evento.local }}</span>
+                <span class="consulta-dado consulta-periodo">{{ evento.periodo }}</span>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Nenhum evento disponível. Se você tem outro perfil, troque-o no menu do seu nome.</p>
+    {% endif %}
+</section>
+{% endblock %}

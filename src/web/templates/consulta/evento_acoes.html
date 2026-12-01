@@ -1,0 +1,6 @@
+{% if not somente_leitura %}
+<div class="acoes-pagina evento-acoes">
+    <a class="btn btn-secondary" href="{{ url_for('consulta_evento_detalhe', id_evento=id_evento) }}">Cancelar</a>
+    <button type="submit" class="btn btn-primary">Salvar alterações</button>
+</div>
+{% endif %}

@@ -1,24 +1,21 @@
 """Página inicial e seleção do contexto do AppEventos."""
 
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from psycopg import Error
 
+from src.modules.eventos.acesso_eventos import consultar_acesso_eventos
 from src.modules.sessao import sessao_fiscal
+from src.web.renderizacao import templates
 
-router = APIRouter(dependencies=[Depends(sessao_fiscal.sincronizar_sessao_rf_fusion)])
-templates = Jinja2Templates(
-    directory=Path(__file__).resolve().parent.parent / "templates",
-    context_processors=[sessao_fiscal.contexto_perfil_cabecalho],
-)
+router = APIRouter(dependencies=[Depends(sessao_fiscal.sincronizar_sessao)])
 
 
 @router.get("/", response_class=HTMLResponse, name="index")
 def index(request: Request) -> HTMLResponse:
-    """Exibe a página inicial com o contexto da identidade do RF.Fusion.
+    """Exibe a página inicial com o contexto da identidade do usuário.
+
+    O aviso do último cadastro é retirado da sessão para aparecer uma única vez.
 
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
@@ -27,7 +24,10 @@ def index(request: Request) -> HTMLResponse:
         HTMLResponse: Página inicial com o cabeçalho de eventos e perfis.
     """
     return templates.TemplateResponse(
-        request=request, name="index.html", headers={"Cache-Control": "no-store"}
+        request=request,
+        name="index.html",
+        context={"aviso": request.session.pop("aviso", None)},
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -57,7 +57,7 @@ def selecionar_contexto(
 
     perfil_solicitado = perfil if perfil is not None else request.session.get("perfil_ativo", "fiscal")
     try:
-        acesso = sessao_fiscal.consultar_acesso_eventos(id_fiscal, perfil_solicitado)
+        acesso = consultar_acesso_eventos(id_fiscal, perfil_solicitado)
     except Error as erro:
         raise HTTPException(503, "Não foi possível consultar o acesso aos eventos.") from erro
 

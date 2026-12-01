@@ -178,6 +178,7 @@ const resultadosFiscais = document.getElementById("resultados-fiscais-evento");
 const statusBuscaFiscais = document.getElementById("status-busca-fiscais");
 const equipeFiscais = document.getElementById("equipe-fiscais-evento");
 const equipeVazia = document.getElementById("equipe-evento-vazia");
+const totalEquipe = document.getElementById("equipe-fiscais-total");
 const valoresEquipe = document.getElementById("equipe-fiscais-valores");
 const statusEquipe = document.getElementById("status-equipe-evento");
 
@@ -251,6 +252,7 @@ function atualizarEquipe() {
     const membros = new Set([responsavel, ...fiscaisAdicionados]);
     membros.delete("");
     equipeVazia.hidden = membros.size > 0;
+    totalEquipe.textContent = membros.size ? `(${membros.size})` : "";
 
     for (const id of membros) {
         const { nome } = fiscaisPorId.get(id);
@@ -267,7 +269,7 @@ function atualizarEquipe() {
             const remover = document.createElement("button");
             remover.type = "button";
             remover.className = "btn btn-secondary evento-fiscal-remover";
-            remover.textContent = "−";
+            remover.textContent = "×";
             remover.setAttribute("aria-label", `Remover ${nome}`);
             remover.addEventListener("click", () => {
                 fiscaisAdicionados.delete(id);
@@ -304,23 +306,73 @@ atualizarEquipe();
 const codigoAcao = document.getElementById("codigo-acao-evento");
 const consultarAcao = document.getElementById("consultar-acao-evento");
 const statusAcao = document.getElementById("status-acao-evento");
+const campoAcao = document.getElementById("campo-acao-evento");
 
-/** Identificador retornado pela última consulta do código atual. */
-let identificadorAcao = "";
+const textoAcao = document.getElementById("texto-acao-evento");
+const comprovanteAcao = document.getElementById("comprovante-acao-evento");
+const nomeEvento = document.getElementById("nome");
+
+/** Identificador da ação consultada. O atributo traz o valor devolvido após um erro. */
+let identificadorAcao = textoAcao.defaultValue;
+/** Último código verificado, usado para avisar que ele foi alterado. */
+let codigoVerificado = "";
 /** Cancela a consulta anterior quando o código muda ou é consultado novamente. */
 let consultaAcao;
+/** Nome preenchido pela consulta, separado do digitado. */
+let nomeSugerido = "";
 /** ID preenchido pela consulta, separado das escolhas manuais. */
 let responsavelSugerido = "";
 /** Participantes preenchidos pela consulta para o código atual. */
 const participantesSugeridos = new Set();
+
+// Após um erro não se sabe o que foi digitado. Trocar a ação descarta tudo o que pode ser dela.
+// Na consulta, os dados são os gravados no evento e não dependem da ação.
+const emConsulta = formularioEvento.dataset.modo === "consulta";
+if (identificadorAcao && !emConsulta) {
+    nomeSugerido = nomeEvento.value;
+    responsavelSugerido = fiscalResponsavel.value;
+    for (const id of fiscaisAdicionados) participantesSugeridos.add(id);
+}
+
+/**
+ * Indica a situação da verificação por cor, ícone e texto.
+ * @param {""|"consultando"|"verificada"|"pendente"|"alterada"|"erro"} estado Situação atual.
+ * @param {string} mensagem Texto exibido e anunciado por leitores de tela.
+ */
+function indicarAcao(estado, mensagem = "") {
+    campoAcao.dataset.estado = estado;
+    statusAcao.dataset.estado = estado;
+    statusAcao.textContent = mensagem;
+    codigoAcao.setAttribute("aria-invalid", String(["pendente", "alterada", "erro"].includes(estado)));
+}
+
+/** Indica se o código atual está vazio, ainda não foi verificado ou mudou depois disso. */
+function indicarCodigoNaoVerificado() {
+    if (!codigoAcao.value) {
+        indicarAcao("");
+    } else if (codigoVerificado) {
+        indicarAcao("alterada", `Código alterado. A ação verificada era a ${codigoVerificado}. Verifique novamente.`);
+    } else {
+        indicarAcao("pendente", "Código ainda não verificado.");
+    }
+}
+
+/** Registra a ação consultada ou a descarta quando os valores são vazios. */
+function definirAcao(identificador = "", comprovante = "") {
+    identificadorAcao = identificador;
+    textoAcao.value = identificador;
+    comprovanteAcao.value = comprovante;
+}
 
 fiscalResponsavel.addEventListener("change", () => { responsavelSugerido = ""; });
 
 codigoAcao.addEventListener("input", () => {
     consultaAcao?.abort();
     consultaAcao = undefined;
-    identificadorAcao = "";
-    statusAcao.textContent = "";
+    definirAcao();
+    indicarCodigoNaoVerificado();
+    if (nomeSugerido && nomeEvento.value === nomeSugerido) nomeEvento.value = "";
+    nomeSugerido = "";
     if (responsavelSugerido && fiscalResponsavel.value === responsavelSugerido) {
         fiscalResponsavel.value = "";
     }
@@ -332,7 +384,7 @@ codigoAcao.addEventListener("input", () => {
 
 consultarAcao.addEventListener("click", async () => {
     if (!codigoAcao.value || !codigoAcao.validity.valid) {
-        statusAcao.textContent = "Informe um código de ação válido.";
+        indicarAcao("erro", "Informe um código de ação válido.");
         codigoAcao.focus();
         return;
     }
@@ -340,8 +392,8 @@ consultarAcao.addEventListener("click", async () => {
     consultaAcao?.abort();
     const consulta = new AbortController();
     consultaAcao = consulta;
-    identificadorAcao = "";
-    statusAcao.textContent = "Consultando ação…";
+    definirAcao();
+    indicarAcao("consultando", "Verificando ação…");
     const parametros = new URLSearchParams({ codigo: codigoAcao.value });
     try {
         const resposta = await fetch(`${codigoAcao.dataset.acaoUrl}?${parametros}`, {
@@ -351,14 +403,19 @@ consultarAcao.addEventListener("click", async () => {
         if (consulta.signal.aborted) return;
 
         if (resposta.status === 404) {
-            statusAcao.textContent = "Nenhuma ação de inspeção encontrada para esse código.";
+            indicarAcao("erro", "Nenhuma ação de inspeção encontrada para esse código.");
             return;
         }
         if (!resposta.ok) throw new Error("Falha na consulta");
         const acao = await resposta.json();
         if (consulta.signal.aborted) return;
 
-        identificadorAcao = acao.identificador;
+        definirAcao(acao.identificador, acao.comprovante);
+        codigoVerificado = codigoAcao.value;
+        if (!nomeEvento.value.trim() && acao.nome) {
+            nomeSugerido = acao.nome;
+            nomeEvento.value = acao.nome;
+        }
         if (!fiscalResponsavel.value && fiscaisPorId.has(String(acao.responsavel))) {
             responsavelSugerido = String(acao.responsavel);
             fiscalResponsavel.value = responsavelSugerido;
@@ -370,17 +427,26 @@ consultarAcao.addEventListener("click", async () => {
             }
         }
         atualizarEquipe();
-        statusAcao.textContent = acao.equipe_incompleta
-            ? `${identificadorAcao}. Revise a equipe. Há fiscais sem correspondência no cadastro local.`
-            : identificadorAcao;
+        indicarAcao("verificada", acao.equipe_incompleta
+            ? "Ação verificada. Revise a equipe: há fiscais sem correspondência no cadastro local."
+            : "Ação verificada.");
     } catch {
         if (!consulta.signal.aborted) {
-            statusAcao.textContent = "Não foi possível consultar a ação no eFiscaliza.";
+            indicarAcao("erro", "Não foi possível consultar a ação no eFiscaliza.");
         }
     } finally {
         if (consultaAcao === consulta) consultaAcao = undefined;
     }
 });
+
+// Restaura a indicação quando o servidor devolve o formulário com erro.
+if (identificadorAcao) {
+    codigoVerificado = codigoAcao.value;
+    // A ação gravada no evento não foi verificada agora: só muda de situação se for alterada.
+    if (!emConsulta) indicarAcao("verificada", "Ação verificada.");
+} else {
+    indicarCodigoNaoVerificado();
+}
 
 const dialogConfirmacao = document.getElementById("confirmacao-evento");
 const confirmarCadastro = document.getElementById("confirmar-cadastro-evento");
@@ -409,7 +475,7 @@ function preencherResumoEvento() {
         .map((id) => fiscaisPorId.get(id).nome);
     const valores = {
         nome: campos.namedItem("nome").value.trim(),
-        acao: identificadorAcao || codigoAcao.value,
+        acao: identificadorAcao,
         periodo: datas.join(" a "),
         coordenadas: coordenadas.join(", "),
         responsavel: fiscaisPorId.get(responsavel)?.nome,
@@ -428,6 +494,11 @@ formularioEvento.addEventListener("submit", (evento) => {
 
     evento.preventDefault();
     if (consultaAcao) return;
+    if (codigoAcao.value && !identificadorAcao) {
+        indicarAcao("erro", "Verifique a ação antes de salvar.");
+        consultarAcao.focus();
+        return;
+    }
     preencherResumoEvento();
     dialogConfirmacao.showModal();
 });

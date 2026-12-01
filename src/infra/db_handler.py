@@ -1103,6 +1103,83 @@ class DbHandler:
         values = self._prepare_batch_values(data)
         return self._execute_batch(query, values, batch_size=batch_size)
 
+    def _upsert_lower(
+        self,
+        table: str,
+        data: Mapping[str, object],
+        *,
+        conflict_column: str,
+        returning: Sequence[str],
+        touch_field: str | None = None,
+    ) -> DbRow:
+        """Synchronize one record identified by a case-insensitive text column.
+
+        Insert the record, or replace every supplied field of the row whose
+        LOWER(conflict_column) matches. A row already equal to the data is neither
+        rewritten nor touched. The requested fields are returned in all three
+        cases. Join the caller transaction or own one for the whole operation.
+
+        Args:
+            table (str): Unqualified table name.
+            data (Mapping[str, object]): Nonempty column/value mapping, including
+                a string in conflict_column.
+            conflict_column (str): Text column backed by a unique index on
+                LOWER(column).
+            returning (Sequence[str]): Nonempty ordered fields to return.
+            touch_field (str | None): Timestamp column, absent from data, set to
+                the transaction time when an existing row changes.
+
+        Returns:
+            DbRow: Requested fields of the inserted, updated, or unchanged row.
+
+        Raises:
+            ValueError: On invalid columns or a missing or non-string conflict value.
+            RuntimeError: If an unchanged row is not visible to the transaction.
+            psycopg.Error: On conflict-target, constraint, SQL, or session failure.
+        """
+        target = self._table_identifier(table)
+        columns = tuple(data)
+        self._validate_columns(columns)
+        self._validate_columns(returning)
+        key = data.get(conflict_column)
+        if not isinstance(key, str):
+            raise ValueError("The conflict column requires a string value.")
+        updates = [
+            sql.SQL("{0} = EXCLUDED.{0}").format(sql.Identifier(name)) for name in columns
+        ]
+        if touch_field is not None:
+            self._validate_columns((touch_field,))
+            if touch_field in data:
+                raise ValueError("The touch field cannot be part of the data.")
+            updates.append(
+                sql.SQL("{} = CURRENT_TIMESTAMP").format(sql.Identifier(touch_field))
+            )
+        query = self._build_insert_query(target, columns, alias="current")
+        query += sql.SQL(
+            " ON CONFLICT (lower({})) DO UPDATE SET {} WHERE ({}) IS DISTINCT FROM ({})"
+            " RETURNING {}"
+        ).format(
+            sql.Identifier(conflict_column),
+            sql.SQL(", ").join(updates),
+            sql.SQL(", ").join(sql.Identifier("current", name) for name in columns),
+            sql.SQL(", ").join(
+                sql.SQL("EXCLUDED.{}").format(sql.Identifier(name)) for name in columns
+            ),
+            sql.SQL(", ").join(sql.Identifier("current", name) for name in returning),
+        )
+        with self._unit_of_work():
+            with self._cursor("upsert") as cursor:
+                cursor.execute(query, tuple(data.values()))
+                row = cursor.fetchone()
+            if row is None:
+                # The conflict locked the unchanged row, so it cannot vanish here.
+                row = self._select_row(
+                    table, {f"{conflict_column}__lower_eq": key}, columns=returning
+                )
+            if row is None:
+                raise RuntimeError("The synchronized row is not visible.")
+            return row
+
     def _select_raw(
         self,
         query: sql.SQL | sql.Composed,
@@ -1308,8 +1385,9 @@ class DbHandler:
 
         Args:
             where (Mapping[str, object]): Column or column__operator keys. Operators
-                are eq, ne, lt, gt, lte, gte, like, ilike, trim_ne, between, in,
-                and not_in. trim_ne compares TRIM(column) to a non-null string;
+                are eq, ne, lt, gt, lte, gte, like, ilike, lower_eq, trim_ne,
+                between, in, and not_in. lower_eq compares LOWER on both sides, so
+                it can use a LOWER(column) index. trim_ne compares TRIM(column) to a non-null string;
                 ilike is PostgreSQL's case-insensitive pattern match. Plain
                 keys mean eq. None supports eq/ne; between takes two non-null
                 values; in/not_in take a list or tuple. Empty in is false and
@@ -1343,6 +1421,11 @@ class DbHandler:
                         else sql.SQL("IS NOT NULL")
                     )
                     parts.append(sql.SQL("{} {}").format(field, test))
+                case "lower_eq":
+                    if not isinstance(value, str):
+                        raise ValueError("LOWER comparison requires a string.")
+                    parts.append(sql.SQL("lower({}) = lower(%s)").format(field))
+                    params.append(value)
                 case "trim_ne":
                     if not isinstance(value, str):
                         raise ValueError("TRIM comparison requires a string.")
@@ -1446,6 +1529,8 @@ class DbHandler:
     def _build_insert_query(
         table: sql.Identifier,
         columns: Sequence[str],
+        *,
+        alias: str | None = None,
     ) -> sql.Composed:
         """Construct the INSERT shared by individual, batch, and UPSERT writes.
 
@@ -1459,13 +1544,17 @@ class DbHandler:
             table (sql.Identifier): Already resolved schema-qualified table.
             columns (Sequence[str]): Nonempty, distinct column names
                 in the order used for both placeholders and bound values.
+            alias (str | None): Optional target alias for conflict clauses.
 
         Returns:
             sql.Composed: INSERT statement with quoted identifiers and placeholders,
             without conflict/RETURNING clauses or embedded values.
         """
+        target = (
+            sql.SQL("{} AS {}").format(table, sql.Identifier(alias)) if alias else table
+        )
         return sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
-            table,
+            target,
             sql.SQL(", ").join(sql.Identifier(name) for name in columns),
             sql.SQL(", ").join(sql.Placeholder() for _ in columns),
         )

@@ -1,17 +1,20 @@
-"""Sessão fiscal vinculada à identidade do RF.Fusion."""
+"""Sessão fiscal vinculada à identidade encaminhada pelo NGINX."""
+
+from contextlib import closing
 
 from fastapi import HTTPException, Request
 from psycopg import Error
 
-from src.modules.eventos.acesso import consultar_acesso_eventos
-from src.modules.fiscais import acesso_corporativo, persistencia
+from src.modules.eventos.acesso_eventos import consultar_acesso_eventos
+from src.modules.fiscais.fiscal_handler import FiscalHandler
+from src.modules.fiscais.perfil_usuario import ler_perfil_usuario
 
 
-def sincronizar_sessao_rf_fusion(request: Request) -> None:
+def sincronizar_sessao(request: Request) -> None:
     """Vincula a sessão ao fiscal identificado no cabeçalho da requisição.
 
     Args:
-        request (Request): Requisição encaminhada pelo F5.
+        request (Request): Requisição encaminhada pelo NGINX.
 
     Returns:
         None.
@@ -19,22 +22,23 @@ def sincronizar_sessao_rf_fusion(request: Request) -> None:
     Raises:
         HTTPException: Com status 503 quando o cadastro do fiscal falhar.
     """
-    perfil = acesso_corporativo.ler_perfil_rf_fusion(request.headers)
+    perfil = ler_perfil_usuario(request.headers)
     if perfil is None:
         request.session.clear()
         return
 
     try:
-        fiscal = persistencia.sincronizar_fiscal(perfil)
+        with closing(FiscalHandler()) as handler:
+            fiscal = handler.sincronizar_fiscal(perfil)
     except Error as erro:
         request.session.clear()
         raise HTTPException(503, "Não foi possível sincronizar o fiscal.") from erro
 
-    if request.session.get("identidade_rf_fusion") != perfil["email"] or (
+    if request.session.get("identidade") != perfil["email"] or (
         request.session.get("id_fiscal") != fiscal
     ):
         request.session.clear()
-    request.session["identidade_rf_fusion"] = perfil["email"]
+    request.session["identidade"] = perfil["email"]
     request.session["id_fiscal"] = fiscal
     request.session["perfil_anatel"] = {
         campo: perfil[campo] for campo in ("nome", "cargo", "departamento")

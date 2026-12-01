@@ -1,0 +1,26 @@
+{% extends "consulta/base.html" %}
+
+{% block consulta_conteudo %}
+{% set modo = "consulta" %}
+{% set acao_formulario = url_for("salvar_consulta_evento", id_evento=id_evento) %}
+{% set acoes_template = "consulta/evento_acoes.html" %}
+{% set titulo_falha = "As alterações não foram salvas" %}
+{% set titulo_confirmacao = "Confirmar alterações do evento" %}
+{% set rotulo_confirmacao = "Salvar alterações" %}
+<div class="consulta-barra">
+    <a class="consulta-voltar" href="{{ url_for('consulta_evento') }}?todos=1">Todos os eventos</a>
+    {% if not somente_leitura %}
+    <span class="consulta-modo">Editando</span>
+    {% elif pode_editar %}
+    <a class="consulta-editar" href="{{ url_for('consulta_evento_detalhe', id_evento=id_evento) }}?editar=1">Editar evento</a>
+    {% else %}
+    <span class="consulta-leitura">Somente leitura. A edição exige o perfil Coordenador deste evento, Administrador ou Desenvolvedor.</span>
+    {% endif %}
+</div>
+{% include "evento/formulario.html" %}
+{% if aviso %}{% include "cadastro/aviso.html" %}{% endif %}
+{% endblock %}
+
+{% block extra_css %}{% include "evento/css.html" %}{% endblock %}
+
+{% block extra_js %}{% include "evento/js.html" %}{% endblock %}

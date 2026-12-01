@@ -604,7 +604,7 @@ textarea:focus {
     padding-right: 40px;
 }
 
-/* Shared combobox appearance for every WebFusion module. */
+/* Shared combobox appearance for every module. */
 .select-shell.wf-select,
 .select-shell.wf-combobox {
     min-width: 0;
@@ -778,7 +778,7 @@ textarea:focus {
     margin-top: 0;
 }
 
-/* Shared panel hierarchy used by every WebFusion route. */
+/* Shared panel hierarchy used by every route. */
 .wf-panel,
 .host-section-card,
 .server-section-card,

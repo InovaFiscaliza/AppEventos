@@ -12,7 +12,7 @@ if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.config import SESSION_SECRET
-from src.web.routers import cadastro, evento, index
+from src.web.routers import cadastro, consulta, evento, index
 
 APP_DIR = Path(__file__).resolve().parent
 
@@ -23,6 +23,7 @@ app.mount("/static", StaticFiles(directory=APP_DIR / "web" / "static"), name="st
 app.include_router(index.router)
 app.include_router(cadastro.router)
 app.include_router(evento.router)
+app.include_router(consulta.router)
 
 
 @app.get("/health")

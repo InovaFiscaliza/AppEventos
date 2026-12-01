@@ -23,10 +23,3 @@ DB_CFG = {
 
 # Chave do cookie de sessão; sem a variável, as sessões expiram ao reiniciar o servidor.
 SESSION_SECRET = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
-
-# Papéis operacionais atribuídos no vínculo com o evento (TB_EVENTO_FISCAL).
-PAPEIS_USUARIO = {
-    "coordenacao": "Coordenação",
-    "abordagem": "Abordagem",
-    "monitoracao": "Monitoração",
-}

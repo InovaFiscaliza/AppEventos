@@ -1,0 +1,19 @@
+{# Menu de módulos aberto pelo botão hambúrguer. app.js controla a abertura. #}
+{# Cada módulo define sua variável, vazia na página inicial do módulo. #}
+{% set em_cadastro = tipo_cadastro is defined %}
+{% set em_consulta = tipo_consulta is defined %}
+<dialog id="menu-lateral" class="menu-lateral" aria-labelledby="menu-lateral-titulo">
+    <div class="menu-lateral-topo">
+        <div>
+            <span class="menu-lateral-sistema">App Eventos</span>
+            <h2 id="menu-lateral-titulo" class="menu-lateral-titulo">Módulos do Sistema</h2>
+        </div>
+        <button id="menu-lateral-fechar" class="menu-lateral-fechar" type="button" aria-label="Fechar menu"></button>
+    </div>
+    <nav class="menu-lateral-links" aria-label="Módulos do sistema">
+        <a class="menu-icone-inicio" href="{{ url_for('index') }}"{% if not em_cadastro and not em_consulta %} aria-current="page"{% endif %}>Início</a>
+        <a class="menu-icone-cadastro" href="{{ url_for('cadastro') }}"{% if em_cadastro %} aria-current="page"{% endif %}>Cadastro</a>
+        <a class="menu-icone-consulta" href="{{ url_for('index') }}consulta"{% if em_consulta %} aria-current="page"{% endif %}>Consulta</a>
+        <span class="menu-icone-tickets">Tickets</span>
+    </nav>
+</dialog>
