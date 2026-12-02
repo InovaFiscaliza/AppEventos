@@ -1,0 +1,318 @@
+{# Formulário de teste e etiquetagem, compartilhado por registration/tagging_reg.html e #}
+{# query/tagging_query_detail.html. Quem inclui define mode ("cadastro" ou "consulta"), #}
+{# form_action e read_only, além de form, opened_at, error, event, team, options, #}
+{# chosen_fiscais e entity. Somente leitura desabilita todos os painéis. #}
+{% set disabled = " disabled" if read_only else "" %}
+<form id="formulario-teste" method="post" action="{{ form_action }}"
+      class="evento-cadastro-form teste-form{% if read_only %} evento-somente-leitura{% endif %}">
+    {% if error %}
+    <p id="teste-form-erro" class="form-erro" role="alert" tabindex="-1">{{ error }}</p>
+    {% endif %}
+
+    {# 1. Identificação e local: município e coordenadas vêm do evento; o fiscal descreve o ponto. #}
+    <fieldset class="wf-panel"{{ disabled }}>
+        <legend>1. Identificação e local</legend>
+        <div class="teste-grade">
+            <div class="form-field">
+                <label for="teste-data-hora">Data e hora do registro</label>
+                {# DH_CRIACAO: no cadastro, o momento em que a página foi aberta (horário de Brasília). #}
+                <input id="teste-data-hora" class="form-control" type="text" readonly
+                       value="{{ opened_at.strftime('%d/%m/%Y %H:%M') }}">
+                <input type="hidden" name="opened_at" value="{{ opened_at.isoformat() }}">
+            </div>
+            <div class="form-field teste-campo-duplo">
+                <label for="teste-local">Local do teste <span class="obrigatorio">*</span></label>
+                <input id="teste-local" name="location" class="form-control" type="text"
+                       maxlength="200" placeholder="Ex.: Cabine de apoio 01" required
+                       value="{{ form.location }}">
+            </div>
+            <div class="form-field">
+                <label for="teste-municipio">Município</label>
+                <input id="teste-municipio" class="form-control" type="text" readonly
+                       value="{{ event.MUNICIPIO or 'Não informado no evento' }}">
+            </div>
+            <div class="form-field">
+                <label for="teste-latitude">Latitude</label>
+                <input id="teste-latitude" class="form-control" type="text" readonly
+                       value="{{ event.VR_LATITUDE if event.VR_LATITUDE is not none else '' }}">
+            </div>
+            <div class="form-field">
+                <label for="teste-longitude">Longitude</label>
+                <input id="teste-longitude" class="form-control" type="text" readonly
+                       value="{{ event.VR_LONGITUDE if event.VR_LONGITUDE is not none else '' }}">
+            </div>
+        </div>
+    </fieldset>
+
+    {# 2. Fiscais: mesmo modelo das etiquetas, limitado à equipe do evento de trabalho. #}
+    <fieldset class="wf-panel"{{ disabled }}>
+        <legend>2. Fiscais</legend>
+        {% if team %}
+        <div class="form-field">
+            <label for="fiscal-nome">Fiscais envolvidos <span class="obrigatorio">*</span></label>
+            <div class="evento-campo-com-icone">
+                <input id="fiscal-nome" class="form-control" type="text" list="fiscais-equipe"
+                       placeholder="Nome do fiscal da equipe" autocomplete="off">
+                <button type="button" id="fiscal-adicionar" class="evento-campo-acao teste-acao-adicionar"
+                        aria-label="Adicionar fiscal" title="Adicionar fiscal">
+                    <span aria-hidden="true"></span>
+                </button>
+            </div>
+            {# Sugestões ao digitar ou clicar; tagging.js tira delas quem já foi incluído. #}
+            <datalist id="fiscais-equipe">
+                {% for fiscal in team if fiscal.ID_FISCAL not in chosen_fiscais %}
+                <option value="{{ fiscal.NO_FISCAL }}" data-id="{{ fiscal.ID_FISCAL }}"></option>
+                {% endfor %}
+            </datalist>
+            <p id="fiscal-erro" class="teste-erro" role="alert"></p>
+            {# Cada chip leva um input hidden name="fiscal_ids". Quem cadastra já vem incluído. #}
+            <ul id="fiscais-lista" class="teste-etiquetas" aria-label="Fiscais envolvidos" aria-live="polite">
+                {% for fiscal in team if fiscal.ID_FISCAL in chosen_fiscais %}
+                <li data-nome="{{ fiscal.NO_FISCAL }}">
+                    <span>{{ fiscal.NO_FISCAL }}</span>
+                    <input type="hidden" name="fiscal_ids" value="{{ fiscal.ID_FISCAL }}">
+                    <button type="button" class="teste-remover" aria-label="Remover {{ fiscal.NO_FISCAL }}"
+                            title="Remover {{ fiscal.NO_FISCAL }}">×</button>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% else %}
+        <p class="teste-vazio">O evento ainda não tem equipe cadastrada.</p>
+        {% endif %}
+    </fieldset>
+
+    {# 3. Entidade: reaproveita uma já cadastrada (busca) ou cadastra uma nova. #}
+    {% set entity_values = entity or {
+        "profile": form.entity_profile, "name": form.entity_name, "document": form.entity_document,
+        "contact": form.entity_contact, "phone": form.entity_phone, "email": form.entity_email,
+    } %}
+    <fieldset class="wf-panel"{{ disabled }}>
+        <legend>3. Entidade</legend>
+        {# O primeiro elemento após a legenda precisa ser visível: é ele que desce abaixo dela (clear). #}
+        <div class="teste-grade">
+            <input type="hidden" id="entidade-id" name="entity_id" value="{{ entity.id if entity else '' }}">
+            <div class="form-field teste-campo-largo evento-busca-fiscal">
+                <label for="entidade-busca">Buscar entidade cadastrada</label>
+                <input id="entidade-busca" class="form-control" type="search" autocomplete="off"
+                       placeholder="Digite o nome, CNPJ ou CPF para reaproveitar um cadastro"
+                       data-url="{{ url_for('lookup_entities') }}" aria-controls="entidade-resultados">
+                <ul id="entidade-resultados" class="evento-equipe-lista teste-resultados"
+                    aria-label="Entidades encontradas"></ul>
+                <p id="entidade-status" class="evento-equipe-status" role="status"></p>
+            </div>
+
+            <div id="entidade-escolhida" class="teste-campo-largo teste-entidade-escolhida evento-acoes"
+                 {%- if not entity %} hidden{% endif %}>
+                <span>Usando a entidade já cadastrada <strong id="entidade-escolhida-nome">{{ entity.name if entity else '' }}</strong>.</span>
+                <button type="button" id="entidade-limpar" class="btn btn-secondary">Cadastrar outra entidade</button>
+            </div>
+
+            {# Com entidade escolhida, os campos ficam desabilitados e não são enviados. #}
+            {% set locked = " disabled" if entity else "" %}
+            <div id="entidade-campos" class="teste-grade teste-campo-largo teste-entidade-campos">
+                <fieldset class="teste-opcoes teste-campo-largo">
+                    <legend class="sr-only">Perfil da entidade</legend>
+                    {% for profile in options.profiles %}
+                    <label class="teste-opcao">
+                        <input type="radio" name="entity_profile" value="{{ profile.code }}" required
+                               {%- if entity_values.profile == profile.code %} checked{% endif %}{{ locked }}>
+                        {{ profile.label }}
+                    </label>
+                    {% endfor %}
+                </fieldset>
+                <div class="form-field teste-campo-duplo">
+                    <label for="entidade-nome">Nome / Razão social <span class="obrigatorio">*</span></label>
+                    <input id="entidade-nome" name="entity_name" class="form-control" type="text"
+                           maxlength="200" required value="{{ entity_values.name }}"{{ locked }}>
+                </div>
+                <div class="form-field">
+                    <label for="entidade-documento">CNPJ / CPF</label>
+                    <input id="entidade-documento" name="entity_document" class="form-control" type="text"
+                           maxlength="20" value="{{ entity_values.document }}"{{ locked }}>
+                </div>
+                <div class="form-field">
+                    <label for="entidade-responsavel">Responsável</label>
+                    <input id="entidade-responsavel" name="entity_contact" class="form-control" type="text"
+                           maxlength="200" value="{{ entity_values.contact }}"{{ locked }}>
+                </div>
+                <div class="form-field">
+                    <label for="entidade-telefone">Telefone</label>
+                    <input id="entidade-telefone" name="entity_phone" class="form-control" type="tel"
+                           maxlength="30" value="{{ entity_values.phone }}"{{ locked }}>
+                </div>
+                <div class="form-field">
+                    <label for="entidade-email">E-mail</label>
+                    <input id="entidade-email" name="entity_email" class="form-control" type="email"
+                           maxlength="254" value="{{ entity_values.email }}"{{ locked }}>
+                </div>
+            </div>
+        </div>
+    </fieldset>
+
+    {# 4. Equipamento, licença, permissão e etiquetas afixadas. #}
+    <fieldset class="wf-panel"{{ disabled }}>
+        <legend>4. Equipamento</legend>
+        <div class="teste-grade">
+            <div class="form-field teste-campo-duplo">
+                <label for="tipo-equipamento">Tipo <span class="obrigatorio">*</span></label>
+                {# A lista sugere os tipos já usados; um texto novo cria um tipo ao salvar. #}
+                <input id="tipo-equipamento" name="equipment_type" class="form-control" type="text"
+                       maxlength="100" list="tipos-equipamento" autocomplete="off" required
+                       placeholder="Escolha um tipo ou digite um novo" value="{{ form.equipment_type }}">
+                <datalist id="tipos-equipamento">
+                    {% for item in options.equipment_types %}
+                    <option value="{{ item.label }}"></option>
+                    {% endfor %}
+                </datalist>
+            </div>
+            <div class="form-field">
+                <label for="quantidade-equipamento">Quantidade <span class="obrigatorio">*</span></label>
+                <input id="quantidade-equipamento" name="quantity" class="form-control" type="number"
+                       min="1" step="1" value="{{ form.quantity }}" required>
+            </div>
+
+            {# Três colunas de seletores: licença, permissão e homologação. #}
+            <fieldset class="teste-opcoes teste-opcoes-coluna">
+                <legend>Licença <span class="obrigatorio">*</span></legend>
+                {% for item in options.licenses %}
+                <label class="teste-opcao">
+                    <input type="radio" name="license" value="{{ item.code }}" required
+                           {%- if form.license == item.code %} checked{% endif %}>
+                    {{ item.label }}
+                </label>
+                {% endfor %}
+            </fieldset>
+
+            <fieldset class="teste-opcoes teste-opcoes-coluna">
+                <legend>Permissão da etiqueta <span class="obrigatorio">*</span></legend>
+                {% for item in options.permissions %}
+                <label class="teste-opcao">
+                    <input type="radio" name="permission" value="{{ item.code }}" required
+                           {%- if form.permission == item.code %} checked{% endif %}>
+                    {{ item.label }}
+                </label>
+                {% endfor %}
+            </fieldset>
+
+            {# IC_EQUIPAMENTO_HOMOLOGADO: 1 = sim, 0 = não (padrão). #}
+            <fieldset class="teste-opcoes teste-opcoes-coluna">
+                <legend>Equipamento homologado</legend>
+                <label class="teste-opcao">
+                    <input type="radio" name="type_approved" value="1"
+                           {%- if form.type_approved == "1" %} checked{% endif %}>
+                    Sim
+                </label>
+                <label class="teste-opcao">
+                    <input type="radio" name="type_approved" value="0"
+                           {%- if form.type_approved != "1" %} checked{% endif %}>
+                    Não
+                </label>
+            </fieldset>
+
+            <div class="form-field teste-campo-largo">
+                <label for="etiqueta-numero">Etiquetas afixadas <span class="obrigatorio">*</span>
+                    {# Uma etiqueta por equipamento: tagging.js compara com a quantidade. #}
+                    <span id="etiquetas-contagem" class="teste-contagem" aria-live="polite"></span></label>
+                <div class="evento-campo-com-icone">
+                    <input id="etiqueta-numero" class="form-control" type="text" maxlength="30"
+                           placeholder="Número da etiqueta" autocomplete="off">
+                    <button type="button" id="etiqueta-adicionar" class="evento-campo-acao teste-acao-adicionar"
+                            aria-label="Adicionar etiqueta" title="Adicionar etiqueta">
+                        <span aria-hidden="true"></span>
+                    </button>
+                </div>
+                <p id="etiqueta-erro" class="teste-erro" role="alert"></p>
+                {# Cada item leva um input hidden name="labels". #}
+                <ul id="etiquetas-lista" class="teste-etiquetas" aria-live="polite">
+                    {% for label in form.labels %}
+                    <li>
+                        <span>{{ label }}</span>
+                        <input type="hidden" name="labels" value="{{ label }}">
+                        <button type="button" class="teste-remover" aria-label="Remover etiqueta {{ label }}"
+                                title="Remover etiqueta {{ label }}">×</button>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </fieldset>
+
+    {# 5. Emissões de RF: cada linha vira um registro de TB_TESTE_ETIQUETAGEM_FREQUENCIA. #}
+    <fieldset class="wf-panel"{{ disabled }}>
+        <legend>5. Emissões de RF <span id="emissoes-contagem" class="teste-contagem"></span></legend>
+        <div class="teste-grade">
+            <div class="form-field">
+                <label for="emissao-frequencia">Frequência (MHz)</label>
+                <input id="emissao-frequencia" class="form-control" type="number"
+                       min="0.001" step="0.001" inputmode="decimal">
+            </div>
+            <div class="form-field">
+                <label for="emissao-largura">Largura de banda (kHz)</label>
+                <input id="emissao-largura" class="form-control" type="number"
+                       min="0.001" step="0.001" inputmode="decimal">
+            </div>
+            <div class="form-field">
+                <label for="emissao-classificacao">Classificação</label>
+                <input id="emissao-classificacao" class="form-control" type="text" maxlength="100"
+                       list="classificacoes-teste" autocomplete="off" placeholder="Escolha ou digite uma nova">
+                <datalist id="classificacoes-teste">
+                    {% for item in options.classifications %}
+                    <option value="{{ item.label }}"></option>
+                    {% endfor %}
+                </datalist>
+            </div>
+            <div class="teste-campo-largo teste-linha-direita evento-acoes">
+                <p id="emissao-erro" class="teste-erro" role="alert"></p>
+                <button type="button" id="emissao-adicionar" class="btn btn-secondary">Adicionar emissão</button>
+            </div>
+        </div>
+
+        <table class="teste-emissoes">
+            <thead>
+                <tr>
+                    <th scope="col">Frequência (MHz)</th>
+                    <th scope="col">Largura de banda (kHz)</th>
+                    <th scope="col">Classificação</th>
+                    <th scope="col"><span class="sr-only">Ações</span></th>
+                </tr>
+            </thead>
+            {# Cada linha leva inputs hidden frequencies, bandwidths e classifications. #}
+            <tbody id="emissoes-lista">
+                <tr class="teste-emissoes-vazio"><td colspan="4">Nenhuma emissão adicionada.</td></tr>
+                {% for frequency in form.frequencies %}
+                {% set bandwidth = form.bandwidths[loop.index0] if loop.index0 < form.bandwidths | length else '' %}
+                {% set classification = form.classifications[loop.index0] if loop.index0 < form.classifications | length else '' %}
+                <tr data-emissao>
+                    <td>{{ frequency }}<input type="hidden" name="frequencies" value="{{ frequency }}"></td>
+                    <td>{{ bandwidth }}<input type="hidden" name="bandwidths" value="{{ bandwidth }}"></td>
+                    <td>{{ classification }}<input type="hidden" name="classifications" value="{{ classification }}"></td>
+                    <td><button type="button" class="teste-remover" aria-label="Remover emissão {{ frequency }} MHz"
+                                title="Remover emissão {{ frequency }} MHz">×</button></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </fieldset>
+
+    {# 6. Observações livres. #}
+    <fieldset class="wf-panel"{{ disabled }}>
+        <legend>6. Observações</legend>
+        <div class="form-field">
+            <label for="teste-observacao" class="sr-only">Observações</label>
+            <textarea id="teste-observacao" name="notes" class="form-control" rows="3"
+                      placeholder="Informações adicionais sobre o teste">{{ form.notes }}</textarea>
+        </div>
+    </fieldset>
+
+    {% if mode == "cadastro" %}
+    {# Salvar grava e abre o próximo teste com a mesma entidade; "Cadastrar outra entidade" a troca. #}
+    <div class="consulta-ferramentas teste-acoes">
+        <a class="consulta-icone consulta-cancelar" href="{{ url_for('registration') }}"
+           aria-label="Cancelar e voltar ao menu" data-dica="Cancelar e voltar ao menu"></a>
+        <button type="submit" class="consulta-icone consulta-salvar"
+                aria-label="Salvar teste" data-dica="Salvar teste"></button>
+    </div>
+    {% endif %}
+</form>
+<script src="{{ url_for('static', path='js/tagging.js') }}?v=8" defer></script>

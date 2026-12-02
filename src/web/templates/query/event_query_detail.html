@@ -1,26 +1,46 @@
-{% extends "consulta/base.html" %}
+{% extends "shared/query_layout.html" %}
 
 {% block query_content %}
 {% set mode = "consulta" %}
 {% set form_action = url_for("save_query_event", event_id=event_id) %}
-{% set actions_template = "consulta/evento_acoes.html" %}
 {% set failure_title = "As alterações não foram salvas" %}
 {% set confirmation_title = "Confirmar alterações do evento" %}
 {% set confirmation_label = "Salvar alterações" %}
 <div class="consulta-barra">
     <a class="consulta-voltar" href="{{ url_for('query_event') }}?all=1">Todos os eventos</a>
-    {% if not read_only %}
-    <span class="consulta-modo">Editando</span>
-    {% elif can_edit %}
-    <a class="consulta-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1">Editar evento</a>
-    {% else %}
-    <span class="consulta-leitura">Somente leitura. A edição exige o perfil Coordenador deste evento, Administrador ou Desenvolvedor.</span>
-    {% endif %}
+    {# Botões de ícone com dica (data-dica) ao passar o mouse ou focar. #}
+    <div class="consulta-ferramentas">
+        {% if not read_only %}
+        <span class="consulta-modo">Editando</span>
+        <a class="consulta-icone consulta-cancelar" href="{{ url_for('query_event_detail', event_id=event_id) }}"
+           aria-label="Cancelar edição" data-dica="Cancelar edição"></a>
+        {# Fora do formulário: o atributo form o associa, e event.js mostra o resumo antes de enviar. #}
+        <button type="submit" form="formulario-evento" class="consulta-icone consulta-salvar"
+                aria-label="Salvar alterações" data-dica="Salvar alterações"></button>
+        {% elif not can_edit %}
+        <span class="consulta-leitura" tabindex="0"
+              data-dica="A edição exige ser coordenador deste evento ou usar o modo Administrador ou Desenvolvedor.">Somente leitura</span>
+        {% endif %}
+        {% if read_only and can_edit %}
+        <a class="consulta-icone consulta-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1"
+           aria-label="Editar evento" data-dica="Editar evento"></a>
+        {% endif %}
+        {% if read_only and can_delete %}
+        <button type="button" class="consulta-icone consulta-excluir" data-abre-dialogo="excluir-evento" data-sem-confirmacao
+                aria-label="Excluir evento" data-dica="Excluir evento"></button>
+        {% endif %}
+    </div>
 </div>
-{% include "evento/formulario.html" %}
-{% if notice %}{% include "cadastro/aviso.html" %}{% endif %}
+{% include "shared/event_form.html" %}
+{% if read_only and can_delete %}
+<dialog id="excluir-evento" class="wf-panel evento-confirmacao" aria-labelledby="excluir-evento-titulo" aria-describedby="excluir-evento-texto">
+    <h2 id="excluir-evento-titulo" class="wf-panel-title">Excluir evento</h2>
+    <p id="excluir-evento-texto">O evento {{ name }} e a equipe vinculada serão excluídos. Esta ação não pode ser desfeita.</p>
+    <form method="post" action="{{ url_for('delete_event', event_id=event_id) }}" class="acoes-pagina evento-acoes">
+        <button type="submit" formmethod="dialog" formnovalidate class="btn btn-secondary" autofocus>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Excluir evento</button>
+    </form>
+</dialog>
+{% endif %}
+{% if notice %}{% include "shared/notice_dialog.html" %}{% endif %}
 {% endblock %}
-
-{% block extra_css %}{% include "evento/css.html" %}{% endblock %}
-
-{% block extra_js %}{% include "evento/js.html" %}{% endblock %}

@@ -40,19 +40,20 @@ src/
 ├── config.py               # Configuração compartilhada da aplicação
 ├── web/
 │   ├── event_form.py       # Monta o formulário de evento (cadastro e consulta)
+│   ├── tagging_form.py     # Dados do formulário de teste e etiquetagem (cadastro e consulta)
 │   ├── rendering.py        # render_page: única saída HTML dos roteadores
 │   ├── routers/
-│   │   ├── index.py        # Página inicial e seleção de perfil e evento
-│   │   ├── registration.py # Menu e páginas de cadastro em preparação
-│   │   ├── event.py        # Cadastro de evento, consulta de município e de ação
-│   │   └── query.py        # Consulta, lista e edição de eventos
+│   │   ├── index.py        # Página inicial
+│   │   ├── header.py       # Cabeçalho: seleção do evento de trabalho e do modo
+│   │   ├── registration.py # Menu Cadastro: evento (com município e ação), teste e etiquetagem, incidente, emissão
+│   │   └── query.py        # Menu Consulta: evento (lista, detalhe, edição, exclusão) e demais consultas
 │   ├── templates/
 │   │   ├── base.html       # Layout compartilhado
 │   │   ├── index.html
-│   │   ├── cabecalho/      # Cabeçalho, seletor de evento e menu do usuário
-│   │   ├── cadastro/       # Layout e telas do módulo de cadastro
-│   │   ├── consulta/       # Layout e telas do módulo de consulta
-│   │   └── evento/         # Formulário de evento compartilhado
+│   │   ├── header/         # Cabeçalho: event_select, header, side_menu, user_menu
+│   │   ├── registration/   # Uma tela por tipo de cadastro: event_reg, tagging_reg, issue_reg, emission_reg
+│   │   ├── query/          # Uma tela por consulta: event_query e tagging_query (listas) e seus _detail...
+│   │   └── shared/         # Usado por várias telas: event_form, notice_dialog, work_event_picker, layouts dos menus
 │   └── static/             # CSS, JavaScript, imagens e fontes servidos em /static
 ├── modules/
 │   ├── events/
@@ -66,8 +67,12 @@ src/
 │   ├── fiscais/
 │   │   ├── fiscal_handler.py              # Cadastro, sincronização e listagem de fiscais
 │   │   └── user_profile.py                # Identidade lida dos cabeçalhos X-User-*
-│   └── session/
-│       └── user_session.py                # Sessão HTTP, cookies e contexto do cabeçalho
+│   ├── session/
+│   │   └── user_session.py                # Sessão HTTP, cookies e contexto do cabeçalho
+│   └── tagging/
+│       ├── models.py                      # Formulário, erro e registro validado do teste
+│       ├── tagging_handler.py             # SQL do teste, das tabelas anexas, entidades e dimensões
+│       └── tagging_registration.py        # Regras do teste: validação, CPF/CNPJ, cadastro, edição e exclusão
 ├── utils/
 │   ├── efiscaliza_api.py      # Consulta ações e seleções do eFiscaliza
 │   └── municipalities_api.py  # Malha municipal do Ibama e confirmação em TB_MUNICIPIO
@@ -78,20 +83,27 @@ src/
     └── logging_utils.py    # Logging compartilhado
 ```
 
-O menu de tipos de registro fica em `src/web/templates/cadastro/base.html`. Cada tipo tem seu próprio endereço. Para alterar os campos do evento, comece por `src/web/templates/evento/formulario.html`. Para alterar uma regra de cadastro, edite `src/modules/events/event_registration.py`. A rota em `src/web/routers/event.py` recebe os campos, chama o cadastro e devolve o formulário com erro ou redireciona o navegador.
+O menu de tipos de registro fica em `src/web/templates/shared/registration_layout.html`. Cada tipo tem seu próprio endereço; as rotas de cadastro ficam em `src/web/routers/registration.py` e as de consulta em `src/web/routers/query.py`. Para alterar os campos do evento, comece por `src/web/templates/shared/event_form.html`. Para alterar uma regra de cadastro, edite `src/modules/events/event_registration.py`. A rota de evento em `src/web/routers/registration.py` recebe os campos, chama o cadastro e devolve o formulário com erro ou redireciona o navegador.
 
 A identificação do município parte da latitude e da longitude. `src/utils/municipalities_api.py` obtém os códigos IBGE dos polígonos que intersectam o ponto. O mesmo módulo confirma se há um único município correspondente em `TB_MUNICIPIO`.
 
 A ação de fiscalização é obrigatória no cadastro de evento, e cada ação pertence a um único evento. O código é validado no eFiscaliza ao salvar, e o identificador textual é obtido da resposta da API. O cliente usa HTTP Basic com senha vazia e lê o nome de usuário de `src/.secret/.secret_efiscaliza`, com o nome em uma linha ou uma entrada `user=valor`. O cliente procura a CA interna em `src/.secret/efiscaliza-ca.pem`. Para usar outro arquivo PEM, configure `EFISCALIZA_CA_FILE`.
 
-## Eventos e perfis na sessão
+## Eventos, permissões e evento de trabalho
 
-Após o login, o seletor do cabeçalho lista os eventos do perfil ativo. Clique no seu nome para trocar de perfil.
+Todo usuário identificado consulta todos os eventos. As demais permissões dependem do vínculo com cada evento em `TB_EVENTO_FISCAL` e do modo em uso:
 
-- **Fiscal** vê os eventos em que integra a equipe.
-- **Coordenador** vê os eventos em que seu vínculo indica coordenação.
-- **Administrador** e **Desenvolvedor** veem todos os eventos quando o respectivo papel estiver ativo para o fiscal em `TB_FISCAL_ROLE`.
+| Quem | Consulta | Registra incidentes, emissões e testes | Edita e exclui o evento |
+| --- | --- | --- | --- |
+| Fiscal fora da equipe | sim | não | não |
+| Fiscal da equipe | sim | sim | não |
+| Coordenador do evento (`IC_COORDENACAO = 1`) | sim | sim | sim |
+| Modo Administrador ou Desenvolvedor | sim | sim, em qualquer evento | sim, em qualquer evento |
 
-A aplicação consulta as permissões no PostgreSQL. Se o evento selecionado ficar fora do novo perfil, a seleção é limpa.
+Os modos Administrador e Desenvolvedor existem para quem tem o papel ativo em `TB_FISCAL_ROLE` e precisam ser ativados no menu do nome do usuário. Fora deles, o usuário trabalha como Fiscal.
+
+O seletor do cabeçalho guarda o **evento de trabalho**: aquele em que o usuário registra incidentes, emissões e testes. Ele lista só os eventos em que o usuário pode registrar. Essas páginas mostram o evento de trabalho ou pedem que ele seja escolhido. No cadastro de um novo evento, o seletor fica travado, e o evento criado passa a ser o de trabalho quando o usuário integra a equipe. A seleção é limpa quando o evento deixa de ser de trabalho ou é excluído.
+
+A exclusão apaga o evento e sua equipe. Registros vinculados ao evento (incidentes, emissões, testes) bloqueiam a exclusão.
 
 Os testes ficam em `tests/`. Execute a suíte com `uv run pytest -q`. As convenções para manutenção estão em [AGENTS.md](AGENTS.md).

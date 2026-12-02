@@ -19,7 +19,7 @@ from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import EventPermissions
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.utils import municipalities_api
-from src.web.routers import event
+from src.web.routers import registration
 
 FISCAL_ID = 42
 
@@ -35,7 +35,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         ],
     )
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", lambda self, profile: FISCAL_ID)
-    access = EventPermissions({"fiscal": "Fiscal"}, "fiscal", [])
+    access = EventPermissions({"fiscal": "Fiscal"}, "fiscal", {}, [])
     monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
     identity = {"X-User-Name": "Fiscal de teste", "X-User-Email": "fiscal@example.test"}
     return TestClient(app, headers=identity)
@@ -86,20 +86,19 @@ def action(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     Returns:
         dict[str, str]: Código e comprovante para o formulário.
     """
-    found = event.efiscaliza_api.InspectionAction("ACAO_2026_00001", (), ())
-    monkeypatch.setattr(event.efiscaliza_api, "fetch_action", Mock(return_value=found))
+    found = registration.efiscaliza_api.InspectionAction("ACAO_2026_00001", (), ())
+    monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", Mock(return_value=found))
     return {
         "action_code": "1",
         "action_receipt": ActionReceipt().issue(1, "ACAO_2026_00001", FISCAL_ID),
     }
 
 
-def test_index_offers_create_event(client: TestClient) -> None:
-    """O seletor de evento deve levar ao formulário de criação."""
-    response = client.get("/")
-
-    assert "+ Criar Evento" in response.text
-    assert 'data-url="http://testserver/cadastro/evento"' in response.text
+def test_create_event_is_in_registration_menu(client: TestClient) -> None:
+    """A criação fica no menu Cadastro, não no seletor do evento de trabalho."""
+    assert "Criar Evento" not in client.get("/").text
+    menu = client.get("/cadastro").text
+    assert 'href="http://testserver/cadastro/evento"' in menu
 
 
 def test_new_event_form(client: TestClient) -> None:
@@ -167,6 +166,32 @@ def test_save_event_writes_and_redirects(
     assert str(params[1]) == "2027-02-06"
     assert params[2] is None
     connection.commit.assert_called_once_with()
+
+
+@pytest.mark.parametrize("in_team", [True, False])
+def test_new_event_becomes_work_event_for_its_team(
+    client: TestClient, connection: MagicMock, monkeypatch: pytest.MonkeyPatch,
+    action: dict, in_team: bool,
+) -> None:
+    """O evento criado vira o evento de trabalho de quem integra a equipe.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        connection (MagicMock): Sessão simulada que devolve o ID 42.
+        monkeypatch (pytest.MonkeyPatch): Define as permissões após o cadastro.
+        action (dict): Código e comprovante válidos.
+        in_team (bool): Se o usuário integra a equipe do evento criado.
+
+    Returns:
+        None.
+    """
+    events = [{"ID_EVENTO": 42, "NO_EVENTO": "Evento novo"}] if in_team else []
+    access = EventPermissions({"fiscal": "Fiscal"}, "fiscal", {42: True} if in_team else {}, events)
+    monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
+
+    client.post("/cadastro/evento", data={"name": "Evento novo", **action})
+
+    assert ('value="42" selected' in client.get("/").text) == in_team
 
 
 def test_save_event_links_municipality_and_fiscal(
@@ -363,11 +388,11 @@ def test_lookup_and_save_validated_action(
     Returns:
         None.
     """
-    fetch_action = Mock(return_value=event.efiscaliza_api.InspectionAction(
+    fetch_action = Mock(return_value=registration.efiscaliza_api.InspectionAction(
         "ACAO_2026_00162", ("FISCAL DE TESTE",), ("Fiscal da equipe",), "São João de Natal",
         date(2026, 6, 1),
     ))
-    monkeypatch.setattr(event.efiscaliza_api, "fetch_action", fetch_action)
+    monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", fetch_action)
 
     form_page = client.get("/cadastro/evento")
     assert 'data-acao-url="../eventos/acao-fiscalizacao"' in form_page.text
@@ -414,7 +439,7 @@ def test_unknown_action_blocks_save(
     Returns:
         None.
     """
-    monkeypatch.setattr(event.efiscaliza_api, "fetch_action", Mock(return_value=None))
+    monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", Mock(return_value=None))
 
     assert client.get("/eventos/acao-fiscalizacao", params={"code": 999}).status_code == 404
     response = client.post("/cadastro/evento", data={
@@ -443,8 +468,8 @@ def test_code_different_from_looked_up_action_blocks_save(
     Returns:
         None.
     """
-    fetch_action = Mock(return_value=event.efiscaliza_api.InspectionAction("ACAO_B", (), ()))
-    monkeypatch.setattr(event.efiscaliza_api, "fetch_action", fetch_action)
+    fetch_action = Mock(return_value=registration.efiscaliza_api.InspectionAction("ACAO_B", (), ()))
+    monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", fetch_action)
     valid = ActionReceipt().issue(222, "ACAO_B", FISCAL_ID)
     receipt = {
         "missing": "",
@@ -506,8 +531,8 @@ def test_suggested_name_respects_field_limit(
     Returns:
         None.
     """
-    action = event.efiscaliza_api.InspectionAction("ACAO_B", (), (), "x" * 300)
-    monkeypatch.setattr(event.efiscaliza_api, "fetch_action", Mock(return_value=action))
+    action = registration.efiscaliza_api.InspectionAction("ACAO_B", (), (), "x" * 300)
+    monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", Mock(return_value=action))
 
     response = client.get("/eventos/acao-fiscalizacao", params={"code": 222})
 
@@ -540,7 +565,7 @@ def test_anonymous_cannot_register_event(
     connection.cursor.assert_not_called()
 
 
-@pytest.mark.parametrize("role", ["fiscal", "coordinator", "admin", "developer"])
+@pytest.mark.parametrize("role", ["fiscal", "admin", "developer"])
 def test_every_role_can_register_event(
     client: TestClient, connection: MagicMock, monkeypatch: pytest.MonkeyPatch, action: dict, role: str
 ) -> None:
@@ -556,7 +581,7 @@ def test_every_role_can_register_event(
     Returns:
         None.
     """
-    access = EventPermissions({role: role}, role, [])
+    access = EventPermissions({role: role}, role, {}, [])
     monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
     assert client.post("/contexto", data={"role": role}).status_code == 200
 
@@ -589,6 +614,14 @@ def test_success_notice_appears_only_once(
     assert page.status_code == 200
     assert "aviso-sucesso" in page.text
     assert "Festa &lt;b&gt; foi cadastrado com sucesso." in page.text
+    # Um único botão de ação, que limpa o evento de trabalho, e o X no canto.
+    assert 'class="aviso-cadastro-fechar" aria-label="Fechar"' in page.text
+    assert re.search(
+        r'<form method="post" action="http://testserver/contexto" class="aviso-cadastro-acoes evento-acoes">\s*'
+        r'<input type="hidden" name="event_id" value="">\s*'
+        r'<input type="hidden" name="next_route" value="registration_event">', page.text
+    )
+    assert page.text.count('class="btn ') == 1
     assert "aviso-cadastro" not in client.get("/").text
 
 
@@ -683,7 +716,7 @@ def test_action_from_other_event_is_rejected_on_lookup(
         None.
     """
     fetch_action = Mock()
-    monkeypatch.setattr(event.efiscaliza_api, "fetch_action", fetch_action)
+    monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", fetch_action)
     free_action.return_value = 'Esta ação já está cadastrada no evento "São João" (nº 5).'
 
     response = client.get("/eventos/acao-fiscalizacao", params={"code": 248368, "event_id": 9})

@@ -1,21 +1,18 @@
-"""Determina os perfis disponíveis e os eventos acessíveis ao fiscal."""
+"""Determina os modos disponíveis e as permissões do usuário nos eventos."""
 
 from contextlib import closing
 
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.models import (
     DEFAULT_ROLE,
-    EVENT_ROLES,
     GLOBAL_ROLES,
+    ROLES,
     EventPermissions,
 )
 
-# A ordem define a apresentação no menu do usuário.
-_ROLES = EVENT_ROLES | GLOBAL_ROLES
-
 
 class EventAccess:
-    """Consulta a autorização vigente de um fiscal para navegar pelos eventos.
+    """Consulta a autorização vigente de um fiscal sobre os eventos.
 
     Args:
         None.
@@ -25,17 +22,18 @@ class EventAccess:
     """
 
     def fetch(self, fiscal_id: int, role: str) -> EventPermissions:
-        """Consulta os perfis e os eventos acessíveis ao fiscal.
+        """Consulta os modos disponíveis e os vínculos do fiscal com os eventos.
 
-        O vínculo no evento dá acesso como Fiscal. A coordenação exige o indicador
-        no mesmo vínculo. Papéis globais ativos dão acesso à lista completa.
+        O vínculo em TB_EVENTO_FISCAL dá acesso de equipe, e o indicador de
+        coordenação no mesmo vínculo permite editar e excluir. Os papéis
+        globais ativos em TB_FISCAL_ROLE liberam o modo elevado.
 
         Args:
             fiscal_id (int): Identificador do fiscal autenticado.
-            role (str): Perfil solicitado ou armazenado na sessão.
+            role (str): Modo solicitado ou armazenado na sessão.
 
         Returns:
-            EventPermissions: Opções atuais. Um perfil indisponível recua para Fiscal.
+            EventPermissions: Permissões atuais. Um modo indisponível recua para Fiscal.
 
         Raises:
             psycopg.Error: Se a consulta ao banco falhar.
@@ -43,16 +41,14 @@ class EventAccess:
         global_role = role if role in GLOBAL_ROLES else None
         with closing(EventHandler()) as handler:
             active_roles, linked, accessible = handler.fetch_access(fiscal_id, global_role)
-        coordinated = [event for event in linked if event["IC_COORDENACAO"] == 1]
 
         available = {DEFAULT_ROLE} | (active_roles & GLOBAL_ROLES.keys())
-        if coordinated:
-            available.add("coordinator")
         if role not in available:
             role = DEFAULT_ROLE
 
         return EventPermissions(
-            roles={key: label for key, label in _ROLES.items() if key in available},
+            roles={key: label for key, label in ROLES.items() if key in available},
             role=role,
-            events=coordinated if role == "coordinator" else accessible,
+            team={int(event["ID_EVENTO"]): event["IC_COORDENACAO"] == 1 for event in linked},
+            events=accessible,
         )

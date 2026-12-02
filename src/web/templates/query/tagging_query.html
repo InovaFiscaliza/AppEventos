@@ -1,0 +1,47 @@
+{# Lista dos testes e etiquetagem do evento de trabalho. #}
+{# Recebe work_event, work_events, return_route e tests, ou form_unavailable se o banco falhar. #}
+{% extends "shared/query_layout.html" %}
+
+{% block query_content %}
+{% set needs_work_event = true %}
+{% include "shared/work_event_picker.html" %}
+
+{% if work_event and form_unavailable %}
+<p class="form-erro" role="alert">Não foi possível consultar os testes. Tente novamente.</p>
+{% elif work_event %}
+<section aria-labelledby="consulta-testes-titulo">
+    <div class="consulta-lista-topo">
+        <h2 id="consulta-testes-titulo" class="consulta-titulo">
+            Testes e etiquetagem
+            {% if tests %}
+            <span class="consulta-contagem" role="status">
+                {{- tests | length -}}
+                <span class="sr-only"> {{ "teste" if tests | length == 1 else "testes" }}</span>
+            </span>
+            {% endif %}
+        </h2>
+    </div>
+
+    {% if tests %}
+    <ul class="consulta-cartoes">
+        {% for test in tests %}
+        <li>
+            <a class="wf-panel consulta-cartao" href="{{ url_for('query_tagging_detail', test_id=test.ID_TESTE_ETIQUETAGEM) }}">
+                {% if test.IC_EQUIPAMENTO_HOMOLOGADO == 1 %}
+                <span class="consulta-situacao consulta-encerrado">Homologado</span>
+                {% endif %}
+                <strong>{{ test.NO_ENTIDADE }}</strong>
+                <span class="consulta-dado teste-cartao-equipamento">{{ test.equipment_type }} × {{ test.QT_EQUIPAMENTO }}</span>
+                <span class="consulta-dado consulta-local">{{ test.DE_LOCAL }}</span>
+                <span class="consulta-dado consulta-periodo">{{ test.created_at.strftime('%d/%m/%Y %H:%M') }}</span>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Nenhum teste cadastrado neste evento.</p>
+    {% endif %}
+</section>
+{% endif %}
+{% if notice %}{% include "shared/notice_dialog.html" %}{% endif %}
+{% endblock %}

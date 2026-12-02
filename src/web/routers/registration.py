@@ -1,28 +1,393 @@
-"""Exibe a navegação de cadastro e as páginas dos formulários em preparação."""
+"""Rotas do menu Cadastro: evento, teste e etiquetagem, incidente e emissão suspeita."""
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+import logging
+from contextlib import closing
+from datetime import datetime
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from psycopg import Error
+
+from src.modules.events.action_receipt import ActionReceipt
+from src.modules.events.event_access import EventAccess
+from src.modules.events.event_registration import EventRegistration
+from src.modules.events.models import (
+    DEFAULT_ROLE,
+    MAX_NAME_LENGTH,
+    EventFormData,
+    RegistrationError,
+)
+from src.modules.events.team_suggestion import TeamSuggestion
+from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.session.user_session import UserSession
+from src.modules.tagging.models import TaggingError, TaggingFormData
+from src.modules.tagging.tagging_handler import TaggingHandler
+from src.modules.tagging.tagging_registration import TaggingRegistration
+from src.utils import efiscaliza_api, municipalities_api
+from src.web.event_form import recover_action, render_event_form
 from src.web.rendering import render_page
+from src.web.tagging_form import TIMEZONE, entity_json, tagging_form_data
+from src.web.work_event import work_event_context
 
+logger = logging.getLogger(__name__)
+# Depends(...) roda antes de toda rota deste roteador: confere a identidade
+# enviada pelo NGINX e atualiza a sessão (fiscal_id, perfil, etc.).
 router = APIRouter(dependencies=[Depends(UserSession().sync)])
 
 
 @router.get("/cadastro", response_class=HTMLResponse, name="registration")
-@router.get("/cadastro/teste-e-etiquetagem", response_class=HTMLResponse, name="registration_labeling_test")
-@router.get("/cadastro/incidente", response_class=HTMLResponse, name="registration_incident")
-@router.get("/cadastro/emissao-suspeita", response_class=HTMLResponse, name="registration_suspicious_emission")
 
-def show_registration(request: Request) -> HTMLResponse:
-    """Exibe o menu e indica o tipo selecionado, quando houver.
+def show_registration_menu(request: Request) -> HTMLResponse:
+    """Exibe o menu de cadastro com os tipos de registro.
 
     Args:
-        request (Request): Requisição da página inicial ou de um tipo de cadastro.
+        request (Request): Requisição com a sessão fiscal já sincronizada.
 
     Returns:
-        HTMLResponse: Menu de cadastro com a página selecionada.
+        HTMLResponse: Menu de cadastro sem tipo selecionado.
     """
-    route = request.scope["route"].path
-    registration_type = route.removeprefix("/cadastro").lstrip("/")
-    return render_page(request, "cadastro/base.html", {"registration_type": registration_type})
+    return render_page(request, "shared/registration_layout.html", {"registration_type": ""})
+
+
+# --- Evento ---
+
+@router.get("/eventos/novo", response_class=HTMLResponse, name="new_event")
+@router.get("/cadastro/evento", response_class=HTMLResponse, name="registration_event")
+def new_event(request: Request) -> HTMLResponse:
+    """Exibe o formulário de criação de evento.
+
+    Args:
+        request (Request): Requisição usada para renderizar o template.
+
+    Returns:
+        HTMLResponse: Formulário com os fiscais cadastrados.
+    """
+    return render_event_form(request)
+
+
+@router.get("/eventos/municipio", name="lookup_municipality")
+def lookup_municipality(
+    latitude: float = Query(ge=-90, le=90),
+    longitude: float = Query(ge=-180, le=180),
+) -> dict[str, int | str] | None:
+    """Consulta o município cadastrado para o ponto informado.
+
+    Args:
+        latitude (float): Latitude em graus decimais, de -90 a 90.
+        longitude (float): Longitude em graus decimais, de -180 a 180.
+
+    Returns:
+        dict[str, int | str] | None: `code` (IBGE), `name` e `state` (UF) de uma
+            correspondência única, ou None quando o ponto não puder ser
+            associado a um município.
+
+    Raises:
+        HTTPException: Com status 503 se a consulta ao Ibama falhar.
+    """
+    try:
+        return municipalities_api.identify_municipality(latitude, longitude)
+    except RuntimeError as error:
+        raise HTTPException(503, "Consulta de município indisponível.") from error
+
+
+@router.get("/eventos/acao-fiscalizacao", name="lookup_inspection_action")
+def lookup_inspection_action(
+    request: Request,
+    code: int = Query(ge=1, le=2_147_483_647),
+    event_id: int | None = Query(None, ge=1, le=2_147_483_647),
+) -> dict:
+    """Valida o código da ação e sugere os dados do evento.
+
+    Args:
+        request (Request): Requisição usada para identificar o fiscal da sessão.
+        code (int): Código numérico informado no formulário.
+        event_id (int | None): Evento em edição, que pode manter a própria ação.
+
+    Returns:
+        dict: Identificador textual, comprovante da consulta, nome, datas e IDs
+            locais sugeridos e indicação de participantes não associados.
+
+    Raises:
+        HTTPException: Com status 409 se a ação já pertencer a outro evento,
+            404 se ela não existir ou 503 se a integração ou o banco falhar.
+    """
+    try:
+        # A ação já cadastrada é recusada sem depender do eFiscaliza.
+        duplicate = EventRegistration().describe_registered_action(code, event_id)
+    except Error as error:
+        raise HTTPException(503, "Não foi possível consultar a ação no eFiscaliza.") from error
+    if duplicate:
+        raise HTTPException(409, duplicate)
+    try:
+        action = efiscaliza_api.fetch_action(code)
+        if action is None:
+            raise HTTPException(404, "Nenhuma ação de inspeção encontrada para esse código.")
+        with closing(FiscalHandler()) as handler:
+            fiscais = handler.list_fiscais_for_event()
+        responsible, participants = TeamSuggestion().suggest(action, fiscais)
+    except (Error, RuntimeError) as error:
+        raise HTTPException(503, "Não foi possível consultar a ação no eFiscaliza.") from error
+    return {
+        "identifier": action.identifier,
+        "receipt": ActionReceipt().issue(code, action.identifier, request.session.get("fiscal_id")),
+        "name": action.name[:MAX_NAME_LENGTH],
+        # Formato ISO, o mesmo aceito pelos campos de data do formulário.
+        "start_date": action.start_date.isoformat() if action.start_date else None,
+        "end_date": action.end_date.isoformat() if action.end_date else None,
+        "responsible": responsible,
+        "participants": participants,
+        "incomplete_team": bool(action.responsible and responsible is None)
+        or len(participants) < len(action.participants),
+    }
+
+
+@router.post("/eventos/novo", name="save_event", response_model=None)
+@router.post("/cadastro/evento", name="save_registration_event", response_model=None)
+def save_event(
+    request: Request, data: Annotated[EventFormData, Form()]
+) -> HTMLResponse | RedirectResponse:
+    """Valida e grava o evento e os vínculos da equipe de fiscalização.
+
+    Qualquer perfil pode cadastrar, desde que o usuário esteja identificado. O
+    evento e a equipe são gravados em uma única transação.
+
+    Args:
+        request (Request): Requisição usada para renderizar erros no formulário.
+        data (EventFormData): Campos enviados pelo formulário.
+
+    Returns:
+        HTMLResponse | RedirectResponse: Formulário com os valores e o erro
+            encontrado, ou redirecionamento à página inicial, que exibe o
+            aviso de sucesso. O evento criado passa a ser o de trabalho quando
+            o usuário puder registrar nele.
+    """
+    fiscal_id = request.session.get("fiscal_id")
+    if fiscal_id is None:
+        context = {**data.model_dump(), "error": "Sua identidade não foi reconhecida."}
+        return render_event_form(request, context, status_code=401)
+    try:
+        event_id = EventRegistration().register(data, fiscal_id)
+    except RegistrationError as error:
+        context = {
+            **data.model_dump(),
+            **recover_action(data, fiscal_id),
+            "name": data.name.strip(),
+            "municipality": error.municipality,
+            "error": str(error),
+        }
+        return render_event_form(request, context, status_code=503 if error.unavailable else 400)
+    except (Error, RuntimeError):
+        logger.exception("Falha inesperada no cadastro de evento.")
+        context = {
+            **data.model_dump(),
+            **recover_action(data, fiscal_id),
+            "error": "Não foi possível concluir o cadastro. Tente novamente.",
+        }
+        return render_event_form(request, context, status_code=503)
+
+    _select_new_event(request, fiscal_id, event_id)
+    request.session["notice"] = {
+        "kind": "sucesso",
+        "title": "Evento cadastrado",
+        "text": f"{data.name.strip()} foi cadastrado com sucesso.",
+        "offer_new": True,
+    }
+    # Os dois endpoints de gravação ficam um nível abaixo da raiz pública.
+    return RedirectResponse(url="../", status_code=303)
+
+
+def _select_new_event(request: Request, fiscal_id: int, event_id: int) -> None:
+    """Torna o evento recém-criado o evento de trabalho, se permitido.
+
+    O cadastro já foi gravado, por isso uma falha na consulta apenas mantém a
+    seleção anterior.
+
+    Args:
+        request (Request): Requisição com a sessão do fiscal.
+        fiscal_id (int): Fiscal da sessão.
+        event_id (int): Evento cadastrado.
+
+    Returns:
+        None.
+    """
+    try:
+        permissions = EventAccess().fetch(
+            fiscal_id, request.session.get("active_role", DEFAULT_ROLE)
+        )
+    except Error:
+        logger.exception("Falha ao selecionar o evento cadastrado.")
+        return
+    if permissions.can_register(event_id):
+        request.session["event_id"] = event_id
+
+
+# --- Teste e etiquetagem ---
+
+@router.get("/cadastro/teste-e-etiquetagem", response_class=HTMLResponse, name="registration_tagging")
+
+def show_tagging_form(
+    request: Request, entity_id: int | None = Query(None, ge=1, le=2_147_483_647)
+) -> HTMLResponse:
+    """Exibe o formulário de teste e etiquetagem do evento de trabalho.
+
+    Sem evento de trabalho, a página pede que o usuário escolha um.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        entity_id (int | None): Entidade já preenchida, a do teste anterior.
+
+    Returns:
+        HTMLResponse: Menu de cadastro com o formulário ou a escolha do evento.
+    """
+    data = TaggingFormData(entity_id=str(entity_id or ""))
+    return _render_tagging_form(request, data)
+
+
+@router.post("/cadastro/teste-e-etiquetagem", response_model=None, name="save_tagging")
+def save_tagging(
+    request: Request, data: Annotated[TaggingFormData, Form()]
+) -> HTMLResponse | RedirectResponse:
+    """Valida e grava o teste no evento de trabalho.
+
+    Só quem pode registrar no evento (equipe, coordenador ou modo admin)
+    chega até aqui com um evento de trabalho; os demais voltam à escolha do evento.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal.
+        data (TaggingFormData): Campos enviados pelo formulário.
+
+    Returns:
+        HTMLResponse | RedirectResponse: Formulário com o erro, ou
+            redirecionamento a um formulário novo, já com a mesma entidade,
+            e o aviso de sucesso.
+    """
+    context = work_event_context(request)
+    if request.session.get("fiscal_id") is None or not context["work_event"]:
+        return _render_tagging_form(request, data, "Escolha o evento de trabalho para registrar.", 403)
+    event_id = context["work_event"]["ID_EVENTO"]
+    form = tagging_form_data(request, event_id)
+    if form.get("form_unavailable"):
+        return _render_tagging_form(request, data, status_code=503)
+    team = [fiscal["ID_FISCAL"] for fiscal in form["team"]]
+    try:
+        _, entity_id = TaggingRegistration().register(data, event_id, team, form["options"])
+    except TaggingError as error:
+        return _render_tagging_form(request, data, str(error), 503 if error.unavailable else 400)
+
+    request.session["notice"] = {
+        "kind": "sucesso",
+        "title": "Teste cadastrado",
+        "text": "O teste e etiquetagem foi gravado. Preencha o próximo.",
+    }
+    # O próximo teste já vem com a mesma entidade (vários equipamentos do mesmo dono).
+    # Relativo ao endereço do POST: funciona também atrás do proxy.
+    return RedirectResponse(f"teste-e-etiquetagem?entity_id={entity_id}", status_code=303)
+
+
+@router.get("/cadastro/teste-e-etiquetagem/entidades", name="lookup_entities")
+def lookup_entities(request: Request, q: str = Query("", max_length=200)) -> list[dict]:
+    """Procura entidades já cadastradas pelo nome ou CPF/CNPJ.
+
+    Args:
+        request (Request): Requisição com o fiscal da sessão.
+        q (str): Texto digitado; menos de 2 caracteres não busca.
+
+    Returns:
+        list[dict]: Até 10 entidades com `id`, `profile`, `name`, `document`,
+            `contact`, `phone` e `email`.
+
+    Raises:
+        HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
+    """
+    if request.session.get("fiscal_id") is None:
+        raise HTTPException(401, "Sua identidade não foi reconhecida.")
+    term = q.strip()
+    if len(term) < 2:
+        return []
+    try:
+        with closing(TaggingHandler()) as handler:
+            rows = handler.find_entities(term)
+    except Error as error:
+        raise HTTPException(503, "Não foi possível consultar as entidades.") from error
+    return [entity_json(row) for row in rows]
+
+
+def _render_tagging_form(
+    request: Request, data: TaggingFormData, error: str | None = None, status_code: int = 200
+) -> HTMLResponse:
+    """Monta a página do teste com os valores do formulário.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal.
+        data (TaggingFormData): Valores a reapresentar (vazios num formulário novo).
+        error (str | None): Mensagem de erro, se houver.
+        status_code (int): Status HTTP da resposta.
+
+    Returns:
+        HTMLResponse: Página do cadastro.
+    """
+    opened_at = datetime.now(TIMEZONE)
+    if data.opened_at:
+        # Ao reapresentar com erro, mantém o horário em que o formulário foi aberto.
+        try:
+            opened_at = datetime.fromisoformat(data.opened_at).astimezone(TIMEZONE)
+        except ValueError:
+            pass
+    context = {
+        "registration_type": "teste-e-etiquetagem",  # marca a opção ativa no menu
+        "needs_work_event": True,                    # inclui o quadro do evento de trabalho
+        "return_route": "registration_tagging",      # para onde voltar ao escolher o evento
+        **work_event_context(request),               # work_event e work_events
+        "form": data,
+        "error": error,
+        "opened_at": opened_at,
+        "notice": request.session.pop("notice", None),
+    }
+    if context["work_event"]:
+        context.update(tagging_form_data(request, context["work_event"]["ID_EVENTO"], data))
+    return render_page(request, "registration/tagging_reg.html", context, status_code=status_code)
+
+
+# --- Incidente ---
+
+@router.get("/cadastro/incidente", response_class=HTMLResponse, name="registration_issue")
+
+def show_issue_form(request: Request) -> HTMLResponse:
+    """Exibe o cadastro de incidente no evento de trabalho.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+
+    Returns:
+        HTMLResponse: Menu de cadastro com o evento de trabalho ou a escolha dele.
+    """
+    context = {
+        "registration_type": "incidente",
+        "needs_work_event": True,
+        "return_route": "registration_issue",
+        **work_event_context(request),
+    }
+    return render_page(request, "registration/issue_reg.html", context)
+
+
+# --- Emissão suspeita ---
+
+@router.get("/cadastro/emissao-suspeita", response_class=HTMLResponse, name="registration_suspicious_emission")
+
+def show_emission_form(request: Request) -> HTMLResponse:
+    """Exibe o cadastro de emissão suspeita no evento de trabalho.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+
+    Returns:
+        HTMLResponse: Menu de cadastro com o evento de trabalho ou a escolha dele.
+    """
+    context = {
+        "registration_type": "emissao-suspeita",
+        "needs_work_event": True,
+        "return_route": "registration_suspicious_emission",
+        **work_event_context(request),
+    }
+    return render_page(request, "registration/emission_reg.html", context)

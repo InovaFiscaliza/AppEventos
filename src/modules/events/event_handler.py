@@ -19,7 +19,7 @@ class EventHandler(EventsDb):
         EventHandler: Handler configurado para abrir a sessão sob demanda.
     """
 
-    def insert_event(self, data: Mapping[str, object], team: Collection[int]) -> None:
+    def insert_event(self, data: Mapping[str, object], team: Collection[int]) -> int:
         """Insere um evento e sua equipe na mesma transação.
 
         Args:
@@ -28,7 +28,7 @@ class EventHandler(EventsDb):
                 responsável quando informado. Pode ser vazia.
 
         Returns:
-            None.
+            int: Identificador do evento inserido.
 
         Raises:
             psycopg.Error: Se o PostgreSQL rejeitar a gravação ou a transação falhar.
@@ -38,9 +38,9 @@ class EventHandler(EventsDb):
             event = self._insert_row("TB_EVENTO", data, returning=("ID_EVENTO",))
             if event is None:
                 raise RuntimeError("A inserção do evento não retornou seu identificador.")
-            self._insert_team(
-                cast(int, event["ID_EVENTO"]), team, data.get("ID_FISCAL_RESPONSAVEL")
-            )
+            event_id = cast(int, event["ID_EVENTO"])
+            self._insert_team(event_id, team, data.get("ID_FISCAL_RESPONSAVEL"))
+        return event_id
 
     def get_event(self, event_id: int) -> DbRow | None:
         """Lê um evento com o nome do município e os IDs da equipe.
@@ -91,15 +91,17 @@ class EventHandler(EventsDb):
             "TB_EVENTO", {"CO_ACAO_INSPECAO": code}, columns=("ID_EVENTO", "NO_EVENTO")
         )
 
-    def list_summaries(self, ids: Collection[int]) -> list[DbRow]:
-        """Lê nome, datas e município dos eventos informados.
+    def list_summaries(self, ids: Collection[int] | None = None) -> list[DbRow]:
+        """Lê nome, datas, município e coordenador dos eventos informados.
 
         Args:
-            ids (Collection[int]): Identificadores dos eventos.
+            ids (Collection[int] | None): Identificadores dos eventos, ou None
+                para todos.
 
         Returns:
-            list[DbRow]: ID, nome, datas e `MUNICIPIO` para exibição (ou None),
-                por ordem de nome.
+            list[DbRow]: ID, nome e datas, com `MUNICIPIO` para exibição,
+                `SG_UF` e `COORDENADOR` (nome do fiscal responsável), que podem
+                ser None, por ordem de nome.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
@@ -107,8 +109,11 @@ class EventHandler(EventsDb):
         with self._unit_of_work():
             events = self._select_batch(
                 "TB_EVENTO",
-                {"ID_EVENTO__in": list(ids)},
-                columns=("ID_EVENTO", "NO_EVENTO", "DT_INICIO", "DT_FIM", "CO_MUNICIPIO_IBGE"),
+                None if ids is None else {"ID_EVENTO__in": list(ids)},
+                columns=(
+                    "ID_EVENTO", "NO_EVENTO", "DT_INICIO", "DT_FIM",
+                    "CO_MUNICIPIO_IBGE", "ID_FISCAL_RESPONSAVEL",
+                ),
                 order_by=_EVENT_ORDER,
             )
             codes = {event["CO_MUNICIPIO_IBGE"] for event in events} - {None}
@@ -117,12 +122,28 @@ class EventHandler(EventsDb):
                 {"CO_MUNICIPIO_IBGE__in": list(codes)},
                 columns=("CO_MUNICIPIO_IBGE", "NO_MUNICIPIO", "SG_UF"),
             )
-        names = {
-            municipality["CO_MUNICIPIO_IBGE"]:
-                f"{municipality['NO_MUNICIPIO']} ({municipality['SG_UF']})"
-            for municipality in municipalities
-        }
-        return [{**event, "MUNICIPIO": names.get(event["CO_MUNICIPIO_IBGE"])} for event in events]
+            # O responsável é o fiscal marcado como coordenador na equipe.
+            responsible = {event["ID_FISCAL_RESPONSAVEL"] for event in events} - {None}
+            fiscais = self._select_batch(
+                "TB_FISCAL",
+                {"ID_FISCAL__in": list(responsible)},
+                columns=("ID_FISCAL", "NO_FISCAL"),
+            )
+        by_code = {municipality["CO_MUNICIPIO_IBGE"]: municipality for municipality in municipalities}
+        names = {fiscal["ID_FISCAL"]: fiscal["NO_FISCAL"] for fiscal in fiscais}
+        summaries = []
+        for event in events:
+            municipality = by_code.get(event["CO_MUNICIPIO_IBGE"])
+            summaries.append({
+                **event,
+                "MUNICIPIO": (
+                    f"{municipality['NO_MUNICIPIO']} ({municipality['SG_UF']})"
+                    if municipality else None
+                ),
+                "SG_UF": municipality["SG_UF"] if municipality else None,
+                "COORDENADOR": names.get(event["ID_FISCAL_RESPONSAVEL"]),
+            })
+        return summaries
 
     def update_event(
         self, event_id: int, data: Mapping[str, object], team: Collection[int]
@@ -168,6 +189,27 @@ class EventHandler(EventsDb):
                 self._set_coordination(event_id, responsible, 1)
             self._insert_team(event_id, set(team) - current, responsible)
         return True
+
+    def delete_event(self, event_id: int) -> bool:
+        """Exclui um evento e sua equipe na mesma transação.
+
+        Registros vinculados ao evento (incidentes, emissões, testes) não são
+        apagados: as chaves estrangeiras deles bloqueiam a exclusão.
+
+        Args:
+            event_id (int): Identificador do evento.
+
+        Returns:
+            bool: True se o evento foi excluído e False se ele já não existia.
+
+        Raises:
+            psycopg.errors.ForeignKeyViolation: Se houver registros vinculados.
+            psycopg.Error: Se a transação falhar por outro motivo.
+        """
+        with self._unit_of_work():
+            # A chave de coordenação em TB_EVENTO é diferida até o commit.
+            self._delete_batch("TB_EVENTO_FISCAL", {"ID_EVENTO": event_id})
+            return self._delete_row("TB_EVENTO", {"ID_EVENTO": event_id}) > 0
 
     def fetch_access(
         self, fiscal_id: int, global_role: str | None

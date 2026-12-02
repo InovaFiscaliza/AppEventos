@@ -4,7 +4,7 @@
 
 - Use `src/main.py` para montar o FastAPI, registrar roteadores e publicar os arquivos estáticos. O ponto de entrada é `src.main:app`.
 - Centralize configurações da aplicação em `src/config.py` e parâmetros de conexão ao PostgreSQL em `src/infra/events_db.py`.
-- Use `src/web/routers/` para declarar endpoints, receber parâmetros HTTP, chamar a operação correspondente e montar a resposta. Mantenha templates em `src/web/templates/`, agrupando telas e layouts relacionados.
+- Use `src/web/routers/` para declarar endpoints, receber parâmetros HTTP, chamar a operação correspondente e montar a resposta. Os roteadores espelham as pastas de templates: `index.py` (página inicial), `header.py` (seleção do evento de trabalho e do modo), `registration.py` (menu `/cadastro` e todos os cadastros) e `query.py` (menu `/consulta` e todas as consultas). Dentro de cada um, as rotas ficam agrupadas por assunto com um comentário `# --- Assunto ---`. Mantenha templates em `src/web/templates/` nesta estrutura: `base.html` e `index.html` na raiz; `header/` (`event_select`, `header`, `side_menu`, `user_menu`); `registration/` com uma tela por tipo (`event_reg`, `tagging_reg`, `issue_reg`, `emission_reg`); `query/` com uma tela por consulta (`event_query`, `event_query_detail`, `tagging_query`, `tagging_query_detail`, `issue_query`, `emission_query`); e `shared/` com o que várias telas usam. Recursos de um formulário (CSS e JS) ficam no próprio template compartilhado do formulário.
 - Coloque CSS, JavaScript, imagens e fontes em `src/web/static/`. Nos templates, gere URLs de recursos com `url_for('static', path=...)` e informe o caminho relativo a esse diretório.
 - Organize as regras por funcionalidade. Use `src/modules/events/` para o cadastro e a localização de eventos e `src/modules/fiscais/` para os fiscais e o acesso corporativo. Nomeie cada módulo pela operação que realiza, como `event_registration.py`.
 - Em `src/modules/`, cada módulo expõe uma classe com o nome do arquivo (`event_registration.py` → `EventRegistration`). Tipos de dados compartilhados (modelos de formulário, exceções, dataclasses e constantes) ficam em `models.py` da funcionalidade. O SQL fica somente nas classes `*Handler`, que herdam de `EventsDb`.
@@ -20,7 +20,7 @@
 - Escreva identificadores em inglês: módulos, pacotes, classes, funções, métodos, parâmetros, variáveis, constantes e arquivos de teste. Docstrings, comentários e textos exibidos ao usuário continuam em português.
 - Use `PascalCase` em classes (`EventAccess`), `snake_case` em funções, métodos, variáveis e módulos (`can_view`, `event_registration.py`), `UPPER_SNAKE_CASE` em constantes (`MAX_NAME_LENGTH`) e o prefixo `_` no que é privado ao módulo ou à classe (`_validate_name`). Em JavaScript, use `camelCase` em funções e variáveis.
 - Os nomes que atravessam camadas também ficam em inglês: atributos `name` do formulário, chaves JSON das rotas, chaves de sessão, variáveis de contexto e de `{% set %}` nos templates, nomes de rota em `url_for` e parâmetros de URL.
-- Ficam como estão: colunas e tabelas do banco (`TB_EVENTO`, `NO_FISCAL`), os caminhos das URLs (`/cadastro/evento`), os nomes dos arquivos de template, ids e classes CSS do HTML e valores que compõem classes CSS (`"sucesso"`, `"previsto"`).
+- Ficam como estão: colunas e tabelas do banco (`TB_EVENTO`, `NO_FISCAL`), os caminhos das URLs (`/cadastro/evento`), ids e classes CSS do HTML e valores que compõem classes CSS (`"sucesso"`, `"previsto"`).
 - Funções booleanas começam por `is_`, `has_` ou `can_`. Prefira verbos consistentes: `get_` lê um registro, `list_` lê vários, `fetch_` consulta um serviço ou uma autorização, `find_` procura correspondências, `parse_` converte entrada, `validate_` aplica regras, `insert_`/`update_` gravam.
 
 Glossário do domínio:
@@ -39,10 +39,12 @@ Glossário do domínio:
 | perfil do usuário (nome, e-mail, cargo) | `profile` |
 | cadastro | `registration` |
 | consulta | `query`, `lookup` (consulta a um serviço) |
-| teste e etiquetagem | `labeling_test` |
+| teste e etiquetagem | `tagging` (nomes de rota e classes: `registration_tagging`, `TaggingHandler`); `labeling_test` só no indicador do evento `IC_TESTE_ETIQUETAGEM` |
 | observação | `notes` |
 | aviso | `notice` |
 | situação (do evento) | `status` |
+| incidente | `issue` (`registration_issue`, `query_issue`); a tabela continua `TB_INCIDENTE` |
+| emissão suspeita | `emission` (`registration_suspicious_emission`) |
 
 ## Documentação de código
 

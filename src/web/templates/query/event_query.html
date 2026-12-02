@@ -1,11 +1,80 @@
-{% extends "consulta/base.html" %}
+{% extends "shared/query_layout.html" %}
 
 {# As chaves de status também compõem a classe CSS consulta-<status>. #}
 {% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
 
 {% block query_content %}
 <section aria-labelledby="consulta-eventos-titulo">
-    <h2 id="consulta-eventos-titulo" class="consulta-titulo">Eventos disponíveis neste perfil</h2>
+    <div class="consulta-lista-topo">
+        <h2 id="consulta-eventos-titulo" class="consulta-titulo">
+            Eventos cadastrados
+            {% if total %}
+            <span class="consulta-contagem" role="status">
+                {%- if filters.is_active %}{{ events | length }} de {{ total }}{% else %}{{ total }}{% endif -%}
+                <span class="sr-only"> {{ "evento" if total == 1 else "eventos" }}</span>
+            </span>
+            {% endif %}
+        </h2>
+
+        {% if total %}
+        {# Limpar fica à esquerda da lupa, que assim não muda de lugar. #}
+        <div class="consulta-ferramentas">
+            {% if filters.is_active %}
+            <a class="consulta-icone consulta-limpar" href="{{ url_for('query_event') }}?all=1"
+               aria-label="Limpar filtros" data-dica="Limpar filtros"></a>
+            {% endif %}
+            {# <details> abre o painel sem JS; app.js o fecha com Esc ou clique fora (data-fecha-fora). #}
+            <details class="consulta-busca" data-fecha-fora{% if filter_error %} open{% endif %}>
+                <summary class="consulta-icone consulta-pesquisar{% if filters.is_active %} consulta-icone-ativo{% endif %}"
+                         aria-label="Pesquisar eventos" data-dica="Pesquisar eventos"></summary>
+                {# GET: os filtros ficam na URL. all=1 mantém a lista com evento de trabalho selecionado. #}
+                <form class="wf-panel consulta-busca-painel" method="get" action="{{ url_for('query_event') }}"
+                      role="search" aria-label="Pesquisar eventos">
+                    <input type="hidden" name="all" value="1">
+                    <div class="form-field">
+                        <label for="filtro-estado">Estado</label>
+                        <div class="select-shell">
+                            <select id="filtro-estado" name="state" class="form-control">
+                                <option value="">Todos os estados</option>
+                                {% for state in states %}
+                                <option value="{{ state }}"{% if state == filters.state %} selected{% endif %}>{{ state }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="consulta-busca-datas">
+                        <div class="form-field">
+                            <label for="filtro-inicio">De</label>
+                            <input id="filtro-inicio" name="start_date" type="date" class="form-control"
+                                   value="{{ filters.start_date or '' }}">
+                        </div>
+                        <div class="form-field">
+                            <label for="filtro-fim">Até</label>
+                            <input id="filtro-fim" name="end_date" type="date" class="form-control"
+                                   value="{{ filters.end_date or '' }}">
+                        </div>
+                    </div>
+                    {% if filter_error %}<p class="form-erro" role="alert">{{ filter_error }}</p>{% endif %}
+                    <div class="evento-acoes consulta-busca-acoes">
+                        <button type="submit" class="btn btn-primary">Pesquisar</button>
+                    </div>
+                </form>
+            </details>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if filter_chips %}
+    <ul class="consulta-filtros-ativos" aria-label="Filtros aplicados">
+        {% for chip in filter_chips %}
+        <li>
+            {{ chip.label }}
+            <a href="{{ url_for('query_event') }}?{{ chip.query }}" aria-label="Remover filtro {{ chip.label }}"></a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
     {% if events %}
     <ul class="consulta-cartoes">
         {% for event in events %}
@@ -17,12 +86,18 @@
                 <strong>{{ event.NO_EVENTO }}</strong>
                 <span class="consulta-dado consulta-local">{{ event.location }}</span>
                 <span class="consulta-dado consulta-periodo">{{ event.period }}</span>
+                <span class="consulta-dado consulta-coordenador">
+                    <span class="sr-only">Coordenador: </span>{{ event.coordinator or "Coordenador não informado" }}
+                </span>
             </a>
         </li>
         {% endfor %}
     </ul>
+    {% elif total %}
+    <p>Nenhum evento encontrado com esses filtros.</p>
     {% else %}
-    <p>Nenhum evento disponível. Se você tem outro perfil, troque-o no menu do seu nome.</p>
+    <p>Nenhum evento cadastrado.</p>
     {% endif %}
 </section>
+{% if notice %}{% include "shared/notice_dialog.html" %}{% endif %}
 {% endblock %}

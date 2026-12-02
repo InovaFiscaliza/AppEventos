@@ -24,6 +24,7 @@
         <summary>{{ user_identity(header_profile.name) }}</summary>
         <div class="app-perfil-opcoes">
             <form method="post" action="{{ url_for('select_context') }}" aria-label="Selecionar perfil">
+                <input type="hidden" name="next_route" value="{{ request.scope.route.name if request.scope.route else '' }}">
                 {% for key, label in event_permissions.roles.items() %}
                 <button type="submit" name="role" value="{{ key }}"{% if key == event_permissions.role %} aria-current="true"{% endif %}>{{ label }}</button>
                 {% endfor %}

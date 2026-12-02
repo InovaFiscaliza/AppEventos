@@ -1,6 +1,0 @@
-{% if not read_only %}
-<div class="acoes-pagina evento-acoes">
-    <a class="btn btn-secondary" href="{{ url_for('query_event_detail', event_id=event_id) }}">Cancelar</a>
-    <button type="submit" class="btn btn-primary">Salvar alterações</button>
-</div>
-{% endif %}

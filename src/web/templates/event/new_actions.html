@@ -1,8 +1,0 @@
-{% set identified = request.session.get("fiscal_id") is not none %}
-{% if not identified %}
-<p class="form-erro" role="note">Sua identidade não foi reconhecida. Não é possível cadastrar eventos.</p>
-{% endif %}
-<div class="acoes-pagina evento-acoes">
-    <a class="btn btn-secondary" href="{{ url_for('index') }}">Cancelar</a>
-    <button type="submit" class="btn btn-primary"{% if not identified %} disabled{% endif %}>Salvar evento</button>
-</div>

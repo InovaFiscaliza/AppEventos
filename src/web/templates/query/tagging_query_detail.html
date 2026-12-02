@@ -1,0 +1,30 @@
+{# Detalhe de um teste do evento de trabalho, em leitura ou em edição. #}
+{# Recebe test_id, read_only e os dados do formulário compartilhado (shared/tagging_form.html). #}
+{% extends "shared/query_layout.html" %}
+
+{% block query_content %}
+{% set mode = "consulta" %}
+{% set form_action = url_for("save_query_tagging", test_id=test_id) %}
+<div class="consulta-barra">
+    <a class="consulta-voltar" href="{{ url_for('query_tagging') }}">Todos os testes de {{ work_event.NO_EVENTO }}</a>
+    {# Botões de ícone com dica (data-dica) ao passar o mouse ou focar. #}
+    <div class="consulta-ferramentas">
+        {% if read_only %}
+        <a class="consulta-icone consulta-editar" href="{{ url_for('query_tagging_detail', test_id=test_id) }}?edit=1"
+           aria-label="Editar teste" data-dica="Editar teste"></a>
+        {% else %}
+        <span class="consulta-modo">Editando</span>
+        <a class="consulta-icone consulta-cancelar" href="{{ url_for('query_tagging_detail', test_id=test_id) }}"
+           aria-label="Cancelar edição" data-dica="Cancelar edição"></a>
+        <button type="submit" form="formulario-teste" class="consulta-icone consulta-salvar"
+                aria-label="Salvar alterações" data-dica="Salvar alterações"></button>
+        {% endif %}
+    </div>
+</div>
+{% if form_unavailable %}
+<p class="form-erro" role="alert">Não foi possível carregar o teste. Tente novamente.</p>
+{% else %}
+{% include "shared/tagging_form.html" %}
+{% endif %}
+{% if notice %}{% include "shared/notice_dialog.html" %}{% endif %}
+{% endblock %}

@@ -2,8 +2,8 @@
 
 {% set registration_types = {
     "evento": ("Evento", "registration_event"),
-    "teste-e-etiquetagem": ("Teste e etiquetagem", "registration_labeling_test"),
-    "incidente": ("Incidente", "registration_incident"),
+    "teste-e-etiquetagem": ("Teste e etiquetagem", "registration_tagging"),
+    "incidente": ("Incidente", "registration_issue"),
     "emissao-suspeita": ("Emissão suspeita", "registration_suspicious_emission"),
 } %}
 
@@ -26,20 +26,32 @@
     </nav>
 
     <section class="cadastro-tipos wf-panel" aria-labelledby="cadastro-tipos-titulo">
-        <h1 id="cadastro-tipos-titulo" class="wf-panel-title">Tipo de registro</h1>
+        <h1 id="cadastro-tipos-titulo" class="wf-panel-title">Selecione o tipo de cadastro</h1>
         <nav class="cadastro-opcoes" aria-label="Tipos de cadastro">
             {% for key, (label, route) in registration_types.items() %}
+            {# Um novo evento só é cadastrado sem evento de trabalho selecionado. #}
+            {% if key == "evento" and active_event_id is defined and active_event_id is not none %}
+            <span class="cadastro-opcao cadastro-opcao-bloqueada" aria-disabled="true"
+                  title="Para cadastrar um novo evento, deixe vazio o seletor de evento no topo.">
+                <span class="cadastro-icone cadastro-icone-{{ key }}" aria-hidden="true"></span>
+                {{ label }}
+            </span>
+            {% else %}
             <a class="cadastro-opcao" href="{{ url_for(route) }}"
                {% if key == registration_type %}aria-current="page"{% endif %}>
                 <span class="cadastro-icone cadastro-icone-{{ key }}" aria-hidden="true"></span>
                 {{ label }}
             </a>
+            {% endif %}
             {% endfor %}
         </nav>
     </section>
 
     {% block registration_form %}
-    {% if registration_type %}
+    {% if needs_work_event %}
+    {% include "shared/work_event_picker.html" %}
+    {% endif %}
+    {% if registration_type and (work_event or not needs_work_event) %}
     <p class="cadastro-disponibilidade">O formulário deste tipo de cadastro ainda está em preparação.</p>
     {% endif %}
     {% endblock %}

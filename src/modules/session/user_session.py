@@ -59,13 +59,14 @@ class UserSession:
         }
 
     def header_context(self, request: Request) -> dict:
-        """Monta o cabeçalho com perfil e eventos autorizados para a sessão.
+        """Monta o cabeçalho com perfil, modos e eventos de trabalho da sessão.
 
         Args:
             request (Request): Requisição usada para ler a sessão do fiscal.
 
         Returns:
-            dict: Perfil visível, opções autorizadas e evento ativo.
+            dict: Perfil visível, permissões e evento de trabalho. O evento
+                guardado na sessão é descartado se deixou de ser de trabalho.
         """
         profile = request.session.get("anatel_profile")
         context = {"header_profile": profile}
@@ -80,6 +81,6 @@ class UserSession:
             return {**context, "events_unavailable": True}
 
         event_id = request.session.get("event_id")
-        if not permissions.can_view(event_id):
+        if not permissions.can_register(event_id):
             event_id = None
         return {**context, "event_permissions": permissions, "active_event_id": event_id}

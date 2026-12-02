@@ -16,8 +16,12 @@ from src.web.rendering import render_page
 
 # Tela que inclui o formulário e variáveis que marcam o módulo no menu.
 _FORM_PAGES = {
-    "registration": ("cadastro/evento_novo.html", {"registration_type": "evento"}),
-    "query": ("consulta/evento_consulta.html", {"query_type": "evento"}),
+    # No cadastro, o seletor do cabeçalho fica travado: o evento ainda não existe.
+    "registration": (
+        "registration/event_reg.html",
+        {"registration_type": "evento", "event_selector_label": "Novo evento"},
+    ),
+    "query": ("query/event_query_detail.html", {"query_type": "evento"}),
 }
 
 

@@ -2,8 +2,8 @@
 
 {% set query_types = {
     "evento": ("Evento", "query_event"),
-    "teste-e-etiquetagem": ("Teste e etiquetagem", "query_labeling_test"),
-    "incidente": ("Incidente", "query_incident"),
+    "teste-e-etiquetagem": ("Teste e etiquetagem", "query_tagging"),
+    "incidente": ("Incidente", "query_issue"),
     "emissao-suspeita": ("Emissão suspeita", "query_suspicious_emission"),
 } %}
 
@@ -26,14 +26,24 @@
     </nav>
 
     <section class="cadastro-tipos wf-panel" aria-labelledby="cadastro-tipos-titulo">
-        <h1 id="cadastro-tipos-titulo" class="wf-panel-title">Tipo de registro</h1>
+        <h1 id="cadastro-tipos-titulo" class="wf-panel-title">Selecione o tipo de consulta</h1>
         <nav class="cadastro-opcoes" aria-label="Tipos de consulta">
+            {% set has_event = active_event_id is defined and active_event_id is not none %}
             {% for key, (label, route) in query_types.items() %}
+            {# Os registros de um evento só são consultados com um evento selecionado no topo. #}
+            {% if key != "evento" and not has_event %}
+            <span class="cadastro-opcao cadastro-opcao-bloqueada" aria-disabled="true"
+                  title="Selecione um evento no seletor do topo da página para consultar.">
+                <span class="cadastro-icone cadastro-icone-{{ key }}" aria-hidden="true"></span>
+                {{ label }}
+            </span>
+            {% else %}
             <a class="cadastro-opcao" href="{{ url_for(route) }}"
                {% if key == query_type %}aria-current="page"{% endif %}>
                 <span class="cadastro-icone cadastro-icone-{{ key }}" aria-hidden="true"></span>
                 {{ label }}
             </a>
+            {% endif %}
             {% endfor %}
         </nav>
     </section>

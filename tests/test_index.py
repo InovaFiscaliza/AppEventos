@@ -190,14 +190,13 @@ def test_event_context_respects_role(
     assert 'value="1" selected' not in client.post("/contexto", data={"event_id": ""}).text
     assert 'value="1" selected' in client.post("/contexto", data={"event_id": 1}).text
 
-    page = client.post("/contexto", data={"role": "coordinator"})
-    assert "Evento coordenado" in page.text
-    assert "Evento da equipe" not in page.text
-    assert 'value="1" selected' not in page.text
-    assert client.post("/contexto", data={"event_id": 1}).status_code == 403
+    # Coordenar um evento não é um modo: a permissão vale só naquele evento.
+    assert 'name="role" value="coordinator"' not in page.text
+    assert client.post("/contexto", data={"role": "coordinator"}).status_code == 403
 
     page = client.post("/contexto", data={"role": role})
     assert "Evento externo" in page.text
+    assert 'value="1" selected' in page.text
     assert 'value="3" selected' in client.post("/contexto", data={"event_id": 3}).text
 
     roles.clear()
@@ -223,7 +222,7 @@ def test_index_syncs_identity_from_headers(
     sync = Mock(return_value=42)
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", sync)
     events = [{"ID_EVENTO": 1, "NO_EVENTO": "Evento autorizado"}]
-    fetch_access = Mock(return_value=EventPermissions({"fiscal": "Fiscal"}, "fiscal", events))
+    fetch_access = Mock(return_value=EventPermissions({"fiscal": "Fiscal"}, "fiscal", {1: False}, events))
     monkeypatch.setattr(EventAccess, "fetch", fetch_access)
     assert client.get("/", headers={"X-User-Name": "Fiscal"}).status_code == 200
     sync.assert_not_called()
@@ -272,7 +271,8 @@ def test_identity_change_clears_active_event(
         lambda self, profile: 42 if profile["email"] == "primeiro@example.test" else 43,
     )
     access = EventPermissions(
-        {"fiscal": "Fiscal"}, "fiscal", [{"ID_EVENTO": 1, "NO_EVENTO": "Evento compartilhado"}]
+        {"fiscal": "Fiscal"}, "fiscal", {1: False},
+        [{"ID_EVENTO": 1, "NO_EVENTO": "Evento compartilhado"}],
     )
     monkeypatch.setattr(EventAccess, "fetch", Mock(return_value=access))
     client.headers.update({"X-User-Name": "Primeiro", "X-User-Email": "primeiro@example.test"})

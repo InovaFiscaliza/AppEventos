@@ -38,7 +38,7 @@ class EventRegistration:
         EventRegistration: Fluxo de cadastro, sem estado próprio.
     """
 
-    def register(self, data: EventFormData, fiscal_id: int) -> None:
+    def register(self, data: EventFormData, fiscal_id: int) -> int:
         """Valida os dados e grava o evento e a equipe em uma transação.
 
         Args:
@@ -46,7 +46,7 @@ class EventRegistration:
             fiscal_id (int): Fiscal da sessão.
 
         Returns:
-            None.
+            int: Identificador do evento cadastrado.
 
         Raises:
             RegistrationError: Se os dados forem inválidos ou uma dependência falhar.
@@ -55,7 +55,7 @@ class EventRegistration:
         """
         columns, team, municipality = self._validate(data, fiscal_id, None)
         with self._translate_db_error(municipality), closing(EventHandler()) as handler:
-            handler.insert_event(columns, team)
+            return handler.insert_event(columns, team)
 
     def update(self, current: DbRow, data: EventFormData, fiscal_id: int) -> None:
         """Valida os dados e atualiza o evento e a equipe em uma transação.
@@ -80,6 +80,32 @@ class EventRegistration:
             found = handler.update_event(int(current["ID_EVENTO"]), columns, team)
         if not found:
             raise RegistrationError("O evento não existe mais.", municipality)
+
+    def delete(self, event_id: int) -> None:
+        """Exclui o evento e sua equipe.
+
+        A autorização do fiscal deve ser conferida antes.
+
+        Args:
+            event_id (int): Identificador do evento.
+
+        Returns:
+            None.
+
+        Raises:
+            RegistrationError: Se o evento tiver registros vinculados ou não
+                existir mais.
+            psycopg.Error: Se a transação falhar por outro motivo.
+        """
+        try:
+            with closing(EventHandler()) as handler:
+                found = handler.delete_event(event_id)
+        except ForeignKeyViolation as error:
+            raise RegistrationError(
+                "O evento tem registros vinculados e não pode ser excluído."
+            ) from error
+        if not found:
+            raise RegistrationError("O evento não existe mais.")
 
     def describe_registered_action(self, code: int, event_id: int | None = None) -> str | None:
         """Indica se a ação de inspeção já pertence a outro evento.

@@ -1,7 +1,28 @@
 // Scripts da aplicação.
 
-// Opções com data-url (ex.: "+ Criar Evento") abrem a tela correspondente.
+// O seletor de evento grava o evento de trabalho assim que muda.
+// Opções com data-url abrem a tela correspondente.
 document.addEventListener("DOMContentLoaded", () => {
+    // Painéis <details data-fecha-fora> (pesquisa de eventos) fecham com Esc ou clique fora.
+    for (const panel of document.querySelectorAll("details[data-fecha-fora]")) {
+        const summary = panel.querySelector("summary");
+        document.addEventListener("click", (event) => {
+            if (panel.open && !panel.contains(event.target)) panel.open = false;
+        });
+        panel.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && panel.open) {
+                panel.open = false;
+                summary.focus();
+            }
+        });
+    }
+
+    // Botões com data-abre-dialogo abrem o <dialog> de mesmo id (ex.: excluir evento).
+    for (const button of document.querySelectorAll("[data-abre-dialogo]")) {
+        const dialog = document.getElementById(button.dataset.abreDialogo);
+        if (dialog) button.addEventListener("click", () => dialog.showModal());
+    }
+
     for (const eventSelect of document.querySelectorAll("#evento")) {
         eventSelect.addEventListener("change", () => {
             const url = eventSelect.selectedOptions[0]?.dataset.url;

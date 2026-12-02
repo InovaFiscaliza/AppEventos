@@ -14,9 +14,16 @@
     --wf-accent-dark: var(--color-blue-darker);
 }
 
-html,
-body {
+/* Só o documento rola. O tema dá height: 100% e overflow-y: auto também ao
+   body, que vira uma segunda área de rolagem dentro da janela. */
+html {
     overflow-y: auto !important;
+}
+
+body {
+    height: auto;
+    min-height: 100%;
+    overflow: visible !important;
 }
 
 body .layout.layout-top.fixed-header {

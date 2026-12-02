@@ -1,6 +1,7 @@
 """Tipos de dados e constantes compartilhados pelas classes de eventos."""
 
 from dataclasses import dataclass
+from datetime import date
 
 from pydantic import BaseModel
 
@@ -10,11 +11,11 @@ from src.infra.db_handler import DbRow
 MAX_NAME_LENGTH = 200
 
 # As chaves são os valores enviados pelo menu de perfis e guardados na sessão;
-# os rótulos são exibidos ao usuário. Os papéis globais vêm de TB_ROLES.NA_ROLE.
-EVENT_ROLES = {"fiscal": "Fiscal", "coordinator": "Coordenador"}
-GLOBAL_ROLES = {"admin": "Administrador", "developer": "Desenvolvedor"}
-EDITOR_ROLES = {"coordinator", *GLOBAL_ROLES}
+# os rótulos são exibidos ao usuário. Os papéis globais vêm de TB_ROLES.NA_ROLE
+# e só valem quando o usuário ativa o modo correspondente no menu.
 DEFAULT_ROLE = "fiscal"
+GLOBAL_ROLES = {"admin": "Administrador", "developer": "Desenvolvedor"}
+ROLES = {DEFAULT_ROLE: "Fiscal", **GLOBAL_ROLES}
 
 
 class EventFormData(BaseModel):
@@ -73,43 +74,99 @@ class RegistrationError(ValueError):
         self.unavailable = unavailable
 
 
-@dataclass
-class EventPermissions:
-    """Reúne os perfis disponíveis e os eventos acessíveis no perfil em uso.
+@dataclass(frozen=True)
+class EventFilters:
+    """Filtros da lista de eventos da consulta.
 
     Args:
-        roles (dict[str, str]): Identificadores e rótulos dos perfis disponíveis.
-        role (str): Perfil em uso após verificar a autorização.
-        events (list[DbRow]): IDs e nomes dos eventos acessíveis no perfil em uso.
+        state (str | None): Sigla da UF do município do evento.
+        start_date (date | None): Início do período procurado.
+        end_date (date | None): Fim do período procurado.
 
     Returns:
-        EventPermissions: Opções disponíveis para a sessão autenticada.
+        EventFilters: Filtros; os campos None não restringem a lista.
+    """
+
+    state: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+
+    @property
+    def is_active(self) -> bool:
+        """Indica se algum filtro foi informado.
+
+        Returns:
+            bool: True quando há ao menos um filtro.
+        """
+        return any((self.state, self.start_date, self.end_date))
+
+
+@dataclass
+class EventPermissions:
+    """Reúne o modo em uso e o que o usuário pode fazer em cada evento.
+
+    Todos os eventos podem ser consultados por qualquer usuário identificado.
+    Os fiscais da equipe registram incidentes, emissões e testes; o coordenador
+    do evento edita e exclui. No modo elevado (Administrador ou Desenvolvedor),
+    tudo vale para qualquer evento.
+
+    Args:
+        roles (dict[str, str]): Identificadores e rótulos dos modos disponíveis.
+        role (str): Modo em uso após verificar a autorização.
+        team (dict[int, bool]): Eventos em que o usuário integra a equipe, com
+            True quando ele os coordena.
+        events (list[DbRow]): ID e nome dos eventos de trabalho, oferecidos no
+            seletor do cabeçalho: os da equipe, ou todos no modo elevado.
+
+    Returns:
+        EventPermissions: Permissões da sessão autenticada.
     """
 
     roles: dict[str, str]
     role: str
+    team: dict[int, bool]
     events: list[DbRow]
 
-    def can_view(self, event_id: int) -> bool:
-        """Indica se o evento é acessível no perfil em uso.
-
-        Args:
-            event_id (int): Identificador do evento.
+    @property
+    def is_elevated(self) -> bool:
+        """Indica se o modo Administrador ou Desenvolvedor está em uso.
 
         Returns:
-            bool: True quando o evento está entre os acessíveis.
+            bool: True no modo elevado.
+        """
+        return self.role in GLOBAL_ROLES
+
+    def can_register(self, event_id: int | None) -> bool:
+        """Indica se o usuário pode registrar incidentes, emissões e testes no evento.
+
+        Args:
+            event_id (int | None): Identificador do evento.
+
+        Returns:
+            bool: True quando o evento está entre os de trabalho.
         """
         return any(event["ID_EVENTO"] == event_id for event in self.events)
 
     def can_edit(self, event_id: int) -> bool:
-        """Indica se o perfil em uso permite editar o evento.
-
-        No perfil Coordenador, os eventos acessíveis são só os coordenados.
+        """Indica se o usuário pode editar o evento.
 
         Args:
             event_id (int): Identificador do evento.
 
         Returns:
-            bool: True para evento acessível em um perfil que edita.
+            bool: True para o coordenador do evento ou no modo elevado.
         """
-        return self.role in EDITOR_ROLES and self.can_view(event_id)
+        return self.is_elevated or self.team.get(event_id, False)
+
+    def can_delete(self, event_id: int) -> bool:
+        """Indica se o usuário pode excluir o evento.
+
+        A regra é a mesma da edição, mas fica separada para poder divergir.
+
+        Args:
+            event_id (int): Identificador do evento.
+
+        Returns:
+            bool: True para o coordenador do evento ou no modo elevado.
+        """
+        return self.can_edit(event_id)

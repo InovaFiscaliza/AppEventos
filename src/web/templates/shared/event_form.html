@@ -1,5 +1,5 @@
-{# Formulário de evento, compartilhado por cadastro/evento_novo.html e consulta/evento_consulta.html. #}
-{# Quem inclui define mode, form_action, actions_template, failure_title, confirmation_title e confirmation_label. #}
+{# Formulário de evento, compartilhado por registration/event_reg.html e query/event_query_detail.html. #}
+{# Quem inclui define mode ("cadastro" ou "consulta"), form_action, failure_title, confirmation_title e confirmation_label. #}
 <form id="formulario-evento" method="post" data-modo="{{ mode }}"
       {%- if event_id %} data-id-evento="{{ event_id }}"{% endif %}
       class="evento-cadastro-form{% if read_only %} evento-somente-leitura{% endif %}"
@@ -149,12 +149,22 @@
                   rows="3">{{ notes or '' }}</textarea>
     </fieldset>
 
-    {% include actions_template %}
+    {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
+    {% if mode == "cadastro" %}
+    {% set identified = request.session.get("fiscal_id") is not none %}
+    {% if not identified %}
+    <p class="form-erro" role="note">Sua identidade não foi reconhecida. Não é possível cadastrar eventos.</p>
+    {% endif %}
+    <div class="acoes-pagina evento-acoes">
+        <a class="btn btn-secondary" href="{{ url_for('index') }}">Cancelar</a>
+        <button type="submit" class="btn btn-primary"{% if not identified %} disabled{% endif %}>Salvar evento</button>
+    </div>
+    {% endif %}
 </form>
 
 {% if error %}
 {% set notice = {"kind": "falha", "title": failure_title, "text": error} %}
-{% include "cadastro/aviso.html" %}
+{% include "shared/notice_dialog.html" %}
 {% endif %}
 
 <dialog id="confirmacao-evento" class="wf-panel evento-confirmacao"
@@ -210,3 +220,14 @@
         </button>
     </div>
 </dialog>
+
+{# Mapa (Leaflet) e comportamento do formulário. #}
+<link rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin="anonymous">
+<script defer
+        src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin="anonymous"></script>
+<script defer src="{{ url_for('static', path='js/event.js') }}?v=12"></script>

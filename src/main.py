@@ -13,7 +13,7 @@ if __name__ == "__main__" and not __package__:
 
 from src.config import SESSION_SECRET
 from src.infra.debugger import start_debugger
-from src.web.routers import event, index, query, registration
+from src.web.routers import header, index, query, registration
 
 APP_DIR = Path(__file__).resolve().parent
 
@@ -24,8 +24,8 @@ app = FastAPI(title="AppGrandesEventos")
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, same_site="lax")
 app.mount("/static", StaticFiles(directory=APP_DIR / "web" / "static"), name="static")
 app.include_router(index.router)
+app.include_router(header.router)
 app.include_router(registration.router)
-app.include_router(event.router)
 app.include_router(query.router)
 
 
