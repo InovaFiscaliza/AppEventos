@@ -2,6 +2,25 @@
     "version": "0.2.0",
     "configurations": [
         {
+            // Conecta ao serviço da porta 8080. Ligue antes com shell/depurar-fastapi.sh ligar.
+            "name": "Anexar ao FastAPI (8080)",
+            "type": "debugpy",
+            "request": "attach",
+            "connect": { "host": "127.0.0.1", "port": 5678 },
+            "justMyCode": true
+        },
+        {
+            // Sem recarga, os pontos de parada valem desde a primeira requisição.
+            "name": "FastAPI (depuração)",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "uvicorn",
+            "args": ["src.main:app", "--host", "127.0.0.1", "--port", "8001"],
+            "cwd": "${workspaceFolder}",
+            "justMyCode": true
+        },
+        {
+            // A recarga reinicia o processo a cada alteração em src; subProcess mantém o depurador.
             "name": "FastAPI (depuração com recarga)",
             "type": "debugpy",
             "request": "launch",
@@ -10,6 +29,15 @@
             "cwd": "${workspaceFolder}",
             "subProcess": true,
             "justMyCode": true
+        },
+        {
+            "name": "Pytest (arquivo aberto)",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "pytest",
+            "args": ["-q", "${file}"],
+            "cwd": "${workspaceFolder}",
+            "justMyCode": false
         }
     ]
 }

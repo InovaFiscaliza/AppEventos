@@ -1,13 +1,13 @@
-{# Resultado do cadastro. Recebe aviso com tipo ("sucesso" ou "falha"), titulo e texto. app.js o abre. #}
-<dialog id="aviso-cadastro" class="wf-panel aviso-cadastro aviso-{{ aviso.tipo }}"
+{# Resultado do cadastro. Recebe notice com kind ("sucesso" ou "falha", que compõe a classe CSS), title e text. app.js o abre. #}
+<dialog id="aviso-cadastro" class="wf-panel aviso-cadastro aviso-{{ notice.kind }}"
         aria-labelledby="aviso-cadastro-titulo" aria-describedby="aviso-cadastro-texto">
     <span class="aviso-cadastro-icone" aria-hidden="true"></span>
-    <h2 id="aviso-cadastro-titulo">{{ aviso.titulo }}</h2>
-    <p id="aviso-cadastro-texto">{{ aviso.texto }}</p>
+    <h2 id="aviso-cadastro-titulo">{{ notice.title }}</h2>
+    <p id="aviso-cadastro-texto">{{ notice.text }}</p>
     <form method="dialog" class="aviso-cadastro-acoes">
-        {% if aviso.tipo == "sucesso" %}
-        {% if aviso.oferecer_novo %}
-        <a class="btn btn-secondary" href="{{ url_for('cadastro_evento') }}">Cadastrar outro evento</a>
+        {% if notice.kind == "sucesso" %}
+        {% if notice.offer_new %}
+        <a class="btn btn-secondary" href="{{ url_for('registration_event') }}">Cadastrar outro evento</a>
         {% endif %}
         <button class="btn btn-primary" autofocus>Fechar</button>
         {% else %}

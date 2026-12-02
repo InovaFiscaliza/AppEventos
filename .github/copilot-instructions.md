@@ -32,7 +32,7 @@ as [convenções de organização do AGENTS.md](../AGENTS.md#organização-de-sr
 - **Identação**: 4 espaços (PEP 8)
 - Para docstrings e comentários, siga o padrão compartilhado em [AGENTS.md](../AGENTS.md).
 - **Imports**: ordem padrão: built-in → third-party → módulos do app
-- **Nomes**: `snake_case` para funções/variáveis, `CamelCase` para classes
+- **Nomes**: identificadores em inglês, `snake_case` para funções/variáveis, `PascalCase` para classes; siga o glossário de [AGENTS.md](../AGENTS.md#nomes-no-código)
 - **Banco**: Operações PostgreSQL via `DbHandler` e psycopg
 - **Erros**: try/except com logging, evitar silenciar exceções
 
@@ -50,8 +50,8 @@ as [convenções de organização do AGENTS.md](../AGENTS.md#organização-de-sr
 - Rotas definidas com `APIRouter()` nomeado como `router`
 - Templates Jinja2 carregados com `Jinja2Templates` apontando para `src/web/templates/`
 - Sessão gerenciada via `SessionMiddleware` com cookie assinado
-- Dados da sessão de login: `id_fiscal` e `perfil_anatel`
-- Respostas: `HTMLResponse`, `RedirectResponse` ou `TemplateResponse`
+- Dados da sessão de login: `identity`, `fiscal_id` e `anatel_profile`
+- Respostas: `HTMLResponse` (via `render_page` ou `render_event_form`) ou `RedirectResponse`
 - Rotas que acessam o driver PostgreSQL síncrono usam `def`
 - Flash messages via `request.session.pop("flash_success/error", None)`
 
@@ -66,7 +66,7 @@ as [convenções de organização do AGENTS.md](../AGENTS.md#organização-de-sr
 ### Configurações
 
 - Constantes centralizadas em `src/config.py`
-- Configuração do PostgreSQL em `src/infra/postgres.py`, com prioridade para `DATABASE_URL`
+- Configuração do PostgreSQL em `src/infra/events_db.py`, com prioridade para `DATABASE_URL`
 - Variáveis de ambiente: `DATABASE_URL`
 
 ### Scripts

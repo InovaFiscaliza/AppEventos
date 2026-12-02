@@ -29,12 +29,12 @@ def conninfo() -> str:
         str: Parâmetros de conexão no formato da libpq.
     """
     url = make_url(DATABASE_URL)
-    parametros = dict(url.query)
-    parametros.update(url.translate_connect_args(username="user", database="dbname"))
-    return make_conninfo(**parametros)
+    params = dict(url.query)
+    params.update(url.translate_connect_args(username="user", database="dbname"))
+    return make_conninfo(**params)
 
 
-class DbEventos(DbHandler):
+class EventsDb(DbHandler):
     """Acessa o esquema SC_EVENTOS com a conexão e o log da aplicação.
 
     A conexão é aberta sob demanda e liberada ao fim de cada operação ou transação.
@@ -43,7 +43,7 @@ class DbEventos(DbHandler):
         None.
 
     Returns:
-        DbEventos: Handler configurado, ainda sem conexão aberta.
+        EventsDb: Handler configurado, ainda sem conexão aberta.
     """
 
     def __init__(self) -> None:

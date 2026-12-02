@@ -1,12 +1,12 @@
 {% extends "cadastro/base.html" %}
 
-{% block cadastro_formulario %}
-{% set modo = "cadastro" %}
-{% set acao_formulario = url_for("salvar_cadastro_evento") %}
-{% set acoes_template = "cadastro/evento_acoes.html" %}
-{% set titulo_falha = "O evento não foi cadastrado" %}
-{% set titulo_confirmacao = "Confirmar cadastro do evento" %}
-{% set rotulo_confirmacao = "Confirmar cadastro" %}
+{% block registration_form %}
+{% set mode = "cadastro" %}
+{% set form_action = url_for("save_registration_event") %}
+{% set actions_template = "cadastro/evento_acoes.html" %}
+{% set failure_title = "O evento não foi cadastrado" %}
+{% set confirmation_title = "Confirmar cadastro do evento" %}
+{% set confirmation_label = "Confirmar cadastro" %}
 {% include "evento/formulario.html" %}
 {% endblock %}
 

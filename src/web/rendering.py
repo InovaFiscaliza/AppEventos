@@ -1,0 +1,46 @@
+"""Renderiza as páginas da aplicação com o ambiente Jinja2 compartilhado.
+
+Todas as rotas que devolvem HTML usam `render_page`, direta ou indiretamente
+(como `render_event_form`). Assim o contexto do cabeçalho, o status e o
+controle de cache são aplicados da mesma forma em todas as telas.
+"""
+
+from pathlib import Path
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+
+from src.modules.session.user_session import UserSession
+
+# Todas as telas recebem o perfil e os eventos exibidos no cabeçalho.
+_templates = Jinja2Templates(
+    directory=Path(__file__).resolve().parent / "templates",
+    context_processors=[UserSession().header_context],
+)
+
+
+def render_page(
+    request: Request, template: str, context: dict | None = None, *, status_code: int = 200
+) -> HTMLResponse:
+    """Renderiza uma página da aplicação.
+
+    As respostas não ficam em cache no navegador: o cabeçalho de toda página
+    mostra o perfil e os eventos da sessão, que mudam a cada troca de contexto.
+
+    Args:
+        request (Request): Requisição usada para renderizar o template.
+        template (str): Caminho do template em `src/web/templates/`.
+        context (dict | None): Variáveis da página, além das do cabeçalho.
+        status_code (int): Código HTTP da resposta.
+
+    Returns:
+        HTMLResponse: Página renderizada.
+    """
+    return _templates.TemplateResponse(
+        request=request,
+        name=template,
+        context=context or {},
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )

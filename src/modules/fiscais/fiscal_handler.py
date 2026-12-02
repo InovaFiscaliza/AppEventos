@@ -2,14 +2,14 @@
 
 from typing import cast
 
-from src.infra.db_eventos import DbEventos
 from src.infra.db_handler import DbRow
+from src.infra.events_db import EventsDb
 
 
-class FiscalHandler(DbEventos):
-    """Operações de cadastro no esquema de eventos."""
+class FiscalHandler(EventsDb):
+    """Operações de cadastro de fiscais no esquema de eventos."""
 
-    def listar_fiscais_para_evento(self) -> list[DbRow]:
+    def list_fiscais_for_event(self) -> list[DbRow]:
         """Lista os fiscais disponíveis no seletor de responsável.
 
         Args:
@@ -24,11 +24,11 @@ class FiscalHandler(DbEventos):
             order_by=(("NO_FISCAL", "ASC"), ("ID_FISCAL", "ASC")),
         )
 
-    def sincronizar_fiscal(self, perfil: dict) -> int:
+    def sync_fiscal(self, profile: dict) -> int:
         """Insere ou atualiza o fiscal identificado pelo e-mail do perfil.
 
         Args:
-            perfil (dict): Nome e e-mail validados e dados opcionais de cargo,
+            profile (dict): Nome e e-mail validados e dados opcionais de cargo,
                 departamento, local e avatar.
 
         Returns:
@@ -40,12 +40,12 @@ class FiscalHandler(DbEventos):
         fiscal = self._upsert_lower(
             "TB_FISCAL",
             {
-                "NA_FISCAL_EMAIL": perfil["email"],
-                "NO_FISCAL": perfil["nome"],
-                "NA_DEPARTMENT": perfil["departamento"],
-                "NA_JOB_TITLE": perfil["cargo"],
-                "NA_LOCATION": perfil["local"],
-                "NA_URL_PROFILE_IMG": perfil.get("avatar_url"),
+                "NA_FISCAL_EMAIL": profile["email"],
+                "NO_FISCAL": profile["name"],
+                "NA_DEPARTMENT": profile["department"],
+                "NA_JOB_TITLE": profile["job_title"],
+                "NA_LOCATION": profile["location"],
+                "NA_URL_PROFILE_IMG": profile.get("avatar_url"),
             },
             conflict_column="NA_FISCAL_EMAIL",
             returning=("ID_FISCAL",),

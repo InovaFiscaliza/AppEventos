@@ -5,20 +5,20 @@ import os
 import secrets
 from pathlib import Path
 
-_ARQUIVO_CREDENCIAIS_BANCO = Path(__file__).resolve().parent / ".secret" / ".secret_db"
+_DB_CREDENTIALS_FILE = Path(__file__).resolve().parent / ".secret" / ".secret_db"
 try:
-    _credenciais_banco = json.loads(
-        _ARQUIVO_CREDENCIAIS_BANCO.read_text(encoding="utf-8")
+    _db_credentials = json.loads(
+        _DB_CREDENTIALS_FILE.read_text(encoding="utf-8")
     )
 except FileNotFoundError:
-    _credenciais_banco = {}
+    _db_credentials = {}
 
 DB_CFG = {
     "address": "10.88.0.36",
     "port": 5432,
     "database": "DB_EVENTOS",
-    "user": _credenciais_banco.get("user"),
-    "password": _credenciais_banco.get("password"),
+    "user": _db_credentials.get("user"),
+    "password": _db_credentials.get("password"),
 }
 
 # Chave do cookie de sessão; sem a variável, as sessões expiram ao reiniciar o servidor.

@@ -1,4 +1,4 @@
-"""Configuracao principal da aplicacao web."""
+"""Configuração principal da aplicação web."""
 
 import sys
 from pathlib import Path
@@ -12,18 +12,21 @@ if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.config import SESSION_SECRET
-from src.web.routers import cadastro, consulta, evento, index
+from src.infra.debugger import start_debugger
+from src.web.routers import event, index, query, registration
 
 APP_DIR = Path(__file__).resolve().parent
+
+start_debugger()
 
 app = FastAPI(title="AppGrandesEventos")
 # Cookie assinado guarda quem fez login; same_site="lax" barra POST vindo de outros sites.
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, same_site="lax")
 app.mount("/static", StaticFiles(directory=APP_DIR / "web" / "static"), name="static")
 app.include_router(index.router)
-app.include_router(cadastro.router)
-app.include_router(evento.router)
-app.include_router(consulta.router)
+app.include_router(registration.router)
+app.include_router(event.router)
+app.include_router(query.router)
 
 
 @app.get("/health")
@@ -34,4 +37,5 @@ def health() -> dict[str, str]:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8080)
+    # A 8080 pertence ao serviço supervisionado; para depurá-lo, use shell/depurar-fastapi.sh.
+    uvicorn.run(app, host="127.0.0.1", port=8001)

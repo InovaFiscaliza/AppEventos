@@ -1154,23 +1154,54 @@ class DbHandler:
             updates.append(
                 sql.SQL("{} = CURRENT_TIMESTAMP").format(sql.Identifier(touch_field))
             )
-        query = self._build_insert_query(target, columns, alias="current")
-        query += sql.SQL(
+        current_columns = sql.SQL(", ").join(
+            sql.Identifier("current", name) for name in columns
+        )
+        returned = sql.SQL(", ").join(sql.Identifier("current", name) for name in returning)
+        # Existing rows are updated in place: an INSERT, even one that ends in
+        # ON CONFLICT, draws the identity default and leaves a gap in the sequence.
+        update_query = sql.SQL(
+            "UPDATE {} AS current SET {} WHERE lower({}) = lower(%s)"
+            " AND ({}) IS DISTINCT FROM ({}) RETURNING {}"
+        ).format(
+            target,
+            sql.SQL(", ").join(
+                [sql.SQL("{} = %s").format(sql.Identifier(name)) for name in columns]
+                + updates[len(columns):]
+            ),
+            sql.Identifier(conflict_column),
+            current_columns,
+            sql.SQL(", ").join(sql.Placeholder() * len(columns)),
+            returned,
+        )
+        insert_query = self._build_insert_query(target, columns, alias="current")
+        insert_query += sql.SQL(
             " ON CONFLICT (lower({})) DO UPDATE SET {} WHERE ({}) IS DISTINCT FROM ({})"
             " RETURNING {}"
         ).format(
             sql.Identifier(conflict_column),
             sql.SQL(", ").join(updates),
-            sql.SQL(", ").join(sql.Identifier("current", name) for name in columns),
+            current_columns,
             sql.SQL(", ").join(
                 sql.SQL("EXCLUDED.{}").format(sql.Identifier(name)) for name in columns
             ),
-            sql.SQL(", ").join(sql.Identifier("current", name) for name in returning),
+            returned,
         )
+        values = tuple(data.values())
         with self._unit_of_work():
             with self._cursor("upsert") as cursor:
-                cursor.execute(query, tuple(data.values()))
+                cursor.execute(update_query, (*values, key, *values))
                 row = cursor.fetchone()
+            if row is None:
+                row = self._select_row(
+                    table, {f"{conflict_column}__lower_eq": key}, columns=returning
+                )
+            if row is None:
+                # Only a new key reaches the INSERT. ON CONFLICT still covers a
+                # concurrent insert of the same key between the read and here.
+                with self._cursor("upsert") as cursor:
+                    cursor.execute(insert_query, values)
+                    row = cursor.fetchone()
             if row is None:
                 # The conflict locked the unchanged row, so it cannot vanish here.
                 row = self._select_row(

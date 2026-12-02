@@ -2,52 +2,52 @@
 
 // Opções com data-url (ex.: "+ Criar Evento") abrem a tela correspondente.
 document.addEventListener("DOMContentLoaded", () => {
-    for (const campo of document.querySelectorAll("#evento")) {
-        campo.addEventListener("change", () => {
-            const url = campo.selectedOptions[0]?.dataset.url;
+    for (const eventSelect of document.querySelectorAll("#evento")) {
+        eventSelect.addEventListener("change", () => {
+            const url = eventSelect.selectedOptions[0]?.dataset.url;
             if (url) {
                 window.location.href = url;
-            } else if (campo.form.dataset.selecaoHabilitada === "true") {
-                campo.form.requestSubmit();
+            } else if (eventSelect.form.dataset.selecaoHabilitada === "true") {
+                eventSelect.form.requestSubmit();
             }
         });
     }
 
-    const menuPerfil = document.querySelector(".app-perfil-menu");
-    if (menuPerfil) {
-        document.addEventListener("click", (evento) => {
-            if (!menuPerfil.contains(evento.target)) menuPerfil.open = false;
+    const profileMenu = document.querySelector(".app-perfil-menu");
+    if (profileMenu) {
+        document.addEventListener("click", (event) => {
+            if (!profileMenu.contains(event.target)) profileMenu.open = false;
         });
-        menuPerfil.addEventListener("keydown", (evento) => {
-            if (evento.key === "Escape" && menuPerfil.open) {
-                menuPerfil.open = false;
-                menuPerfil.querySelector("summary").focus();
+        profileMenu.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && profileMenu.open) {
+                profileMenu.open = false;
+                profileMenu.querySelector("summary").focus();
             }
         });
 
-            // O clique mantém aberto o menu que o mouse abriu.
-        let abertoPeloMouse = false;
+        // O clique mantém aberto o menu que o mouse abriu.
+        let openedByMouse = false;
 
-        menuPerfil.addEventListener("pointerenter", (evento) => {
-            if (evento.pointerType !== "mouse" || menuPerfil.open) return;
-            menuPerfil.open = true;
-            abertoPeloMouse = true;
+        profileMenu.addEventListener("pointerenter", (event) => {
+            if (event.pointerType !== "mouse" || profileMenu.open) return;
+            profileMenu.open = true;
+            openedByMouse = true;
         });
 
-        menuPerfil.addEventListener("pointerleave", () => {
-            if (!abertoPeloMouse) return;
-            menuPerfil.open = false;
-            abertoPeloMouse = false;
+        profileMenu.addEventListener("pointerleave", () => {
+            if (!openedByMouse) return;
+            profileMenu.open = false;
+            openedByMouse = false;
         });
 
-        menuPerfil.querySelector("summary").addEventListener("click", (evento) => {
-            if (!abertoPeloMouse) return;
-            evento.preventDefault();
-            abertoPeloMouse = false;
+        profileMenu.querySelector("summary").addEventListener("click", (event) => {
+            if (!openedByMouse) return;
+            event.preventDefault();
+            openedByMouse = false;
         });
 
-        menuPerfil.addEventListener("toggle", () => {
-            if (!menuPerfil.open) abertoPeloMouse = false;
+        profileMenu.addEventListener("toggle", () => {
+            if (!profileMenu.open) openedByMouse = false;
         });
     }
 
@@ -55,31 +55,31 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelector("#aviso-cadastro")?.showModal();
 
     // showModal() prende o foco no menu, fecha com Esc e bloqueia o fundo.
-    const botaoMenu = document.querySelector("#botao-menu");
-    const menuLateral = document.querySelector("#menu-lateral");
-    if (botaoMenu && menuLateral) {
-        botaoMenu.addEventListener("click", () => {
-            menuLateral.showModal();
-            botaoMenu.setAttribute("aria-expanded", "true");
+    const menuButton = document.querySelector("#botao-menu");
+    const sideMenu = document.querySelector("#menu-lateral");
+    if (menuButton && sideMenu) {
+        menuButton.addEventListener("click", () => {
+            sideMenu.showModal();
+            menuButton.setAttribute("aria-expanded", "true");
         });
 
         // O fundo escuro faz parte do dialog: o clique nele tem o próprio dialog como alvo.
-        menuLateral.addEventListener("click", (evento) => {
-            const { left, right } = menuLateral.getBoundingClientRect();
-            const foraDoMenu = evento.clientX < left || evento.clientX > right;
-            if (evento.target === menuLateral && foraDoMenu) menuLateral.close();
+        sideMenu.addEventListener("click", (event) => {
+            const { left, right } = sideMenu.getBoundingClientRect();
+            const isOutsideMenu = event.clientX < left || event.clientX > right;
+            if (event.target === sideMenu && isOutsideMenu) sideMenu.close();
         });
 
-        menuLateral.querySelector("#menu-lateral-fechar").addEventListener("click", () => {
-            menuLateral.close();
+        sideMenu.querySelector("#menu-lateral-fechar").addEventListener("click", () => {
+            sideMenu.close();
         });
 
         // Dispara em qualquer fechamento, inclusive por Esc.
-        menuLateral.addEventListener("close", () => {
-            botaoMenu.setAttribute("aria-expanded", "false");
+        sideMenu.addEventListener("close", () => {
+            menuButton.setAttribute("aria-expanded", "false");
         });
 
         // Evita reencontrar o menu aberto ao usar o botão Voltar do navegador.
-        window.addEventListener("pagehide", () => menuLateral.close());
+        window.addEventListener("pagehide", () => sideMenu.close());
     }
 });

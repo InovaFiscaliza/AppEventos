@@ -1,31 +1,31 @@
 {# Identificação do usuário e menu de perfis. #}
-{% macro iniciais(nome) -%}
-    {%- set partes = nome.split() -%}
-    {{- (partes[0][0] ~ (partes[-1][0] if partes | length > 1 else "")) | upper if partes else "" -}}
+{% macro initials(name) -%}
+    {%- set parts = name.split() -%}
+    {{- (parts[0][0] ~ (parts[-1][0] if parts | length > 1 else "")) | upper if parts else "" -}}
 {%- endmacro %}
 
-{% macro identificacao(nome) %}
+{% macro user_identity(name) %}
 <span class="wf-header-avatar app-perfil-iniciais" aria-hidden="true">
-    {{ iniciais(nome) }}
+    {{ initials(name) }}
 </span>
-<span class="app-perfil-nome" title="{{ nome }}">{{ nome }}</span>
+<span class="app-perfil-nome" title="{{ name }}">{{ name }}</span>
 {% endmacro %}
 
 <div class="wf-header-user">
-    {% if not perfil_cabecalho %}
+    {% if not header_profile %}
     <span class="wf-header-avatar">
         <img src="{{ url_for('static', path='img/profile_out.svg') }}" alt="">
     </span>
     <span class="app-perfil-nome">Anônimo</span>
-    {% elif not acesso_eventos %}
-    {{ identificacao(perfil_cabecalho.nome) }}
+    {% elif not event_permissions %}
+    {{ user_identity(header_profile.name) }}
     {% else %}
     <details class="app-perfil-menu">
-        <summary>{{ identificacao(perfil_cabecalho.nome) }}</summary>
+        <summary>{{ user_identity(header_profile.name) }}</summary>
         <div class="app-perfil-opcoes">
-            <form method="post" action="{{ url_for('selecionar_contexto') }}" aria-label="Selecionar perfil">
-                {% for chave, rotulo in acesso_eventos.perfis.items() %}
-                <button type="submit" name="perfil" value="{{ chave }}"{% if chave == acesso_eventos.perfil %} aria-current="true"{% endif %}>{{ rotulo }}</button>
+            <form method="post" action="{{ url_for('select_context') }}" aria-label="Selecionar perfil">
+                {% for key, label in event_permissions.roles.items() %}
+                <button type="submit" name="role" value="{{ key }}"{% if key == event_permissions.role %} aria-current="true"{% endif %}>{{ label }}</button>
                 {% endfor %}
             </form>
         </div>

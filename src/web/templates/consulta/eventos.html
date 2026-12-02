@@ -1,21 +1,22 @@
 {% extends "consulta/base.html" %}
 
-{% set situacoes = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
+{# As chaves de status também compõem a classe CSS consulta-<status>. #}
+{% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
 
-{% block consulta_conteudo %}
+{% block query_content %}
 <section aria-labelledby="consulta-eventos-titulo">
     <h2 id="consulta-eventos-titulo" class="consulta-titulo">Eventos disponíveis neste perfil</h2>
-    {% if eventos %}
+    {% if events %}
     <ul class="consulta-cartoes">
-        {% for evento in eventos %}
+        {% for event in events %}
         <li>
-            <a class="wf-panel consulta-cartao" href="{{ url_for('consulta_evento_detalhe', id_evento=evento.ID_EVENTO) }}">
-                {% if evento.situacao %}
-                <span class="consulta-situacao consulta-{{ evento.situacao }}">{{ situacoes[evento.situacao] }}</span>
+            <a class="wf-panel consulta-cartao" href="{{ url_for('query_event_detail', event_id=event.ID_EVENTO) }}">
+                {% if event.status %}
+                <span class="consulta-situacao consulta-{{ event.status }}">{{ status_labels[event.status] }}</span>
                 {% endif %}
-                <strong>{{ evento.NO_EVENTO }}</strong>
-                <span class="consulta-dado consulta-local">{{ evento.local }}</span>
-                <span class="consulta-dado consulta-periodo">{{ evento.periodo }}</span>
+                <strong>{{ event.NO_EVENTO }}</strong>
+                <span class="consulta-dado consulta-local">{{ event.location }}</span>
+                <span class="consulta-dado consulta-periodo">{{ event.period }}</span>
             </a>
         </li>
         {% endfor %}
