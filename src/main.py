@@ -13,29 +13,46 @@ if __name__ == "__main__" and not __package__:
 
 from src.config import SESSION_SECRET
 from src.infra.debugger import start_debugger
-from src.web.routers import header, index, query, registration
+from src.web.layout import router as layout
+from src.web.query import router as query
+from src.web.registration import router as registration
 
 APP_DIR = Path(__file__).resolve().parent
 
 start_debugger()
 
 app = FastAPI(title="AppGrandesEventos")
-# Cookie assinado guarda quem fez login; same_site="lax" barra POST vindo de outros sites.
+# Cookie assinado guarda quem fez login; same_site="lax" barra POST vindo de outros
+# sites.
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, same_site="lax")
-app.mount("/static", StaticFiles(directory=APP_DIR / "web" / "static"), name="static")
-app.include_router(index.router)
-app.include_router(header.router)
+# Cada área de src/web publica seu static/ em /static/<área>, com o nome "<área>_static"
+# no url_for.
+for static_dir in sorted((APP_DIR / "web").glob("*/static")):
+    area = static_dir.parent.name
+    app.mount(
+        f"/static/{area}", StaticFiles(directory=static_dir), name=f"{area}_static"
+    )
+app.include_router(layout.router)
 app.include_router(registration.router)
 app.include_router(query.router)
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
+    """Responde à verificação de saúde usada pelo script de implantação.
+
+    Args:
+        None.
+
+    Returns:
+        dict[str, str]: Sempre `{"status": "ok"}` enquanto a aplicação responde.
+    """
     return {"status": "ok"}
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    # A 8080 pertence ao serviço supervisionado; para depurá-lo, use shell/depurar-fastapi.sh.
+    # A 8080 pertence ao serviço supervisionado; para depurá-lo, use
+    # shell/depurar-fastapi.sh.
     uvicorn.run(app, host="127.0.0.1", port=8001)

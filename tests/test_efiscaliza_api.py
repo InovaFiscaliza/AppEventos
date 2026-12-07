@@ -14,7 +14,9 @@ import pytest
 from src.utils import efiscaliza_api
 
 
-@pytest.mark.parametrize("entry", ["fiscal-teste", " user = fiscal-teste ", '"user": "fiscal-teste"'])
+@pytest.mark.parametrize(
+    "entry", ["fiscal-teste", " user = fiscal-teste ", '"user": "fiscal-teste"']
+)
 def test_fetch_action_uses_basic_auth_and_reads_responsible_and_participants(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entry: str
 ) -> None:
@@ -34,19 +36,21 @@ def test_fetch_action_uses_basic_auth_and_reads_responsible_and_participants(
     monkeypatch.delenv("EFISCALIZA_CA_FILE", raising=False)
     payload = {
         "resultado": {"sucesso": True},
-        "acaoInspecao": [{
-            "coInspecAcao": {"value": "ACAO_2026_00162"},
-            "deInspecAtividade": {"value": " São João\n de Natal "},
-            "dtInicioDesejado": {"type": "Data", "value": "01/04/2026"},
-            "dtFimDesejado": {"type": "Data", "value": "30/09/2026"},
-            "noFiscalResponsavel": {
-                "value": [{"Id": "71", "Label": "Responsável selecionado"}],
-                "possible_values": [
-                    {"Id": "71", "Label": "Responsável selecionado"},
-                    {"Id": "72", "Label": "Outro fiscal"},
-                ],
-            },
-        }],
+        "acaoInspecao": [
+            {
+                "coInspecAcao": {"value": "ACAO_2026_00162"},
+                "deInspecAtividade": {"value": " São João\n de Natal "},
+                "dtInicioDesejado": {"type": "Data", "value": "01/04/2026"},
+                "dtFimDesejado": {"type": "Data", "value": "30/09/2026"},
+                "noFiscalResponsavel": {
+                    "value": [{"Id": "71", "Label": "Responsável selecionado"}],
+                    "possible_values": [
+                        {"Id": "71", "Label": "Responsável selecionado"},
+                        {"Id": "72", "Label": "Outro fiscal"},
+                    ],
+                },
+            }
+        ],
     }
     client = Mock()
     client.open.return_value = io.BytesIO(json.dumps(payload).encode())
@@ -61,12 +65,18 @@ def test_fetch_action_uses_basic_auth_and_reads_responsible_and_participants(
     assert scheme == "Basic"
     assert base64.b64decode(value) == b"fiscal-teste:"
     assert action == efiscaliza_api.InspectionAction(
-        "ACAO_2026_00162", ("Responsável selecionado",), ("Outro fiscal",), "São João de Natal",
-        date(2026, 4, 1), date(2026, 9, 30),
+        "ACAO_2026_00162",
+        ("Responsável selecionado",),
+        ("Outro fiscal",),
+        "São João de Natal",
+        date(2026, 4, 1),
+        date(2026, 9, 30),
     )
 
 
-@pytest.mark.parametrize("value", [None, "", "  ", "2026-04-01", "31/02/2026", 20260401])
+@pytest.mark.parametrize(
+    "value", [None, "", "  ", "2026-04-01", "31/02/2026", 20260401]
+)
 def test_missing_or_invalid_date_becomes_none(value: object) -> None:
     """Aceita só datas reais em "dd/mm/aaaa", sem invalidar o restante da ação.
 
@@ -76,7 +86,12 @@ def test_missing_or_invalid_date_becomes_none(value: object) -> None:
     Returns:
         None.
     """
-    assert efiscaliza_api._read_date({"dtInicioDesejado": {"value": value}}, "dtInicioDesejado") is None
+    assert (
+        efiscaliza_api._read_date(
+            {"dtInicioDesejado": {"value": value}}, "dtInicioDesejado"
+        )
+        is None
+    )
     assert efiscaliza_api._read_date({}, "dtInicioDesejado") is None
 
 
@@ -89,10 +104,18 @@ def test_explicit_action_not_found_response() -> None:
     Returns:
         None.
     """
-    assert efiscaliza_api._parse_response({
-        "acaoInspecao": [],
-        "resultado": {"sucesso": False, "mensagem": "Nenhuma ação de inspeção encontrada."},
-    }) is None
+    assert (
+        efiscaliza_api._parse_response(
+            {
+                "acaoInspecao": [],
+                "resultado": {
+                    "sucesso": False,
+                    "mensagem": "Nenhuma ação de inspeção encontrada.",
+                },
+            }
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
@@ -107,7 +130,9 @@ def test_client_refuses_redirects(monkeypatch: pytest.MonkeyPatch, status: int) 
         None.
     """
     monkeypatch.delenv("EFISCALIZA_CA_FILE", raising=False)
-    request = Request("https://origem.example.test/", headers={"Authorization": "Basic x"})
+    request = Request(
+        "https://origem.example.test/", headers={"Authorization": "Basic x"}
+    )
     headers = {"location": "https://destino.example.test/"}
 
     with pytest.raises(HTTPError) as error:

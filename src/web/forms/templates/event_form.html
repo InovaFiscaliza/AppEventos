@@ -164,7 +164,7 @@
 
 {% if error %}
 {% set notice = {"kind": "falha", "title": failure_title, "text": error} %}
-{% include "shared/notice_dialog.html" %}
+{% include "layout/notice_dialog.html" %}
 {% endif %}
 
 <dialog id="confirmacao-evento" class="wf-panel evento-confirmacao"
@@ -230,4 +230,4 @@
         src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin="anonymous"></script>
-<script defer src="{{ url_for('static', path='js/event.js') }}?v=12"></script>
+<script defer src="{{ url_for('forms_static', path='js/event.js') }}?v=12"></script>

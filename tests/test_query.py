@@ -17,10 +17,11 @@ from src.main import app
 from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_access import EventAccess
 from src.modules.events.event_handler import EventHandler
+from src.modules.events.event_registration import EventRegistration
 from src.modules.events.event_summary import EventSummary
 from src.modules.events.models import GLOBAL_ROLES, EventPermissions
 from src.modules.fiscais.fiscal_handler import FiscalHandler
-from src.utils import efiscaliza_api, municipalities_api
+from src.utils import efiscaliza_api
 
 FISCAL_ID = 7
 URL = "/consulta/evento/5"
@@ -30,16 +31,30 @@ class InMemoryDb:
     """Aplica em memória as operações do handler, com rollback."""
 
     def __init__(self) -> None:
-        self.events = {5: {
-            "ID_EVENTO": 5, "NO_EVENTO": "São João <b>", "DT_INICIO": date(2026, 6, 1),
-            "DT_FIM": date(2026, 6, 30), "VR_LATITUDE": Decimal("0.000000"),
-            "VR_LONGITUDE": Decimal("-35.209000"), "CO_MUNICIPIO_IBGE": 2408102,
-            "ID_FISCAL_RESPONSAVEL": 7, "IC_TESTE_ETIQUETAGEM": 1, "TX_OBSERVACAO": None,
-            "CO_ACAO_INSPECAO": 248368, "TX_ACAO_INSPECAO": "ACAO_2026_00162",
-        }}
+        self.events = {
+            5: {
+                "ID_EVENTO": 5,
+                "NO_EVENTO": "São João <b>",
+                "DT_INICIO": date(2026, 6, 1),
+                "DT_FIM": date(2026, 6, 30),
+                "VR_LATITUDE": Decimal("0.000000"),
+                "VR_LONGITUDE": Decimal("-35.209000"),
+                "CO_MUNICIPIO_IBGE": 2408102,
+                "ID_FISCAL_RESPONSAVEL": 7,
+                "IC_TESTE_ETIQUETAGEM": 1,
+                "TX_OBSERVACAO": None,
+                "CO_ACAO_INSPECAO": 248368,
+                "TX_ACAO_INSPECAO": "ACAO_2026_00162",
+                "IC_ATIVO": 1,
+            }
+        }
         # IC_ABORDAGEM representa um papel que a tela não conhece.
         self.team = {
-            fiscal: {"ID_FISCAL": fiscal, "IC_COORDENACAO": coordinates, "IC_ABORDAGEM": 1}
+            fiscal: {
+                "ID_FISCAL": fiscal,
+                "IC_COORDENACAO": coordinates,
+                "IC_ABORDAGEM": 1,
+            }
             for fiscal, coordinates in ((7, 1), (8, 0), (9, 1))
         }
         self.in_transaction = False
@@ -57,38 +72,57 @@ class InMemoryDb:
             self.in_transaction = False
 
     def select(self, _handler, table, where, **options):
-        where = where or {}
+        where = dict(where or {})
+        # O handler lê só eventos ativos; os excluídos ficam com IC_ATIVO = 0.
+        active_only = where.pop("IC_ATIVO", None) == 1
+        events = {
+            i: e
+            for i, e in self.events.items()
+            if not active_only or e["IC_ATIVO"] == 1
+        }
         if "CO_ACAO_INSPECAO" in where:
             # A busca da ação já cadastrada é uma leitura avulsa, fora da transação.
             return [
                 {"ID_EVENTO": e["ID_EVENTO"], "NO_EVENTO": e["NO_EVENTO"]}
-                for e in self.events.values() if e["CO_ACAO_INSPECAO"] == where["CO_ACAO_INSPECAO"]
+                for e in events.values()
+                if e["CO_ACAO_INSPECAO"] == where["CO_ACAO_INSPECAO"]
             ]
         assert self.in_transaction
         if not where:
-            return [dict(e) for e in self.events.values()]
+            return [dict(e) for e in events.values()]
         if "ID_EVENTO__in" in where:
-            return [dict(e) for i, e in self.events.items() if i in where["ID_EVENTO__in"]]
+            return [dict(e) for i, e in events.items() if i in where["ID_EVENTO__in"]]
         if table == "TB_FISCAL":
-            return [{"ID_FISCAL": i, "NO_FISCAL": f"Fiscal {i}"} for i in where["ID_FISCAL__in"]]
+            return [
+                {"ID_FISCAL": i, "NO_FISCAL": f"Fiscal {i}"}
+                for i in where["ID_FISCAL__in"]
+            ]
         if table == "TB_MUNICIPIO" and "CO_MUNICIPIO_IBGE__in" in where:
             # O código 1 representa um município de outro estado.
             return [
                 {"CO_MUNICIPIO_IBGE": code, "NO_MUNICIPIO": "Natal", "SG_UF": "RN"}
-                if code != 1 else {"CO_MUNICIPIO_IBGE": 1, "NO_MUNICIPIO": "Recife", "SG_UF": "PE"}
+                if code != 1
+                else {"CO_MUNICIPIO_IBGE": 1, "NO_MUNICIPIO": "Recife", "SG_UF": "PE"}
                 for code in where["CO_MUNICIPIO_IBGE__in"]
             ]
         if table == "TB_EVENTO":
-            return [dict(self.events[i]) for i in self.events if i == where["ID_EVENTO"]]
+            return [dict(events[i]) for i in events if i == where["ID_EVENTO"]]
         if table == "TB_MUNICIPIO":
             return [{"NO_MUNICIPIO": "Natal", "SG_UF": "RN"}]
         return [{"ID_FISCAL": fiscal} for fiscal in sorted(self.team)]
 
     def update(self, _handler, table, data, where):
-        assert self.in_transaction
-        target = self.events.get(where["ID_EVENTO"]) if table == "TB_EVENTO" else (
-            self.team.get(where["ID_FISCAL"])
+        target = (
+            self.events.get(where["ID_EVENTO"])
+            if table == "TB_EVENTO"
+            else (self.team.get(where["ID_FISCAL"]))
         )
+        if (
+            where.get("IC_ATIVO") == 1
+            and target is not None
+            and target["IC_ATIVO"] != 1
+        ):
+            target = None
         if target is not None:
             target.update(data)
         return int(target is not None)
@@ -114,11 +148,15 @@ def db(monkeypatch: pytest.MonkeyPatch) -> InMemoryDb:
     memory = InMemoryDb()
     monkeypatch.setattr(EventHandler, "_unit_of_work", lambda h: memory.unit_of_work(h))
     for method, function in {
-        "_select_batch": memory.select, "_update_row": memory.update,
-        "_delete_batch": memory.delete, "_delete_row": memory.delete,
+        "_select_batch": memory.select,
+        "_update_row": memory.update,
+        "_delete_batch": memory.delete,
+        "_delete_row": memory.delete,
         "_insert_batch": memory.insert,
     }.items():
-        monkeypatch.setattr(EventHandler, method, lambda h, *a, _f=function, **k: _f(h, *a, **k))
+        monkeypatch.setattr(
+            EventHandler, method, lambda h, *a, _f=function, **k: _f(h, *a, **k)
+        )
     return memory
 
 
@@ -127,9 +165,13 @@ def external(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
     """Substitui as consultas ao Ibama e ao eFiscaliza."""
     mocks = {
         "municipality": Mock(return_value={"code": 1, "name": "Outro", "state": "PB"}),
-        "action": Mock(return_value=efiscaliza_api.InspectionAction("ACAO_NOVA", (), ())),
+        "action": Mock(
+            return_value=efiscaliza_api.InspectionAction("ACAO_NOVA", (), ())
+        ),
     }
-    monkeypatch.setattr(municipalities_api, "identify_municipality", mocks["municipality"])
+    monkeypatch.setattr(
+        EventRegistration, "identify_municipality", mocks["municipality"]
+    )
     monkeypatch.setattr(efiscaliza_api, "fetch_action", mocks["action"])
     return mocks
 
@@ -144,16 +186,21 @@ PERSONAS = {
     "developer": ("developer", {}),
 }
 EDITORS = ["coordinator", "admin", "developer"]
+ELEVATED = ["admin", "developer"]
 READERS = ["outsider", "team"]
 
 
-def permissions(persona: str, team: dict[int, bool] | None = None, all_events=(5,)) -> EventPermissions:
+def permissions(
+    persona: str, team: dict[int, bool] | None = None, all_events=(5,)
+) -> EventPermissions:
     """Monta as permissões de um usuário de teste."""
     role, default_team = PERSONAS[persona]
     team = default_team if team is None else team
     ids = all_events if role in GLOBAL_ROLES else sorted(team)
     return EventPermissions(
-        {"fiscal": "Fiscal", role: role}, role, team,
+        {"fiscal": "Fiscal", role: role},
+        role,
+        team,
         [{"ID_EVENTO": i, "NO_EVENTO": f"Evento <{i}>"} for i in ids],
     )
 
@@ -161,24 +208,39 @@ def permissions(persona: str, team: dict[int, bool] | None = None, all_events=(5
 @pytest.fixture
 def login(monkeypatch: pytest.MonkeyPatch, db, external):
     """Cria um cliente identificado como um dos usuários de PERSONAS."""
+
     def _login(persona: str, team: dict[int, bool] | None = None) -> TestClient:
         access = permissions(persona, team, tuple(db.events))
         monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
         monkeypatch.setattr(FiscalHandler, "sync_fiscal", lambda *_: FISCAL_ID)
-        monkeypatch.setattr(FiscalHandler, "list_fiscais_for_event", lambda _: [
-            {"ID_FISCAL": i, "NO_FISCAL": f"Fiscal {i}"} for i in (7, 8, 9, 10)
-        ])
-        return TestClient(app, headers={"X-User-Name": "Fiscal", "X-User-Email": "f@example.test"})
+        monkeypatch.setattr(
+            FiscalHandler,
+            "list_fiscais_for_event",
+            lambda _: [
+                {"ID_FISCAL": i, "NO_FISCAL": f"Fiscal {i}"} for i in (7, 8, 9, 10)
+            ],
+        )
+        return TestClient(
+            app, headers={"X-User-Name": "Fiscal", "X-User-Email": "f@example.test"}
+        )
+
     return _login
 
 
 def form(**changes: object) -> dict[str, object]:
     """Monta os valores que a tela envia sem alterações, exceto as informadas."""
     return {
-        "name": "São João <b>", "start_date": "2026-06-01", "end_date": "2026-06-30",
-        "latitude": "0.000000", "longitude": "-35.209000", "responsible_fiscal_id": "7",
-        "fiscal_ids": ["7", "8", "9"], "labeling_test": "1", "notes": "",
-        "action_code": "248368", **changes,
+        "name": "São João <b>",
+        "start_date": "2026-06-01",
+        "end_date": "2026-06-30",
+        "latitude": "0.000000",
+        "longitude": "-35.209000",
+        "responsible_fiscal_id": "7",
+        "fiscal_ids": ["7", "8", "9"],
+        "labeling_test": "1",
+        "notes": "",
+        "action_code": "248368",
+        **changes,
     }
 
 
@@ -190,8 +252,14 @@ def test_query_shows_locked_event(login, role: str) -> None:
     assert page.status_code == 200
     assert page.headers["cache-control"] == "no-store"
     for snippet in (
-        'value="São João &lt;b&gt;"', 'value="2026-06-01"', 'value="0.000000"',
-        'value="Natal (RN)"', 'value="248368"', 'value="ACAO_2026_00162"', 'data-modo="consulta"', 'data-id-evento="5"',
+        'value="São João &lt;b&gt;"',
+        'value="2026-06-01"',
+        'value="0.000000"',
+        'value="Natal (RN)"',
+        'value="248368"',
+        'value="ACAO_2026_00162"',
+        'data-modo="consulta"',
+        'data-id-evento="5"',
     ):
         assert snippet in page.text
     assert re.findall(r'name="fiscal_ids" value="(\d+)"', page.text) == ["7", "8", "9"]
@@ -201,7 +269,7 @@ def test_query_shows_locked_event(login, role: str) -> None:
     assert "Salvar alterações</button>\n</div>\n</form>" not in page.text
     assert ("?edit=1" in page.text) == (role in EDITORS)
     assert ("Somente leitura</span>" in page.text) == (role in READERS)
-    assert ("Excluir evento" in page.text) == (role in EDITORS)
+    assert ("Excluir evento" in page.text) == (role in ELEVATED)
 
 
 @pytest.mark.parametrize("role", [*READERS, *EDITORS])
@@ -263,7 +331,9 @@ def test_invalid_identifier_is_rejected(login, path: str) -> None:
 
 
 @pytest.mark.parametrize("role", EDITORS)
-def test_saving_without_changes_skips_external_services(login, db, external, role: str) -> None:
+def test_saving_without_changes_skips_external_services(
+    login, db, external, role: str
+) -> None:
     """Conserva ação, município e papéis, mesmo com os serviços fora do ar."""
     for service in external.values():
         service.side_effect = RuntimeError("fora do ar")
@@ -298,18 +368,23 @@ def test_team_change_preserves_other_roles(login, db) -> None:
     assert db.team[10]["IC_COORDENACAO"] == 0
 
 
-@pytest.mark.parametrize(("new", "team", "expected"), [
-    ("8", ["7", "8", "9"], {7: 0, 8: 1, 9: 1}),
-    ("10", ["7", "8"], {7: 0, 8: 0, 10: 1}),
-    ("8", ["8"], {8: 1}),
-    ("", ["7", "8", "9"], {7: 0, 8: 0, 9: 1}),
-])
+@pytest.mark.parametrize(
+    ("new", "team", "expected"),
+    [
+        ("8", ["7", "8", "9"], {7: 0, 8: 1, 9: 1}),
+        ("10", ["7", "8"], {7: 0, 8: 0, 10: 1}),
+        ("8", ["8"], {8: 1}),
+        ("", ["7", "8", "9"], {7: 0, 8: 0, 9: 1}),
+    ],
+)
 def test_responsible_change_moves_coordination(
     login, db, new: str, team: list[str], expected: dict[int, int]
 ) -> None:
     """O responsável precisa coordenar, e o anterior deixa de coordenar."""
     response = login("admin").post(
-        URL, data=form(responsible_fiscal_id=new, fiscal_ids=team), follow_redirects=False
+        URL,
+        data=form(responsible_fiscal_id=new, fiscal_ids=team),
+        follow_redirects=False,
     )
 
     assert response.status_code == 303
@@ -330,7 +405,9 @@ def test_remove_coordinates(login, db) -> None:
     login("admin").post(URL, data=form(latitude="", longitude=""))
 
     event = db.events[5]
-    assert [event[c] for c in ("VR_LATITUDE", "VR_LONGITUDE", "CO_MUNICIPIO_IBGE")] == [None] * 3
+    assert [event[c] for c in ("VR_LATITUDE", "VR_LONGITUDE", "CO_MUNICIPIO_IBGE")] == [
+        None
+    ] * 3
     assert event["CO_ACAO_INSPECAO"] == 248368
 
 
@@ -347,31 +424,50 @@ def test_action_cannot_be_removed(login, db) -> None:
 
 def test_action_from_other_event_does_not_replace_saved_one(login, db) -> None:
     """A edição não pode trocar a ação por uma que já pertence a outro evento."""
-    db.events[6] = {**db.events[5], "ID_EVENTO": 6, "NO_EVENTO": "Carnaval", "CO_ACAO_INSPECAO": 999}
+    db.events[6] = {
+        **db.events[5],
+        "ID_EVENTO": 6,
+        "NO_EVENTO": "Carnaval",
+        "CO_ACAO_INSPECAO": 999,
+    }
     before = deepcopy(db.events)
     receipt = ActionReceipt().issue(999, "ACAO_NOVA", FISCAL_ID)
 
-    response = login("admin").post(URL, data=form(action_code="999", action_receipt=receipt))
+    response = login("admin").post(
+        URL, data=form(action_code="999", action_receipt=receipt)
+    )
 
     assert response.status_code == 400
-    assert "Esta ação já está cadastrada no evento &#34;Carnaval&#34; (nº 6)." in response.text
+    assert (
+        "Esta ação já está cadastrada no evento &#34;Carnaval&#34; (nº 6)."
+        in response.text
+    )
     assert db.events == before
 
 
 def test_changed_action_requires_receipt(login, db) -> None:
     """O comprovante da ação gravada não serve para outra."""
     client = login("admin")
-    saved = re.search(r'name="action_receipt" type="hidden"\s+value="([^"]+)"', client.get(URL).text)
+    saved = re.search(
+        r'name="action_receipt" type="hidden"\s+value="([^"]+)"', client.get(URL).text
+    )
     before = deepcopy(db.events)
 
     for receipt in ("", saved[1]):
-        response = client.post(URL, data=form(action_code="999", action_receipt=receipt))
+        response = client.post(
+            URL, data=form(action_code="999", action_receipt=receipt)
+        )
         assert response.status_code == 400
         assert "O código não corresponde à ação consultada." in response.text
     assert db.events == before
 
     new_receipt = ActionReceipt().issue(999, "ACAO_NOVA", FISCAL_ID)
-    assert client.post(URL, data=form(action_code="999", action_receipt=new_receipt)).status_code == 200
+    assert (
+        client.post(
+            URL, data=form(action_code="999", action_receipt=new_receipt)
+        ).status_code
+        == 200
+    )
     assert db.events[5]["CO_ACAO_INSPECAO"] == 999
     assert db.events[5]["TX_ACAO_INSPECAO"] == "ACAO_NOVA"
 
@@ -386,19 +482,33 @@ def test_error_keeps_edit_mode_and_saved_action(login, db) -> None:
     assert "As alterações não foram salvas" in page.text
     assert 'value="Digitado"' in page.text
     assert 'value="ACAO_2026_00162"' in page.text
-    assert not any("disabled" in p for p in re.findall(r'<fieldset class="wf-panel[^>]*>', page.text))
+    assert not any(
+        "disabled" in p
+        for p in re.findall(r'<fieldset class="wf-panel[^>]*>', page.text)
+    )
     assert db.events == before
 
 
-@pytest.mark.parametrize(("error", "status", "message"), [
-    (OperationalError("detalhe interno"), 503, "Não foi possível gravar o evento"),
-    (
-        ForeignKeyViolation(info={DiagnosticField.CONSTRAINT_NAME: b"FK_TB_EVENTO_FISCAL_TB_FISCAL"}),
-        400, "Um dos fiscais da equipe não está mais disponível.",
-    ),
-])
+@pytest.mark.parametrize(
+    ("error", "status", "message"),
+    [
+        (OperationalError("detalhe interno"), 503, "Não foi possível gravar o evento"),
+        (
+            ForeignKeyViolation(
+                info={DiagnosticField.CONSTRAINT_NAME: b"FK_TB_EVENTO_FISCAL_TB_FISCAL"}
+            ),
+            400,
+            "Um dos fiscais da equipe não está mais disponível.",
+        ),
+    ],
+)
 def test_team_failure_rolls_back_event(
-    login, db, monkeypatch: pytest.MonkeyPatch, error: Exception, status: int, message: str
+    login,
+    db,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    status: int,
+    message: str,
 ) -> None:
     """Evento e equipe são salvos juntos ou não são salvos."""
     before = deepcopy((db.events, db.team))
@@ -426,45 +536,63 @@ def test_coordinator_who_leaves_coordination_stays_on_event(login, db) -> None:
     """Quem deixa de coordenar volta ao evento, agora em modo leitura."""
     client = login("coordinator")
 
-    response = client.post(URL, data=form(responsible_fiscal_id="8"), follow_redirects=False)
+    response = client.post(
+        URL, data=form(responsible_fiscal_id="8"), follow_redirects=False
+    )
 
     assert (response.status_code, response.headers["location"]) == (303, "5")
 
 
-@pytest.mark.parametrize("role", EDITORS)
-def test_editor_deletes_event_and_team(login, db, role: str) -> None:
-    """A exclusão apaga evento e equipe, limpa o evento de trabalho e avisa na lista."""
+@pytest.mark.parametrize("role", ELEVATED)
+def test_elevated_mode_deactivates_event(login, db, role: str) -> None:
+    """A exclusão grava IC_ATIVO = 0, mantém a equipe e tira o evento de cena."""
     client = login(role)
     client.post("/contexto", data={"event_id": 5})
+    team = deepcopy(db.team)
 
     response = client.post(f"{URL}/excluir", follow_redirects=False)
 
-    assert (response.status_code, response.headers["location"]) == (303, "../../evento?all=1")
-    assert db.events == {} and db.team == {}
+    assert (response.status_code, response.headers["location"]) == (
+        303,
+        "../../evento?all=1",
+    )
+    assert db.events[5]["IC_ATIVO"] == 0 and db.team == team
     listing = client.get("/consulta/evento?all=1").text
-    assert "Evento excluído" in listing and "São João &lt;b&gt; foi excluído." in listing
-    assert 'value="5" selected' not in listing
+    assert (
+        "Evento excluído" in listing and "São João &lt;b&gt; foi excluído." in listing
+    )
+    assert (
+        'value="5" selected' not in listing
+        and 'href="http://testserver/consulta/evento/5"' not in listing
+    )
+    assert client.get(URL).status_code == 404
+    assert client.post(f"{URL}/excluir").status_code == 404
 
 
-def test_event_with_records_is_not_deleted(login, db, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Registros vinculados bloqueiam a exclusão, e o motivo aparece no evento."""
-    error = ForeignKeyViolation("detalhe interno")
-    monkeypatch.setattr(EventHandler, "_delete_row", Mock(side_effect=error))
-    client = login("coordinator")
+def test_coordinator_cannot_delete_event(login, db) -> None:
+    """Só os modos Administrador e Desenvolvedor excluem, nem o coordenador."""
+    before = deepcopy((db.events, db.team))
 
-    response = client.post(f"{URL}/excluir", follow_redirects=False)
+    assert login("coordinator").post(f"{URL}/excluir").status_code == 403
+    assert (db.events, db.team) == before
 
-    assert (response.status_code, response.headers["location"]) == (303, "../5")
-    assert 5 in db.events and db.team
-    page = client.get(URL).text
-    assert "tem registros vinculados" in page and "detalhe interno" not in page
+
+def test_deactivated_event_frees_its_action(db) -> None:
+    """A ação de um evento excluído pode ser usada em um novo cadastro."""
+    assert EventRegistration().describe_registered_action(248368) is not None
+    db.events[5]["IC_ATIVO"] = 0
+    assert EventRegistration().describe_registered_action(248368) is None
 
 
 def test_event_list_and_active_event(login, db) -> None:
     """Lista os eventos acessíveis ou abre o selecionado no cabeçalho."""
     db.events[6] = {
-        **db.events[5], "ID_EVENTO": 6, "NO_EVENTO": "Sem dados",
-        "DT_INICIO": None, "DT_FIM": None, "CO_MUNICIPIO_IBGE": None,
+        **db.events[5],
+        "ID_EVENTO": 6,
+        "NO_EVENTO": "Sem dados",
+        "DT_INICIO": None,
+        "DT_FIM": None,
+        "CO_MUNICIPIO_IBGE": None,
     }
     db.events[7] = {**db.events[5], "ID_EVENTO": 7, "NO_EVENTO": "De outra equipe"}
     client = login("team", team={5: False, 6: False})
@@ -472,8 +600,12 @@ def test_event_list_and_active_event(login, db) -> None:
     listing = client.get("/consulta/evento")
     assert 'href="http://testserver/consulta/evento/5"' in listing.text
     for snippet in (
-        "São João &lt;b&gt;", "Natal (RN)", "01/06/2026 a 30/06/2026",
-        "Sem dados", "Local não informado", "Período não informado",
+        "São João &lt;b&gt;",
+        "Natal (RN)",
+        "01/06/2026 a 30/06/2026",
+        "Sem dados",
+        "Local não informado",
+        "Período não informado",
     ):
         assert snippet in listing.text
     assert "De outra equipe" in listing.text
@@ -498,33 +630,50 @@ def test_support_urls_are_relative_to_page(login) -> None:
     assert 'data-acao-url="../../eventos/acao-fiscalizacao"' in page
 
 
-@pytest.mark.parametrize(("persona", "registers", "edits"), [
-    ("outsider", False, False), ("team", True, False), ("coordinator", True, True),
-    ("admin", True, True), ("developer", True, True),
-])
-def test_permissions_by_link_and_mode(persona: str, registers: bool, edits: bool) -> None:
-    """Equipe registra, coordenação e modo elevado editam e excluem."""
+@pytest.mark.parametrize(
+    ("persona", "registers", "edits"),
+    [
+        ("outsider", False, False),
+        ("team", True, False),
+        ("coordinator", True, True),
+        ("admin", True, True),
+        ("developer", True, True),
+    ],
+)
+def test_permissions_by_link_and_mode(
+    persona: str, registers: bool, edits: bool
+) -> None:
+    """Equipe registra, coordenação e modo elevado editam; só o modo elevado exclui."""
     access = permissions(persona, all_events=(5, 6))
 
     assert access.can_register(5) == registers
-    assert access.can_edit(5) == access.can_delete(5) == edits
+    assert access.can_edit(5) == edits
+    assert access.can_delete(5) == access.is_elevated
     assert access.can_register(6) == access.can_edit(6) == access.is_elevated
 
 
-@pytest.mark.parametrize(("today", "status"), [
-    (date(2026, 5, 31), "previsto"), (date(2026, 6, 1), "andamento"),
-    (date(2026, 6, 30), "andamento"), (date(2026, 7, 1), "encerrado"),
-])
+@pytest.mark.parametrize(
+    ("today", "status"),
+    [
+        (date(2026, 5, 31), "previsto"),
+        (date(2026, 6, 1), "andamento"),
+        (date(2026, 6, 30), "andamento"),
+        (date(2026, 7, 1), "encerrado"),
+    ],
+)
 def test_status_includes_first_and_last_day(today: date, status: str) -> None:
     """O evento está em andamento nos dias de início e de fim."""
     assert EventSummary.get_status(date(2026, 6, 1), date(2026, 6, 30), today) == status
 
 
-@pytest.mark.parametrize(("start", "end", "period", "status"), [
-    (None, None, "Período não informado", ""),
-    (date(2026, 6, 1), date(2026, 6, 1), "01/06/2026", "andamento"),
-    (date(2026, 6, 1), None, "01/06/2026", ""),
-])
+@pytest.mark.parametrize(
+    ("start", "end", "period", "status"),
+    [
+        (None, None, "Período não informado", ""),
+        (date(2026, 6, 1), date(2026, 6, 1), "01/06/2026", "andamento"),
+        (date(2026, 6, 1), None, "01/06/2026", ""),
+    ],
+)
 def test_incomplete_period(start, end, period: str, status: str) -> None:
     """Datas ausentes ou iguais não geram intervalos estranhos."""
     assert EventSummary.format_period(start, end) == period
@@ -535,7 +684,9 @@ def test_event_list_failure(login, monkeypatch: pytest.MonkeyPatch) -> None:
     """Falha do banco na lista não expõe detalhes."""
     client = login("admin")
     monkeypatch.setattr(
-        EventHandler, "list_summaries", Mock(side_effect=OperationalError("detalhe interno"))
+        EventHandler,
+        "list_summaries",
+        Mock(side_effect=OperationalError("detalhe interno")),
     )
 
     response = client.get("/consulta/evento")
@@ -554,7 +705,8 @@ def test_record_page_asks_for_work_event(login) -> None:
     assert "ainda está em preparação" not in page
 
     response = client.post(
-        "/contexto", data={"event_id": 5, "next_route": "registration_issue"},
+        "/contexto",
+        data={"event_id": 5, "next_route": "registration_issue"},
         follow_redirects=False,
     )
     assert response.headers["location"] == "http://testserver/cadastro/incidente"
@@ -567,15 +719,21 @@ def test_outsider_cannot_choose_work_event(login) -> None:
     """Quem não integra a equipe consulta o evento, mas não registra nele."""
     client = login("outsider")
 
-    assert "você não integra a equipe de nenhum" in client.get("/cadastro/incidente").text
+    assert (
+        "você não integra a equipe de nenhum" in client.get("/cadastro/incidente").text
+    )
     assert client.post("/contexto", data={"event_id": 5}).status_code == 403
 
 
-@pytest.mark.parametrize("next_route", ["", "select_context", "delete_event", "//exemplo.test"])
+@pytest.mark.parametrize(
+    "next_route", ["", "select_context", "delete_event", "//exemplo.test"]
+)
 def test_context_returns_home_for_unsupported_route(login, next_route: str) -> None:
     """Só páginas GET sem parâmetros são aceitas como retorno."""
     response = login("team").post(
-        "/contexto", data={"event_id": 5, "next_route": next_route}, follow_redirects=False
+        "/contexto",
+        data={"event_id": 5, "next_route": next_route},
+        follow_redirects=False,
     )
     assert response.headers["location"] == "http://testserver/"
 
@@ -584,24 +742,31 @@ def test_new_event_form_locks_selector(login) -> None:
     """No cadastro de evento, o seletor do cabeçalho fica travado em Novo evento."""
     client = login("team")
     page = client.get("/cadastro/evento").text
-    assert re.search(r'<select id="evento" name="event_id" class="form-control" disabled>\s*'
-                     r'<option value="">Novo evento</option>\s*</select>', page)
+    assert re.search(
+        r'<select id="evento" name="event_id" class="form-control" disabled>\s*'
+        r'<option value="">Novo evento</option>\s*</select>',
+        page,
+    )
     assert "Criar Evento" not in page
 
 
 def test_work_event_blocks_new_event(login) -> None:
-    """Com evento de trabalho, a opção Evento fica desabilitada e o formulário não abre."""
+    """Com evento de trabalho, a opção Evento fica desabilitada e o formulário fecha."""
     client = login("team")
     client.post("/contexto", data={"event_id": 5})
 
     menu = client.get("/cadastro").text
-    assert '<span class="cadastro-opcao cadastro-opcao-bloqueada" aria-disabled="true"' in menu
+    assert (
+        '<span class="cadastro-opcao cadastro-opcao-bloqueada" aria-disabled="true"'
+        in menu
+    )
     assert 'href="http://testserver/cadastro/evento"' not in menu
     page = client.get("/cadastro/evento").text
     assert 'id="name"' not in page and "Limpar seleção e cadastrar novo evento" in page
 
     response = client.post(
-        "/contexto", data={"event_id": "", "next_route": "registration_event"},
+        "/contexto",
+        data={"event_id": "", "next_route": "registration_event"},
         follow_redirects=False,
     )
     assert response.headers["location"] == "http://testserver/cadastro/evento"
@@ -615,21 +780,30 @@ def test_query_home_opens_work_event(login) -> None:
 
     client.post("/contexto", data={"event_id": 5})
     response = client.get("/consulta", follow_redirects=False)
-    assert (response.status_code, response.headers["location"]) == (303, "consulta/evento/5")
+    assert (response.status_code, response.headers["location"]) == (
+        303,
+        "consulta/evento/5",
+    )
     assert client.get("/consulta/incidente", follow_redirects=False).status_code == 200
 
 
-@pytest.mark.parametrize(("event_id", "location"), [
-    ("6", "http://testserver/consulta/evento/6"),
-    ("", "http://testserver/consulta/evento"),
-])
-def test_switching_event_in_query_stays_in_query(login, db, event_id: str, location: str) -> None:
+@pytest.mark.parametrize(
+    ("event_id", "location"),
+    [
+        ("6", "http://testserver/consulta/evento/6"),
+        ("", "http://testserver/consulta/evento"),
+    ],
+)
+def test_switching_event_in_query_stays_in_query(
+    login, db, event_id: str, location: str
+) -> None:
     """Trocar o evento na consulta abre o novo evento; limpar volta à lista."""
     db.events[6] = {**db.events[5], "ID_EVENTO": 6, "NO_EVENTO": "Outro"}
     client = login("team", team={5: False, 6: False})
 
     response = client.post(
-        "/contexto", data={"event_id": event_id, "next_route": "query_event_detail"},
+        "/contexto",
+        data={"event_id": event_id, "next_route": "query_event_detail"},
         follow_redirects=False,
     )
 
@@ -640,27 +814,43 @@ def test_edit_actions_are_toolbar_icons(login) -> None:
     """Na edição, Cancelar e Salvar ficam na barra, como Editar e Excluir, com dica."""
     page = login("coordinator").get(URL, params={"edit": 1}).text
 
-    assert re.search(r'<button type="submit" form="formulario-evento" class="consulta-icone consulta-salvar"\s*'
-                     r'aria-label="Salvar alterações" data-dica="Salvar alterações">', page)
-    assert 'class="consulta-icone consulta-cancelar" href="http://testserver/consulta/evento/5"' in page
+    assert re.search(
+        r'<button type="submit" form="formulario-evento" '
+        r'class="consulta-icone consulta-salvar"\s*'
+        r'aria-label="Salvar alterações" data-dica="Salvar alterações">',
+        page,
+    )
+    assert (
+        'class="consulta-icone consulta-cancelar" '
+        'href="http://testserver/consulta/evento/5"' in page
+    )
     assert "consulta-editar" not in page and "consulta-excluir" not in page
     assert 'class="btn btn-primary">Salvar alterações' not in page
 
-    page = login("coordinator").get(URL).text
+    page = login("admin").get(URL).text
     assert 'data-dica="Editar evento"' in page and 'data-dica="Excluir evento"' in page
     assert "consulta-salvar" not in page
 
 
 @pytest.fixture
 def three_events(db) -> None:
-    """Acrescenta ao evento 5 (RN, junho de 2026) um em PE e outro sem local nem datas."""
+    """Acrescenta ao evento 5 (RN, junho de 2026) um em PE e um sem local nem datas."""
     db.events[6] = {
-        **db.events[5], "ID_EVENTO": 6, "NO_EVENTO": "Carnaval", "CO_MUNICIPIO_IBGE": 1,
-        "DT_INICIO": date(2027, 2, 6), "DT_FIM": None, "ID_FISCAL_RESPONSAVEL": None,
+        **db.events[5],
+        "ID_EVENTO": 6,
+        "NO_EVENTO": "Carnaval",
+        "CO_MUNICIPIO_IBGE": 1,
+        "DT_INICIO": date(2027, 2, 6),
+        "DT_FIM": None,
+        "ID_FISCAL_RESPONSAVEL": None,
     }
     db.events[7] = {
-        **db.events[5], "ID_EVENTO": 7, "NO_EVENTO": "Sem dados",
-        "CO_MUNICIPIO_IBGE": None, "DT_INICIO": None, "DT_FIM": None,
+        **db.events[5],
+        "ID_EVENTO": 7,
+        "NO_EVENTO": "Sem dados",
+        "CO_MUNICIPIO_IBGE": None,
+        "DT_INICIO": None,
+        "DT_FIM": None,
     }
 
 
@@ -686,17 +876,20 @@ def test_card_shows_coordinator(login, three_events) -> None:
     assert "consulta-limpar" not in page and "consulta-filtros-ativos" not in page
 
 
-@pytest.mark.parametrize(("params", "expected"), [
-    ({"state": "RN"}, ["São João &lt;b&gt;"]),
-    ({"state": "pe"}, ["Carnaval"]),
-    ({"start_date": "2026-06-30"}, ["Carnaval", "São João &lt;b&gt;"]),
-    ({"end_date": "2026-06-01"}, ["São João &lt;b&gt;"]),
-    ({"start_date": "2027-02-06", "end_date": "2027-02-06"}, ["Carnaval"]),
-    ({"start_date": "2026-07-01", "end_date": "2027-01-31"}, []),
-    ({"state": "RN", "start_date": "2027-01-01"}, []),
-])
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"state": "RN"}, ["São João &lt;b&gt;"]),
+        ({"state": "pe"}, ["Carnaval"]),
+        ({"start_date": "2026-06-30"}, ["Carnaval", "São João &lt;b&gt;"]),
+        ({"end_date": "2026-06-01"}, ["São João &lt;b&gt;"]),
+        ({"start_date": "2027-02-06", "end_date": "2027-02-06"}, ["Carnaval"]),
+        ({"start_date": "2026-07-01", "end_date": "2027-01-31"}, []),
+        ({"state": "RN", "start_date": "2027-01-01"}, []),
+    ],
+)
 def test_list_filters(login, three_events, params: dict, expected: list[str]) -> None:
-    """Filtra por UF e por sobreposição de período; sem datas, o evento sai do filtro de datas."""
+    """Filtra por UF e por sobreposição de período; sem datas, o evento sai."""
     page = login("outsider").get("/consulta/evento", params=params).text
 
     # A ordem por nome é do banco; a simulação em memória não a aplica.
@@ -713,7 +906,8 @@ def test_invalid_filter_dates(login, three_events) -> None:
     page = client.get("/consulta/evento", params={"start_date": "31/12/2026"}).text
     assert "Informe as datas no formato dd/mm/aaaa." in page and len(listed(page)) == 3
     page = client.get(
-        "/consulta/evento", params={"start_date": "2026-12-31", "end_date": "2026-01-01"}
+        "/consulta/evento",
+        params={"start_date": "2026-12-31", "end_date": "2026-01-01"},
     ).text
     assert "A data inicial do filtro é posterior à final." in page
 
@@ -730,24 +924,43 @@ def test_filters_keep_list_with_work_event(login, three_events) -> None:
 
 
 def test_applied_filters_become_removable_tags(login, three_events) -> None:
-    """Com filtro, a lupa fica destacada, surge o Limpar e cada filtro vira etiqueta removível."""
-    page = login("outsider").get(
-        "/consulta/evento", params={"all": 1, "state": "RN", "start_date": "2026-06-01"}
-    ).text
+    """Com filtro, a lupa fica destacada, surge o Limpar e cada filtro vira etiqueta."""
+    page = (
+        login("outsider")
+        .get(
+            "/consulta/evento",
+            params={"all": 1, "state": "RN", "start_date": "2026-06-01"},
+        )
+        .text
+    )
 
     assert "consulta-pesquisar consulta-icone-ativo" in page
-    assert 'class="consulta-icone consulta-limpar" href="http://testserver/consulta/evento?all=1"' in page
+    assert (
+        'class="consulta-icone consulta-limpar" '
+        'href="http://testserver/consulta/evento?all=1"' in page
+    )
     tags = re.findall(r'<li>\s*([^<]+?)\s*<a href="([^"]+)"', page)
     assert tags == [
-        ("Estado: RN", "http://testserver/consulta/evento?all=1&amp;start_date=2026-06-01"),
-        ("A partir de 01/06/2026", "http://testserver/consulta/evento?all=1&amp;state=RN"),
+        (
+            "Estado: RN",
+            "http://testserver/consulta/evento?all=1&amp;start_date=2026-06-01",
+        ),
+        (
+            "A partir de 01/06/2026",
+            "http://testserver/consulta/evento?all=1&amp;state=RN",
+        ),
     ]
 
 
 def test_filter_error_opens_search_panel(login, three_events) -> None:
     """O aviso de filtro inválido aparece com o painel de pesquisa aberto."""
-    page = login("outsider").get(
-        "/consulta/evento", params={"start_date": "2026-12-31", "end_date": "2026-01-01"}
-    ).text
+    page = (
+        login("outsider")
+        .get(
+            "/consulta/evento",
+            params={"start_date": "2026-12-31", "end_date": "2026-01-01"},
+        )
+        .text
+    )
 
     assert '<details class="consulta-busca" data-fecha-fora open>' in page

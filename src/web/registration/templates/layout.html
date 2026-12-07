@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "layout/base.html" %}
 
 {% set registration_types = {
     "evento": ("Evento", "registration_event"),
@@ -6,6 +6,10 @@
     "incidente": ("Incidente", "registration_issue"),
     "emissao-suspeita": ("Emissão suspeita", "registration_suspicious_emission"),
 } %}
+
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('forms_static', path='css/forms.css') }}?v=1">
+{% endblock %}
 
 {% block title %}{% if registration_type %}{{ registration_types[registration_type][0] }} - {% endif %}Cadastro - AppEventos{% endblock %}
 
@@ -49,7 +53,7 @@
 
     {% block registration_form %}
     {% if needs_work_event %}
-    {% include "shared/work_event_picker.html" %}
+    {% include "layout/work_event_picker.html" %}
     {% endif %}
     {% if registration_type and (work_event or not needs_work_event) %}
     <p class="cadastro-disponibilidade">O formulário deste tipo de cadastro ainda está em preparação.</p>

@@ -296,7 +296,8 @@ class TaggingRecord:
         test (TaggingTest): Linha de TB_TESTE_ETIQUETAGEM.
         entity_id (int | None): Entidade já cadastrada, ou None para gravar `entity`.
         entity (Entity | None): Entidade nova, quando não há `entity_id`.
-        frequencies (tuple[TaggingFrequency, ...]): Linhas de TB_TESTE_ETIQUETAGEM_FREQUENCIA.
+        frequencies (tuple[TaggingFrequency, ...]): Linhas de
+            TB_TESTE_ETIQUETAGEM_FREQUENCIA.
         labels (tuple[TaggingLabel, ...]): Linhas de TB_TESTE_ETIQUETAGEM_ETIQUETA.
         fiscais (tuple[TaggingFiscal, ...]): Linhas de TB_TESTE_ETIQUETAGEM_FISCAL.
 

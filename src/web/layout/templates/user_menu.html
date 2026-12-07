@@ -14,7 +14,7 @@
 <div class="wf-header-user">
     {% if not header_profile %}
     <span class="wf-header-avatar">
-        <img src="{{ url_for('static', path='img/profile_out.svg') }}" alt="">
+        <img src="{{ url_for('layout_static', path='img/profile_out.svg') }}" alt="">
     </span>
     <span class="app-perfil-nome">Anônimo</span>
     {% elif not event_permissions %}

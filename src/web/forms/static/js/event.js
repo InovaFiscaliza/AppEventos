@@ -3,7 +3,7 @@
  *
  * O arquivo é dividido em seções, na ordem em que o usuário costuma preencher:
  *
- * 1. Elementos da página: todas as referências ao HTML de shared/event_form.html.
+ * 1. Elementos da página: todas as referências ao HTML de forms/templates/event_form.html.
  * 2. Mapa: seleção do ponto no Leaflet, que preenche latitude e longitude.
  * 3. Município: consulta ao backend sempre que as coordenadas mudam.
  * 4. Equipe: responsável, busca de fiscais e campos ocultos `fiscal_ids`.

@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "layout/base.html" %}
 
 {% set query_types = {
     "evento": ("Evento", "query_event"),
@@ -6,6 +6,11 @@
     "incidente": ("Incidente", "query_issue"),
     "emissao-suspeita": ("Emissão suspeita", "query_suspicious_emission"),
 } %}
+
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('forms_static', path='css/forms.css') }}?v=1">
+<link rel="stylesheet" href="{{ url_for('query_static', path='css/query.css') }}?v=1">
+{% endblock %}
 
 {% block title %}{% if query_type %}{{ query_types[query_type][0] }} - {% endif %}Consulta - AppEventos{% endblock %}
 

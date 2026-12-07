@@ -46,7 +46,9 @@ class UserSession:
                 fiscal_id = handler.sync_fiscal(profile)
         except Error as error:
             request.session.clear()
-            raise HTTPException(503, "Não foi possível sincronizar o fiscal.") from error
+            raise HTTPException(
+                503, "Não foi possível sincronizar o fiscal."
+            ) from error
 
         if request.session.get("identity") != profile["email"] or (
             request.session.get("fiscal_id") != fiscal_id
@@ -83,4 +85,8 @@ class UserSession:
         event_id = request.session.get("event_id")
         if not permissions.can_register(event_id):
             event_id = None
-        return {**context, "event_permissions": permissions, "active_event_id": event_id}
+        return {
+            **context,
+            "event_permissions": permissions,
+            "active_event_id": event_id,
+        }

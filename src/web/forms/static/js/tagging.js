@@ -108,12 +108,22 @@
     }
 
     // --- Fiscais ---
-    // O nome vem das sugestões da equipe (datalist) e vira um chip.
+    // O nome vem das sugestões da equipe (datalist) e vira uma linha da lista,
+    // no mesmo desenho da "Equipe envolvida" do evento.
     const fiscalInput = document.getElementById("fiscal-nome");
     if (fiscalInput) {
         const fiscalOptions = document.getElementById("fiscais-equipe");
         const fiscalList = document.getElementById("fiscais-lista");
         const fiscalError = document.getElementById("fiscal-erro");
+        const fiscalTotal = document.getElementById("fiscais-total");
+        const fiscalEmpty = document.getElementById("fiscais-vazio");
+
+        /** Atualiza o total "(N)" e a mensagem de lista vazia. */
+        const refreshFiscais = function () {
+            const total = fiscalList.querySelectorAll("li").length;
+            fiscalTotal.textContent = total ? "(" + total + ")" : "";
+            fiscalEmpty.hidden = total > 0;
+        };
 
         const addFiscal = function () {
             const typed = normalize(fiscalInput.value);
@@ -134,10 +144,17 @@
                 return;
             }
             fiscalError.textContent = "";
-            const item = chip(option.value, "fiscal_ids", option.dataset.id);
+            const item = document.createElement("li");
+            item.className = "evento-fiscal-linha";
             item.dataset.nome = option.value;
+            const name = document.createElement("span");
+            name.textContent = option.value;
+            const remove = removeButton("Remover " + option.value);
+            remove.classList.add("btn", "btn-secondary", "evento-fiscal-remover");
+            item.append(name, hiddenInput("fiscal_ids", option.dataset.id), remove);
             fiscalList.append(item);
             option.remove();
+            refreshFiscais();
             fiscalInput.value = "";
             fiscalInput.focus();
         };
@@ -148,6 +165,7 @@
             option.value = item.dataset.nome;
             option.dataset.id = item.querySelector("input").value;
             fiscalOptions.append(option);
+            refreshFiscais();
             fiscalInput.focus();
         });
 

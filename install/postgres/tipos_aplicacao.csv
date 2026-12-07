@@ -1,0 +1,16 @@
+DE_TIPO_APLICACAO,VR_FREQ_INICIAL_MHZ,VR_FREQ_FINAL_MHZ
+SLP / VHF,148,174
+SLP / UHF,360,470
+SLP / 800 MHz,806,854
+"SLP / 2,4 GHz",2390,2495
+"SLP / 3,7 GHz",3700,3800
+Radiação Restrita (Wi-Fi/Bluetooth/LoRa),,
+Outra faixa autorizada pela Anatel,,
+FM,,
+SMA,,
+SMM,,
+TV,,
+SMP,,
+SARC,,
+GNSS,,
+Satélite,,

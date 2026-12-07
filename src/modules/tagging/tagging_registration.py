@@ -52,7 +52,11 @@ class TaggingRegistration:
     """
 
     def register(
-        self, data: TaggingFormData, event_id: int, team: Collection[int], options: Mapping[str, list[DbRow]]
+        self,
+        data: TaggingFormData,
+        event_id: int,
+        team: Collection[int],
+        options: Mapping[str, list[DbRow]],
     ) -> tuple[int, int]:
         """Valida e grava um teste novo com entidade, etiquetas, emissões e fiscais.
 
@@ -73,8 +77,12 @@ class TaggingRegistration:
             return handler.insert_test(record)
 
     def update(
-        self, test_id: int, data: TaggingFormData, event_id: int,
-        team: Collection[int], options: Mapping[str, list[DbRow]],
+        self,
+        test_id: int,
+        data: TaggingFormData,
+        event_id: int,
+        team: Collection[int],
+        options: Mapping[str, list[DbRow]],
     ) -> None:
         """Valida e atualiza um teste, substituindo as tabelas anexas.
 
@@ -118,8 +126,12 @@ class TaggingRegistration:
     # --- Validação ---
 
     def _validate(
-        self, data: TaggingFormData, event_id: int, team: Collection[int],
-        options: Mapping[str, list[DbRow]], handler: TaggingHandler,
+        self,
+        data: TaggingFormData,
+        event_id: int,
+        team: Collection[int],
+        options: Mapping[str, list[DbRow]],
+        handler: TaggingHandler,
     ) -> TaggingRecord:
         """Confere todos os campos e monta o registro a gravar.
 
@@ -136,21 +148,35 @@ class TaggingRegistration:
         Raises:
             TaggingError: Na primeira regra violada.
         """
-        location = self._required(data.location, "Informe o local do teste.", MAX_LOCATION_LENGTH)
+        location = self._required(
+            data.location, "Informe o local do teste.", MAX_LOCATION_LENGTH
+        )
         fiscal_ids = self._validate_fiscais(data.fiscal_ids, team)
         entity_id, entity = self._validate_entity(data, options, handler)
         equipment_type = self._required(
-            data.equipment_type, "Informe o tipo de equipamento.", MAX_DESCRIPTION_LENGTH
+            data.equipment_type,
+            "Informe o tipo de equipamento.",
+            MAX_DESCRIPTION_LENGTH,
         )
         test = TaggingTest(
             event_id=event_id,
             location=location,
             equipment_type=equipment_type,
             quantity=self._validate_quantity(data.quantity),
-            type_approved=int(self._choice(data.type_approved, {"0", "1"}, "Informe se o equipamento é homologado.")),
-            license=self._choice(data.license, self._codes(options, "licenses"), "Escolha a licença."),
+            type_approved=int(
+                self._choice(
+                    data.type_approved,
+                    {"0", "1"},
+                    "Informe se o equipamento é homologado.",
+                )
+            ),
+            license=self._choice(
+                data.license, self._codes(options, "licenses"), "Escolha a licença."
+            ),
             permission=self._choice(
-                data.permission, self._codes(options, "permissions"), "Escolha a permissão da etiqueta."
+                data.permission,
+                self._codes(options, "permissions"),
+                "Escolha a permissão da etiqueta.",
             ),
             notes=data.notes.strip() or None,
             created_at=self._parse_opened_at(data.opened_at),
@@ -159,7 +185,8 @@ class TaggingRegistration:
         if len(labels) != test.quantity:
             plural = "etiqueta" if test.quantity == 1 else "etiquetas"
             raise TaggingError(
-                f"Informe {test.quantity} {plural}, uma por equipamento. Foram informadas {len(labels)}."
+                f"Informe {test.quantity} {plural}, uma por equipamento. "
+                f"Foram informadas {len(labels)}."
             )
         return TaggingRecord(
             test=test,
@@ -265,11 +292,16 @@ class TaggingRegistration:
         if not ids:
             raise TaggingError("Informe ao menos um fiscal envolvido no teste.")
         if not ids <= set(team):
-            raise TaggingError("Só fiscais da equipe do evento podem participar do teste.")
+            raise TaggingError(
+                "Só fiscais da equipe do evento podem participar do teste."
+            )
         return tuple(sorted(ids))
 
     def _validate_entity(
-        self, data: TaggingFormData, options: Mapping[str, list[DbRow]], handler: TaggingHandler
+        self,
+        data: TaggingFormData,
+        options: Mapping[str, list[DbRow]],
+        handler: TaggingHandler,
     ) -> tuple[int | None, Entity | None]:
         """Confere a entidade escolhida na busca ou os dados da nova.
 
@@ -293,19 +325,33 @@ class TaggingRegistration:
                 entity_id = int(data.entity_id)
             except ValueError as error:
                 raise TaggingError("A entidade escolhida é inválida.") from error
-            if not 0 < entity_id <= _MAX_INTEGER or handler.get_entity(entity_id) is None:
-                raise TaggingError("A entidade escolhida não existe mais. Busque-a novamente.")
+            if (
+                not 0 < entity_id <= _MAX_INTEGER
+                or handler.get_entity(entity_id) is None
+            ):
+                raise TaggingError(
+                    "A entidade escolhida não existe mais. Busque-a novamente."
+                )
             return entity_id, None
 
-        profile = self._choice(data.entity_profile, self._codes(options, "profiles"), "Escolha o perfil da entidade.")
-        name = self._required(data.entity_name, "Informe o nome ou a razão social da entidade.", MAX_ENTITY_NAME_LENGTH)
+        profile = self._choice(
+            data.entity_profile,
+            self._codes(options, "profiles"),
+            "Escolha o perfil da entidade.",
+        )
+        name = self._required(
+            data.entity_name,
+            "Informe o nome ou a razão social da entidade.",
+            MAX_ENTITY_NAME_LENGTH,
+        )
         document = self._validate_document(data.entity_document, profile)
         if document:
             existing = handler.get_entity_by_document(document)
             if existing is not None:
                 raise TaggingError(
-                    f"O documento {document} já pertence à entidade {existing['NO_ENTIDADE']}. "
-                    "Escolha-a em \"Buscar entidade cadastrada\"."
+                    f"O documento {document} já pertence à entidade "
+                    f"{existing['NO_ENTIDADE']}. "
+                    'Escolha-a em "Buscar entidade cadastrada".'
                 )
         email = self._optional(data.entity_email, "O e-mail", MAX_EMAIL_LENGTH)
         if email and not _EMAIL.fullmatch(email):
@@ -314,7 +360,9 @@ class TaggingRegistration:
             profile=profile,
             name=name,
             document=document,
-            contact=self._optional(data.entity_contact, "O responsável", MAX_ENTITY_NAME_LENGTH),
+            contact=self._optional(
+                data.entity_contact, "O responsável", MAX_ENTITY_NAME_LENGTH
+            ),
             phone=self._optional(data.entity_phone, "O telefone", MAX_PHONE_LENGTH),
             email=email,
         )
@@ -340,7 +388,11 @@ class TaggingRegistration:
         if not digits:
             return None
         kind = "CPF" if profile == "PF" else "CNPJ"
-        if len(digits) != size or len(set(digits)) == 1 or not self._check_digits(digits):
+        if (
+            len(digits) != size
+            or len(set(digits)) == 1
+            or not self._check_digits(digits)
+        ):
             raise TaggingError(f"O {kind} informado é inválido. Confira os dígitos.")
         return digits
 
@@ -405,40 +457,53 @@ class TaggingRegistration:
         for value in values:
             label = value.strip()
             if len(label) > MAX_LABEL_LENGTH:
-                raise TaggingError(f"A etiqueta {label[:MAX_LABEL_LENGTH]}… passa de {MAX_LABEL_LENGTH} caracteres.")
+                raise TaggingError(
+                    f"A etiqueta {label[:MAX_LABEL_LENGTH]}… passa de "
+                    f"{MAX_LABEL_LENGTH} caracteres."
+                )
             if label and label not in labels:
                 labels.append(label)
         return tuple(labels)
 
-    def _validate_frequencies(self, data: TaggingFormData) -> tuple[TaggingFrequency, ...]:
+    def _validate_frequencies(
+        self, data: TaggingFormData
+    ) -> tuple[TaggingFrequency, ...]:
         """Confere as emissões de RF, montadas a partir das três listas.
 
         Args:
             data (TaggingFormData): Valores recebidos.
 
         Returns:
-            tuple[TaggingFrequency, ...]: Emissões sem repetição de frequência e largura.
+            tuple[TaggingFrequency, ...]: Emissões sem repetição de frequência e
+                largura.
 
         Raises:
             TaggingError: Se as listas não andarem juntas ou um valor for inválido.
         """
         rows = (data.frequencies, data.bandwidths, data.classifications)
         if len({len(values) for values in rows}) != 1:
-            raise TaggingError("As emissões de RF chegaram incompletas. Adicione-as novamente.")
+            raise TaggingError(
+                "As emissões de RF chegaram incompletas. Adicione-as novamente."
+            )
         frequencies: list[TaggingFrequency] = []
         for frequency, bandwidth, classification in zip(*rows):
             emission = TaggingFrequency(
                 frequency=self._parse_measure(frequency, "a frequência"),
                 bandwidth=self._parse_measure(bandwidth, "a largura de banda"),
                 classification=self._required(
-                    classification, "Informe a classificação de cada emissão.", MAX_DESCRIPTION_LENGTH
+                    classification,
+                    "Informe a classificação de cada emissão.",
+                    MAX_DESCRIPTION_LENGTH,
                 ),
             )
             if any(
-                (item.frequency, item.bandwidth) == (emission.frequency, emission.bandwidth)
+                (item.frequency, item.bandwidth)
+                == (emission.frequency, emission.bandwidth)
                 for item in frequencies
             ):
-                raise TaggingError(f"A emissão de {emission.frequency} MHz foi informada duas vezes.")
+                raise TaggingError(
+                    f"A emissão de {emission.frequency} MHz foi informada duas vezes."
+                )
             frequencies.append(emission)
         return tuple(frequencies)
 
@@ -461,7 +526,11 @@ class TaggingRegistration:
             number = Decimal(value.strip().replace(",", "."))
         except InvalidOperation as error:
             raise TaggingError(message) from error
-        if not number.is_finite() or not 0 < number <= _MAX_NUMERIC or number != number.quantize(Decimal("0.001")):
+        if (
+            not number.is_finite()
+            or not 0 < number <= _MAX_NUMERIC
+            or number != number.quantize(Decimal("0.001"))
+        ):
             raise TaggingError(message)
         return number
 
@@ -505,7 +574,8 @@ class TaggingRegistration:
             yield
         except ForeignKeyViolation as error:
             raise TaggingError(
-                "Um dos valores escolhidos não existe mais. Recarregue a página e tente novamente."
+                "Um dos valores escolhidos não existe mais. "
+                "Recarregue a página e tente novamente."
             ) from error
         except Error as error:
             raise TaggingError(

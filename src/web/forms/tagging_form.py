@@ -2,6 +2,7 @@
 
 import logging
 from contextlib import closing
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from fastapi import Request
@@ -18,7 +19,9 @@ logger = logging.getLogger(__name__)
 TIMEZONE = ZoneInfo("America/Sao_Paulo")
 
 
-def tagging_form_data(request: Request, event_id: int, data: TaggingFormData | None = None) -> dict:
+def tagging_form_data(
+    request: Request, event_id: int, data: TaggingFormData | None = None
+) -> dict:
     """Lê do banco o que o formulário de teste e etiquetagem exibe.
 
     Args:
@@ -76,3 +79,42 @@ def entity_json(entity: DbRow) -> dict:
         "phone": entity["CO_TELEFONE"] or "",
         "email": entity["ED_EMAIL"] or "",
     }
+
+
+def tagging_form_values(test: DbRow) -> TaggingFormData:
+    """Converte o teste gravado nos valores do formulário.
+
+    Args:
+        test (DbRow): Teste lido por TaggingHandler.get_test.
+
+    Returns:
+        TaggingFormData: Valores no formato que o formulário envia.
+    """
+    frequencies = test["FREQUENCIAS"]
+    return TaggingFormData(
+        location=test["DE_LOCAL"],
+        fiscal_ids=[str(fiscal) for fiscal in test["FISCAIS"]],
+        entity_id=str(test["ID_ENTIDADE"]),
+        equipment_type=test["DE_TIPO_EQUIPAMENTO"] or "",
+        quantity=str(test["QT_EQUIPAMENTO"]),
+        type_approved=str(test["IC_EQUIPAMENTO_HOMOLOGADO"]),
+        license=test["CO_LICENCA"],
+        permission=test["CO_PERMISSAO"],
+        labels=list(test["ETIQUETAS"]),
+        frequencies=[_as_number(row["VR_FREQUENCIA_MHZ"]) for row in frequencies],
+        bandwidths=[_as_number(row["VR_LARGURA_KHZ"]) for row in frequencies],
+        classifications=[row["DE_CLASSIFICACAO"] for row in frequencies],
+        notes=test["TX_OBSERVACAO"] or "",
+    )
+
+
+def _as_number(value: Decimal) -> str:
+    """Escreve um decimal sem zeros à direita, como foi digitado.
+
+    Args:
+        value (Decimal): Medida lida do banco, como 12.500.
+
+    Returns:
+        str: Número sem notação científica, como "12.5".
+    """
+    return f"{value.normalize():f}"

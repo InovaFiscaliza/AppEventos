@@ -10,18 +10,31 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from jinja2 import Environment, FileSystemLoader, PrefixLoader, select_autoescape
 
 from src.modules.session.user_session import UserSession
 
+# Cada área de src/web guarda seus templates em <área>/templates; o nome começa pela
+# área ("forms/event_form.html" está em src/web/forms/templates/event_form.html).
+_loader = PrefixLoader(
+    {
+        templates_dir.parent.name: FileSystemLoader(templates_dir)
+        for templates_dir in Path(__file__).resolve().parent.glob("*/templates")
+    }
+)
 # Todas as telas recebem o perfil e os eventos exibidos no cabeçalho.
 _templates = Jinja2Templates(
-    directory=Path(__file__).resolve().parent / "templates",
+    env=Environment(loader=_loader, autoescape=select_autoescape()),
     context_processors=[UserSession().header_context],
 )
 
 
 def render_page(
-    request: Request, template: str, context: dict | None = None, *, status_code: int = 200
+    request: Request,
+    template: str,
+    context: dict | None = None,
+    *,
+    status_code: int = 200,
 ) -> HTMLResponse:
     """Renderiza uma página da aplicação.
 
@@ -30,7 +43,8 @@ def render_page(
 
     Args:
         request (Request): Requisição usada para renderizar o template.
-        template (str): Caminho do template em `src/web/templates/`.
+        template (str): Nome do template, prefixado pela área
+            (`query/event_query.html`).
         context (dict | None): Variáveis da página, além das do cabeçalho.
         status_code (int): Código HTTP da resposta.
 

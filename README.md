@@ -36,56 +36,57 @@ O depurador fica desligado por padrão e só aceita conexões de dentro do cont�
 
 ```text
 src/
-├── main.py                 # Cria o app, registra rotas e publica /static
+├── main.py                 # Cria o app, registra os roteadores e publica /static/<área>
 ├── config.py               # Configuração compartilhada da aplicação
-├── web/
-│   ├── event_form.py       # Monta o formulário de evento (cadastro e consulta)
-│   ├── tagging_form.py     # Dados do formulário de teste e etiquetagem (cadastro e consulta)
-│   ├── rendering.py        # render_page: única saída HTML dos roteadores
-│   ├── routers/
-│   │   ├── index.py        # Página inicial
-│   │   ├── header.py       # Cabeçalho: seleção do evento de trabalho e do modo
-│   │   ├── registration.py # Menu Cadastro: evento (com município e ação), teste e etiquetagem, incidente, emissão
-│   │   └── query.py        # Menu Consulta: evento (lista, detalhe, edição, exclusão) e demais consultas
-│   ├── templates/
-│   │   ├── base.html       # Layout compartilhado
-│   │   ├── index.html
-│   │   ├── header/         # Cabeçalho: event_select, header, side_menu, user_menu
-│   │   ├── registration/   # Uma tela por tipo de cadastro: event_reg, tagging_reg, issue_reg, emission_reg
-│   │   ├── query/          # Uma tela por consulta: event_query e tagging_query (listas) e seus _detail...
-│   │   └── shared/         # Usado por várias telas: event_form, notice_dialog, work_event_picker, layouts dos menus
-│   └── static/             # CSS, JavaScript, imagens e fontes servidos em /static
-├── modules/
+├── web/                    # Interface, uma pasta por área da barra superior
+│   ├── rendering.py        # render_page: única saída HTML; templates nomeados por área
+│   ├── layout/             # Moldura de todas as páginas
+│   │   ├── router.py       # Página inicial e cabeçalho (evento de trabalho e modo)
+│   │   ├── work_event.py   # Contexto do evento de trabalho
+│   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, notice_dialog, work_event_picker
+│   │   └── static/         # Temas, layout.css, app.js, fontes e imagens
+│   ├── registration/       # Menu Cadastro
+│   │   ├── router.py       # Evento (com município e ação), teste e etiquetagem, incidente, emissão
+│   │   └── templates/      # layout.html (menu) e <tipo>_reg.html
+│   ├── query/              # Menu Consulta
+│   │   ├── router.py       # Evento (lista, detalhe, edição, exclusão) e demais consultas
+│   │   ├── templates/      # layout.html (menu), <tipo>_query.html e <tipo>_query_detail.html
+│   │   └── static/         # query.css
+│   └── forms/              # Formulários usados pelo Cadastro e pela Consulta
+│       ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
+│       ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
+│       ├── templates/      # event_form.html, tagging_form.html
+│       └── static/         # forms.css, event.js, tagging.js
+├── modules/                # Regras por entidade do domínio
 │   ├── events/
-│   │   ├── models.py                      # Formulário, erros, permissões e perfis
-│   │   ├── event_access.py                # Perfis disponíveis e eventos autorizados
-│   │   ├── event_registration.py          # Validação, cadastro e edição do evento
-│   │   ├── event_handler.py               # Leituras e transações do evento e da equipe
-│   │   ├── event_summary.py               # Resumo dos eventos na lista de consulta
-│   │   ├── action_receipt.py              # Comprovante assinado da ação consultada
-│   │   └── team_suggestion.py             # Sugestão de equipe a partir da ação
+│   │   ├── models.py               # Formulário, erros, permissões e perfis
+│   │   ├── event_access.py         # Perfis disponíveis e eventos autorizados
+│   │   ├── event_registration.py   # Validação, cadastro e edição do evento
+│   │   ├── event_handler.py        # Leituras e transações do evento e da equipe
+│   │   ├── event_summary.py        # Resumo dos eventos na lista de consulta
+│   │   ├── action_receipt.py       # Comprovante assinado da ação consultada
+│   │   └── team_suggestion.py      # Sugestão de equipe a partir da ação
 │   ├── fiscais/
-│   │   ├── fiscal_handler.py              # Cadastro, sincronização e listagem de fiscais
-│   │   └── user_profile.py                # Identidade lida dos cabeçalhos X-User-*
+│   │   ├── fiscal_handler.py       # Cadastro, sincronização e listagem de fiscais
+│   │   └── user_profile.py         # Identidade lida dos cabeçalhos X-User-*
 │   ├── session/
-│   │   └── user_session.py                # Sessão HTTP, cookies e contexto do cabeçalho
+│   │   └── user_session.py         # Sessão HTTP, cookies e contexto do cabeçalho
 │   └── tagging/
-│       ├── models.py                      # Formulário, erro e registro validado do teste
-│       ├── tagging_handler.py             # SQL do teste, das tabelas anexas, entidades e dimensões
-│       └── tagging_registration.py        # Regras do teste: validação, CPF/CNPJ, cadastro, edição e exclusão
+│       ├── models.py               # Formulário, erro e registro validado do teste
+│       ├── tagging_handler.py      # Acesso ao banco do teste, entidades e dimensões
+│       └── tagging_registration.py # Regras do teste: validação, CPF/CNPJ, cadastro, edição e exclusão
 ├── utils/
 │   ├── efiscaliza_api.py      # Consulta ações e seleções do eFiscaliza
-│   └── municipalities_api.py  # Malha municipal do Ibama e confirmação em TB_MUNICIPIO
+│   └── municipalities_api.py  # Consulta a malha municipal do Ibama
 └── infra/
-    ├── db_handler.py       # Conexões, transações e operações SQL do DbHandler
-    ├── events_db.py        # Conexão ao PostgreSQL e DbHandler do esquema SC_EVENTOS
-    ├── debugger.py         # Abre o depurador quando a depuração está ligada
-    └── logging_utils.py    # Logging compartilhado
+    ├── db_handler.py       # Única porta para o PostgreSQL: conexões, transações e CRUD parametrizado
+    ├── events_db.py        # DbHandler configurado para o esquema SC_EVENTOS
+    └── debugger.py         # Abre o depurador quando a depuração está ligada
 ```
 
-O menu de tipos de registro fica em `src/web/templates/shared/registration_layout.html`. Cada tipo tem seu próprio endereço; as rotas de cadastro ficam em `src/web/routers/registration.py` e as de consulta em `src/web/routers/query.py`. Para alterar os campos do evento, comece por `src/web/templates/shared/event_form.html`. Para alterar uma regra de cadastro, edite `src/modules/events/event_registration.py`. A rota de evento em `src/web/routers/registration.py` recebe os campos, chama o cadastro e devolve o formulário com erro ou redireciona o navegador.
+As regras sobre onde colocar código novo estão nas skills [skill-devbackend](.instructions/skills/skill-devbackend/SKILL.md) e [skill-devfrontend](.instructions/skills/skill-devfrontend/SKILL.md). Por exemplo, para alterar os campos do evento, comece por `src/web/forms/templates/event_form.html`; para alterar uma regra de cadastro, edite `src/modules/events/event_registration.py`.
 
-A identificação do município parte da latitude e da longitude. `src/utils/municipalities_api.py` obtém os códigos IBGE dos polígonos que intersectam o ponto. O mesmo módulo confirma se há um único município correspondente em `TB_MUNICIPIO`.
+A identificação do município parte da latitude e da longitude. `src/utils/municipalities_api.py` obtém do Ibama os códigos IBGE dos polígonos que intersectam o ponto, e `EventRegistration.identify_municipality` confirma, pelo `EventHandler`, se há um único município correspondente em `TB_MUNICIPIO`.
 
 A ação de fiscalização é obrigatória no cadastro de evento, e cada ação pertence a um único evento. O código é validado no eFiscaliza ao salvar, e o identificador textual é obtido da resposta da API. O cliente usa HTTP Basic com senha vazia e lê o nome de usuário de `src/.secret/.secret_efiscaliza`, com o nome em uma linha ou uma entrada `user=valor`. O cliente procura a CA interna em `src/.secret/efiscaliza-ca.pem`. Para usar outro arquivo PEM, configure `EFISCALIZA_CA_FILE`.
 
@@ -93,17 +94,17 @@ A ação de fiscalização é obrigatória no cadastro de evento, e cada ação 
 
 Todo usuário identificado consulta todos os eventos. As demais permissões dependem do vínculo com cada evento em `TB_EVENTO_FISCAL` e do modo em uso:
 
-| Quem | Consulta | Registra incidentes, emissões e testes | Edita e exclui o evento |
-| --- | --- | --- | --- |
-| Fiscal fora da equipe | sim | não | não |
-| Fiscal da equipe | sim | sim | não |
-| Coordenador do evento (`IC_COORDENACAO = 1`) | sim | sim | sim |
-| Modo Administrador ou Desenvolvedor | sim | sim, em qualquer evento | sim, em qualquer evento |
+| Quem | Consulta | Registra incidentes, emissões e testes | Edita o evento | Exclui o evento |
+| --- | --- | --- | --- | --- |
+| Fiscal fora da equipe | sim | não | não | não |
+| Fiscal da equipe | sim | sim | não | não |
+| Coordenador do evento (`IC_COORDENACAO = 1`) | sim | sim | sim | não |
+| Modo Administrador ou Desenvolvedor | sim | sim, em qualquer evento | sim, em qualquer evento | sim, em qualquer evento |
 
 Os modos Administrador e Desenvolvedor existem para quem tem o papel ativo em `TB_FISCAL_ROLE` e precisam ser ativados no menu do nome do usuário. Fora deles, o usuário trabalha como Fiscal.
 
 O seletor do cabeçalho guarda o **evento de trabalho**: aquele em que o usuário registra incidentes, emissões e testes. Ele lista só os eventos em que o usuário pode registrar. Essas páginas mostram o evento de trabalho ou pedem que ele seja escolhido. No cadastro de um novo evento, o seletor fica travado, e o evento criado passa a ser o de trabalho quando o usuário integra a equipe. A seleção é limpa quando o evento deixa de ser de trabalho ou é excluído.
 
-A exclusão apaga o evento e sua equipe. Registros vinculados ao evento (incidentes, emissões, testes) bloqueiam a exclusão.
+A exclusão não apaga nada: grava `IC_ATIVO = 0`. O evento some das consultas e do seletor, deixa de aceitar registros e libera sua ação de inspeção para um novo cadastro; a equipe e os registros vinculados continuam no banco.
 
 Os testes ficam em `tests/`. Execute a suíte com `uv run pytest -q`. As convenções para manutenção estão em [AGENTS.md](AGENTS.md).

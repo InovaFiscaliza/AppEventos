@@ -1,7 +1,7 @@
 # PostgreSQL e pgAdmin do appEventos
 
 Instalação própria do appEventos. Usa o SQL e os dados de referência em
-`local_server/postgres/`, no repositório AppEventos.
+`install/postgres/`, no repositório AppEventos.
 Cria PostgreSQL 17 Alpine com SSH e pgAdmin em containers separados no pod
 `appeventos-postgres-pod`.
 
@@ -72,6 +72,6 @@ do repositório montado no container. A carga preserva registros com códigos
 IBGE já cadastrados.
 
 ```bash
-podman exec -u postgres -w /appEventos/AppEventos/local_server/postgres \
+podman exec -u postgres -w /appEventos/AppEventos/install/postgres \
   appeventos-postgres psql -X -U postgres -d postgres -f 0001_novobd.sql
 ```

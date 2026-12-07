@@ -1,7 +1,7 @@
 """Testes do formulário de teste e etiquetagem."""
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from urllib.parse import urljoin
 
@@ -19,7 +19,10 @@ from src.modules.tagging.tagging_handler import TaggingHandler
 
 FISCAL_ID = 42
 OPTIONS = {
-    "profiles": [{"code": "PJ", "label": "Pessoa Jurídica"}, {"code": "PF", "label": "Pessoa Física"}],
+    "profiles": [
+        {"code": "PJ", "label": "Pessoa Jurídica"},
+        {"code": "PF", "label": "Pessoa Física"},
+    ],
     "licenses": [{"code": "OUTORGADO", "label": "Outorgado"}],
     "permissions": [{"code": "TODOS", "label": "Permitido em todos"}],
     "equipment_types": [{"code": "RADIO", "label": "Rádio <portátil>"}],
@@ -39,17 +42,31 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", lambda self, profile: FISCAL_ID)
     access = EventPermissions(
-        {"fiscal": "Fiscal"}, "fiscal", {5: False}, [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}]
+        {"fiscal": "Fiscal"},
+        "fiscal",
+        {5: False},
+        [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}],
     )
     monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
-    monkeypatch.setattr(EventHandler, "get_event", lambda self, event_id: {
-        "ID_EVENTO": event_id, "MUNICIPIO": "Salvador (BA)",
-        "VR_LATITUDE": Decimal("-12.974612"), "VR_LONGITUDE": Decimal("-38.510239"),
-    })
+    monkeypatch.setattr(
+        EventHandler,
+        "get_event",
+        lambda self, event_id: {
+            "ID_EVENTO": event_id,
+            "MUNICIPIO": "Salvador (BA)",
+            "VR_LATITUDE": Decimal("-12.974612"),
+            "VR_LONGITUDE": Decimal("-38.510239"),
+        },
+    )
     monkeypatch.setattr(TaggingHandler, "list_options", lambda self: OPTIONS)
-    monkeypatch.setattr(TaggingHandler, "list_team", lambda self, event_id: [
-        {"ID_FISCAL": 7, "NO_FISCAL": "Daniel"}, {"ID_FISCAL": FISCAL_ID, "NO_FISCAL": "Eric"},
-    ])
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_team",
+        lambda self, event_id: [
+            {"ID_FISCAL": 7, "NO_FISCAL": "Daniel"},
+            {"ID_FISCAL": FISCAL_ID, "NO_FISCAL": "Eric"},
+        ],
+    )
     identity = {"X-User-Name": "Eric", "X-User-Email": "eric@example.test"}
     return TestClient(app, headers=identity)
 
@@ -76,7 +93,9 @@ def test_form_shows_event_place_and_options(client: TestClient) -> None:
     assert 'value="Salvador (BA)"' in page
     assert 'value="-12.974612"' in page
     assert 'name="location"' in page
-    assert 'value="PJ"' in page and 'value="OUTORGADO"' in page and 'value="TODOS"' in page
+    assert (
+        'value="PJ"' in page and 'value="OUTORGADO"' in page and 'value="TODOS"' in page
+    )
     # O texto do banco é escapado no HTML.
     assert '<option value="Rádio &lt;portátil&gt;">' in page
     assert "js/tagging.js" in page
@@ -93,8 +112,11 @@ def test_form_checks_current_fiscal(client: TestClient) -> None:
     assert 'data-id="42"' not in page
 
 
-def test_form_reports_database_failure(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_form_reports_database_failure(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Uma falha no banco mostra um aviso em vez do formulário."""
+
     def fail(self):
         raise OperationalError("indisponível")
 
@@ -143,32 +165,52 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> list:
         return 99, record.entity_id or 55
 
     monkeypatch.setattr(TaggingHandler, "insert_test", insert)
-    monkeypatch.setattr(TaggingHandler, "get_entity_by_document", lambda self, document: None)
-    monkeypatch.setattr(TaggingHandler, "get_entity", lambda self, entity_id: (
-        {"ID_ENTIDADE": 3, "CO_PERFIL": "PJ", "NO_ENTIDADE": "Globo", "CO_CPF_CNPJ": None,
-         "NO_RESPONSAVEL_CONTATO": None, "CO_TELEFONE": None, "ED_EMAIL": None}
-        if entity_id == 3 else None
-    ))
+    monkeypatch.setattr(
+        TaggingHandler, "get_entity_by_document", lambda self, document: None
+    )
+    monkeypatch.setattr(
+        TaggingHandler,
+        "get_entity",
+        lambda self, entity_id: (
+            {
+                "ID_ENTIDADE": 3,
+                "CO_PERFIL": "PJ",
+                "NO_ENTIDADE": "Globo",
+                "CO_CPF_CNPJ": None,
+                "NO_RESPONSAVEL_CONTATO": None,
+                "CO_TELEFONE": None,
+                "ED_EMAIL": None,
+            }
+            if entity_id == 3
+            else None
+        ),
+    )
     return records
 
 
 def test_save_builds_record_and_keeps_entity(client: TestClient, saved: list) -> None:
     """Grava o teste normalizado e volta ao formulário com a mesma entidade."""
     select_event(client)
-    response = client.post("/cadastro/teste-e-etiquetagem", data=VALID_FORM, follow_redirects=False)
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data=VALID_FORM, follow_redirects=False
+    )
 
     assert response.status_code == 303
     assert response.headers["location"] == "teste-e-etiquetagem?entity_id=55"
     record = saved[0]
     assert record.test.event_id == 5
     assert record.fiscais == (TaggingFiscal(42),)
-    assert record.entity == Entity(profile="PJ", name="Rádio Teste Ltda", document="11222333000181")
+    assert record.entity == Entity(
+        profile="PJ", name="Rádio Teste Ltda", document="11222333000181"
+    )
     assert record.labels == (TaggingLabel("E1"), TaggingLabel("E2"))
     assert record.frequencies[0].bandwidth == Decimal("12.5")
     assert (record.test.quantity, record.test.type_approved) == (2, 1)
 
     # O redirecionamento é relativo ao endereço do POST.
-    page = client.get(urljoin("/cadastro/teste-e-etiquetagem", response.headers["location"])).text
+    page = client.get(
+        urljoin("/cadastro/teste-e-etiquetagem", response.headers["location"])
+    ).text
     assert "Teste cadastrado" in page
 
 
@@ -176,28 +218,43 @@ def test_save_reuses_chosen_entity(client: TestClient, saved: list) -> None:
     """Com entidade escolhida na busca, os campos de entidade nova são ignorados."""
     select_event(client)
     form = {**VALID_FORM, "entity_id": "3", "entity_name": ""}
-    response = client.post("/cadastro/teste-e-etiquetagem", data=form, follow_redirects=False)
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data=form, follow_redirects=False
+    )
 
     assert response.headers["location"] == "teste-e-etiquetagem?entity_id=3"
     assert saved[0].entity_id == 3 and saved[0].entity is None
 
 
-@pytest.mark.parametrize(("change", "message"), [
-    ({"entity_document": "11.222.333/0001-82"}, "O CNPJ informado é inválido"),
-    ({"entity_profile": "PF", "entity_document": "111.111.111-11"}, "O CPF informado é inválido"),
-    ({"fiscal_ids": ["7", "99"]}, "Só fiscais da equipe"),
-    ({"fiscal_ids": []}, "ao menos um fiscal"),
-    ({"license": "INVENTADA"}, "Escolha a licença"),
-    ({"bandwidths": []}, "chegaram incompletas"),
-    ({"frequencies": ["0"]}, "frequência maior que zero"),
-    ({"entity_id": "8"}, "não existe mais"),
-    ({"quantity": "3"}, "Informe 3 etiquetas, uma por equipamento. Foram informadas 2."),
-    ({"labels": []}, "Foram informadas 0"),
-])
-def test_save_rejects_invalid_data(client: TestClient, saved: list, change: dict, message: str) -> None:
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"entity_document": "11.222.333/0001-82"}, "O CNPJ informado é inválido"),
+        (
+            {"entity_profile": "PF", "entity_document": "111.111.111-11"},
+            "O CPF informado é inválido",
+        ),
+        ({"fiscal_ids": ["7", "99"]}, "Só fiscais da equipe"),
+        ({"fiscal_ids": []}, "ao menos um fiscal"),
+        ({"license": "INVENTADA"}, "Escolha a licença"),
+        ({"bandwidths": []}, "chegaram incompletas"),
+        ({"frequencies": ["0"]}, "frequência maior que zero"),
+        ({"entity_id": "8"}, "não existe mais"),
+        (
+            {"quantity": "3"},
+            "Informe 3 etiquetas, uma por equipamento. Foram informadas 2.",
+        ),
+        ({"labels": []}, "Foram informadas 0"),
+    ],
+)
+def test_save_rejects_invalid_data(
+    client: TestClient, saved: list, change: dict, message: str
+) -> None:
     """Dados inválidos voltam ao formulário, com os valores preenchidos e sem gravar."""
     select_event(client)
-    response = client.post("/cadastro/teste-e-etiquetagem", data={**VALID_FORM, **change})
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data={**VALID_FORM, **change}
+    )
 
     assert response.status_code == 400
     assert message in response.text
@@ -209,7 +266,11 @@ def test_save_blocks_repeated_document(
     client: TestClient, saved: list, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Uma entidade nova não repete o CNPJ de outra: o usuário deve escolhê-la."""
-    monkeypatch.setattr(TaggingHandler, "get_entity_by_document", lambda self, document: {"NO_ENTIDADE": "Globo"})
+    monkeypatch.setattr(
+        TaggingHandler,
+        "get_entity_by_document",
+        lambda self, document: {"NO_ENTIDADE": "Globo"},
+    )
     select_event(client)
     response = client.post("/cadastro/teste-e-etiquetagem", data=VALID_FORM)
 
@@ -227,43 +288,82 @@ def test_save_needs_work_event(client: TestClient, saved: list) -> None:
 
 def test_lookup_entities(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """A busca devolve as entidades em JSON e ignora termos curtos."""
-    found = [{"ID_ENTIDADE": 3, "CO_PERFIL": "PJ", "NO_ENTIDADE": "Globo", "CO_CPF_CNPJ": "1",
-              "NO_RESPONSAVEL_CONTATO": None, "CO_TELEFONE": None, "ED_EMAIL": None}]
+    found = [
+        {
+            "ID_ENTIDADE": 3,
+            "CO_PERFIL": "PJ",
+            "NO_ENTIDADE": "Globo",
+            "CO_CPF_CNPJ": "1",
+            "NO_RESPONSAVEL_CONTATO": None,
+            "CO_TELEFONE": None,
+            "ED_EMAIL": None,
+        }
+    ]
     monkeypatch.setattr(TaggingHandler, "find_entities", lambda self, term: found)
 
     assert client.get("/cadastro/teste-e-etiquetagem/entidades?q=g").json() == []
     result = client.get("/cadastro/teste-e-etiquetagem/entidades?q=glo").json()
-    assert result == [{"id": 3, "profile": "PJ", "name": "Globo", "document": "1",
-                       "contact": "", "phone": "", "email": ""}]
+    assert result == [
+        {
+            "id": 3,
+            "profile": "PJ",
+            "name": "Globo",
+            "document": "1",
+            "contact": "",
+            "phone": "",
+            "email": "",
+        }
+    ]
 
 
-def test_form_shows_opening_time_and_chosen_entity(client: TestClient, saved: list) -> None:
+def test_form_shows_opening_time_and_chosen_entity(
+    client: TestClient, saved: list
+) -> None:
     """O formulário mostra DH_CRIACAO e, com entity_id, a entidade bloqueada."""
     select_event(client)
     page = client.get("/cadastro/teste-e-etiquetagem?entity_id=3").text
 
     assert 'name="opened_at" value="20' in page
-    assert re.search(r'id="teste-data-hora"[^>]*value="\d\d/\d\d/\d{4} \d\d:\d\d"', page)
+    assert re.search(
+        r'id="teste-data-hora"[^>]*value="\d\d/\d\d/\d{4} \d\d:\d\d"', page
+    )
     assert 'name="entity_id" value="3"' in page
     assert re.search(r'id="entidade-nome"[^>]*disabled', page)
 
 
 def test_make_code() -> None:
     """O código da dimensão vem da descrição, sem acentos e no limite da coluna."""
-    assert TaggingHandler.make_code("Rádio portátil VHF/UHF", 20) == "RADIO_PORTATIL_VHF_U"
+    assert (
+        TaggingHandler.make_code("Rádio portátil VHF/UHF", 20) == "RADIO_PORTATIL_VHF_U"
+    )
     assert TaggingHandler.make_code("!!!", 20) == "ITEM"
 
 
 # --- Consulta ---
 
 STORED_TEST = {
-    "ID_TESTE_ETIQUETAGEM": 99, "ID_EVENTO": 5, "ID_ENTIDADE": 3, "CO_LICENCA": "OUTORGADO",
-    "CO_TIPO_EQUIPAMENTO": "RADIO", "CO_PERMISSAO": "TODOS", "DE_LOCAL": "Cabine 01",
-    "IC_EQUIPAMENTO_HOMOLOGADO": 1, "QT_EQUIPAMENTO": 1, "TX_OBSERVACAO": None,
-    "DH_CRIACAO": datetime(2026, 6, 20, 22, 30, tzinfo=timezone.utc),
-    "DE_TIPO_EQUIPAMENTO": "Rádio <portátil>", "ETIQUETAS": ["E1"], "FISCAIS": [42],
-    "FREQUENCIAS": [{"VR_FREQUENCIA_MHZ": Decimal("433.925"), "VR_LARGURA_KHZ": Decimal("12.500"),
-                     "CO_CLASSIFICACAO": "UHF", "DE_CLASSIFICACAO": "UHF"}],
+    "ID_TESTE_ETIQUETAGEM": 99,
+    "ID_EVENTO": 5,
+    "ID_ENTIDADE": 3,
+    "CO_LICENCA": "OUTORGADO",
+    "CO_TIPO_EQUIPAMENTO": "RADIO",
+    "CO_PERMISSAO": "TODOS",
+    "DE_LOCAL": "Cabine 01",
+    "IC_EQUIPAMENTO_HOMOLOGADO": 1,
+    "QT_EQUIPAMENTO": 1,
+    "TX_OBSERVACAO": None,
+    "DH_CRIACAO": datetime(2026, 6, 20, 22, 30, tzinfo=UTC),
+    "DE_TIPO_EQUIPAMENTO": "Rádio <portátil>",
+    "ETIQUETAS": ["E1"],
+    "FISCAIS": [42],
+    "FREQUENCIAS": [
+        {
+            "VR_FREQUENCIA_MHZ": Decimal("433.925"),
+            "VR_LARGURA_KHZ": Decimal("12.500"),
+            "CO_CLASSIFICACAO": "UHF",
+            "DE_CLASSIFICACAO": "UHF",
+        }
+    ],
 }
 
 
@@ -279,11 +379,21 @@ def stored(monkeypatch: pytest.MonkeyPatch, saved: list) -> list:
         list: Pares (test_id, registro) recebidos por update_test.
     """
     updates: list = []
-    monkeypatch.setattr(TaggingHandler, "get_test", lambda self, test_id: STORED_TEST if test_id == 99 else None)
-    monkeypatch.setattr(TaggingHandler, "list_tests", lambda self, event_id: [
-        {**STORED_TEST, "NO_ENTIDADE": "Globo"}
-    ])
-    monkeypatch.setattr(TaggingHandler, "update_test", lambda self, test_id, record: updates.append((test_id, record)) or True)
+    monkeypatch.setattr(
+        TaggingHandler,
+        "get_test",
+        lambda self, test_id: STORED_TEST if test_id == 99 else None,
+    )
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_tests",
+        lambda self, event_id: [{**STORED_TEST, "NO_ENTIDADE": "Globo"}],
+    )
+    monkeypatch.setattr(
+        TaggingHandler,
+        "update_test",
+        lambda self, test_id, record: updates.append((test_id, record)) or True,
+    )
     return updates
 
 
@@ -307,7 +417,9 @@ def test_query_lists_tests_of_work_event(client: TestClient, stored: list) -> No
     assert "20/06/2026 19:30" in page
 
 
-def test_query_detail_is_read_only_then_editable(client: TestClient, stored: list) -> None:
+def test_query_detail_is_read_only_then_editable(
+    client: TestClient, stored: list
+) -> None:
     """O detalhe abre em leitura; ?edit=1 libera os campos e o salvar."""
     select_event(client)
     page = client.get("/consulta/teste-e-etiquetagem/99").text
@@ -325,7 +437,9 @@ def test_query_saves_changes(client: TestClient, stored: list) -> None:
     """Salvar valida pelas mesmas regras do cadastro e volta ao teste em leitura."""
     select_event(client)
     form = {**VALID_FORM, "entity_id": "3", "quantity": "1", "labels": ["E9"]}
-    response = client.post("/consulta/teste-e-etiquetagem/99", data=form, follow_redirects=False)
+    response = client.post(
+        "/consulta/teste-e-etiquetagem/99", data=form, follow_redirects=False
+    )
 
     assert response.status_code == 303
     assert response.headers["location"] == "99"
@@ -350,7 +464,11 @@ def test_query_hides_tests_of_other_events(client: TestClient, stored: list) -> 
 def test_switching_event_on_detail_returns_to_list(client: TestClient) -> None:
     """Trocar o evento no detalhe de um teste volta à lista do novo evento."""
     response = client.post(
-        "/contexto", data={"event_id": 5, "next_route": "query_tagging_detail"}, follow_redirects=False
+        "/contexto",
+        data={"event_id": 5, "next_route": "query_tagging_detail"},
+        follow_redirects=False,
     )
 
-    assert response.headers["location"] == "http://testserver/consulta/teste-e-etiquetagem"
+    assert (
+        response.headers["location"] == "http://testserver/consulta/teste-e-etiquetagem"
+    )

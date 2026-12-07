@@ -37,9 +37,13 @@ class TeamSuggestion:
         responsible_ids = self._find_ids(action.responsible, ids_by_name)
         participant_ids = self._find_ids(action.participants, ids_by_name)
 
-        has_single_responsible = len(action.responsible) == 1 and len(responsible_ids) == 1
+        has_single_responsible = (
+            len(action.responsible) == 1 and len(responsible_ids) == 1
+        )
         responsible = responsible_ids[0] if has_single_responsible else None
-        return responsible, [fiscal for fiscal in participant_ids if fiscal != responsible]
+        return responsible, [
+            fiscal for fiscal in participant_ids if fiscal != responsible
+        ]
 
     @staticmethod
     def _normalize_name(name: str) -> str:
@@ -53,7 +57,9 @@ class TeamSuggestion:
         """
         # A forma NFD separa os acentos, que pertencem à categoria Mn.
         decomposed = normalize("NFD", name.casefold())
-        unaccented = "".join(letter for letter in decomposed if category(letter) != "Mn")
+        unaccented = "".join(
+            letter for letter in decomposed if category(letter) != "Mn"
+        )
         return " ".join(unaccented.split())
 
     def _group_ids_by_name(self, fiscais: Iterable[DbRow]) -> dict[str, list[int]]:
@@ -67,10 +73,14 @@ class TeamSuggestion:
         """
         ids_by_name = defaultdict(list)
         for fiscal in fiscais:
-            ids_by_name[self._normalize_name(str(fiscal["NO_FISCAL"]))].append(int(fiscal["ID_FISCAL"]))
+            ids_by_name[self._normalize_name(str(fiscal["NO_FISCAL"]))].append(
+                int(fiscal["ID_FISCAL"])
+            )
         return ids_by_name
 
-    def _find_ids(self, names: Iterable[str], ids_by_name: Mapping[str, list[int]]) -> list[int]:
+    def _find_ids(
+        self, names: Iterable[str], ids_by_name: Mapping[str, list[int]]
+    ) -> list[int]:
         """Localiza os nomes que correspondem a um único fiscal local.
 
         Args:

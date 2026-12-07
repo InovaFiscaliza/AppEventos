@@ -1,9 +1,42 @@
+# FISCAIS
+Os fiscais são os usuários do sistema. No caso mais geral um fiscal acessa à pagina através de uma URL que passa pelo F5 e pela sequência de NGINXs. O F5 coloca na passagem para o NGINX os campos abaixo no Header da página HTML:
+
+``
+"x-user-name"
+"x-user-email"
+"x-user-job-title"
+"x-user-department"
+"x-user-location"
+``
+
+E futuramente planejamos inserir também o campo "x-user-avatar-url". 
+O módulo `src/modules/fiscais/user_profile.py` captura as informações inseridas pelo F5. Quando um fiscal utilza a página em seu navegador. De forma automática, o `src/modules/fiscais/fiscal_handler.py` analisa as chamadas e insere na tabela `TB_FISCAL` os novos usuários cadastrados e atualizações de lotação, cargo, etc.
+
+Uma outra opção é a obtenção de um usuário mínimo através da plataforma `eFiscaliza`. Ao checar uma `acaoInspecao` através do `src/utils/efiscaliza_api.py` o método `_read_participants` obtém da API_REST o `eFiscaliza`os nomes dos participantes. Isto por sua vez deverá gerar um cadastro mínimo na `TB_FISCAL` de um novo `ID_FISCAL` com apenas seu nome na coluna `NO_FISCAL`.
+
+Um fiscal pode ter permissão elevada no sistema através da `TB_FISCAL_ROLE`. Existem apenas dois perfis disponíveis: `ADMIN`, `DEV`, além do acesso convencional de fiscal.
+
 # CADASTRO
 
 ## EVENTO
-Utilizamos o eFiscaliza para validar uma `acaoInspecao` através do módulo `src/utils/efiscaliza_api.py`. Após validado obtemos os campos de interesse para alimentar os dados de um evento da `TB_EVENTO`. A `src/utils/efiscaliza_api.py` valida a existência da `acaoInspecao` e pré-preenche o formulário de cadastro de eventos disponível em HTML `src/web/templates/cadastro`. 
+Utilizamos o eFiscaliza para validar uma `acaoInspecao` através do módulo `src/utils/efiscaliza_api.py`. Após validado obtemos os campos de interesse para alimentar os dados de um evento da `TB_EVENTO`. A `src/utils/efiscaliza_api.py` valida a existência da `acaoInspecao` e pré-preenche o formulário de cadastro de eventos disponível em `src/web/forms/templates/event_form.html`. 
 
-Não é possível cadastrar um evento na `TB_EVENTO` sem uma `acaoInspecao` endereçada. Existe uma relação única entre `ID_EVENTO` e `CO_ACAO_INSPECAO` (`acaoInspecao`), somente um evento por `acaoInspecao`.
+Um evento é cadastrado por default com `IC_ATIVO = 1`, ou seja, como ativo. Para cada evento na 
+na `TB_EVENTO` teremos uma `acaoInspecao` endereçada. Existe uma relação única entre `ID_EVENTO` e `CO_ACAO_INSPECAO` (`acaoInspecao`) quando `IC_ATIVO = 1`, somente um evento por `acaoInspecao`. Um evento pode ser recadastado com uma `CO_ACAO_INSPECAO` já utilizada desde que o evento a ele atrelado esteja com `IC_ATIVO=0`, ou seja, o evento está em cooldown. 
+
+Ao checar o evento pela `src/utils/efiscaliza_api.py` já pré preenchemos os campos de `TB_EVENTO`: 
+
+`
+NO_EVENTO
+CO_ACAO_INSPECAO
+TX_ACAO_INSPECAO
+ID_FISCAL_RESPONSAVEL
+IC_COORDENACAO_RESPONSAVEL
+DT_INICIO
+DT_FIM
+`
+
+A `DH_CRIACAO` é o momento de criação do evento. Além disso obtendo a equipe de trabalho atualizamos também o vínculo entre fiscal e evento através da `TB_EVENTO_FISCAL`.
 
 O local do evento deve ser validado no mapa do formulário de cadastro: pode ser pela inserção aproximada das coordenadas de Latitude e Longitude; O local é validado através do `src/utils/municipalities_api.py` que utiliza a API `pamgia` disponibilizada pelo IBAMA.
 
@@ -26,11 +59,24 @@ Podem criar valores novos os fiscais da equipe do evento, o coordenador e os per
 As consultas são públicas, ou seja, todos os usuários podem abrir os registros de um evento qualquer. As demais ações dependem do vínculo com o evento (descrito na `TB_EVENTO_FISCAL`) e dos perfis mestres (descritos na `TB_FISCAL_ROLE`):
 
 - Fiscais da equipe do evento podem cadastrar incidentes, emissões suspeitas e testes de etiquetagem nele.
-- O coordenador do evento (`IC_COORDENACAO = 1`) e os administradores e desenvolvedores podem editar e excluir o evento. Os perfis mestres só valem com o modo correspondente ativado no menu do usuário.
+- O coordenador do evento (`IC_COORDENACAO = 1`) e os administradores e desenvolvedores podem editar o evento. Os perfis mestres só valem com o modo correspondente ativado no menu do usuário.
 - Fiscais não relacionados ao evento apenas o visualizam.
-
-A exclusão apaga o evento e sua equipe, e é bloqueada se houver registros vinculados ao evento.
+- A exclusão de um evento só poderá ser feita por acesso elevado: `ADMIN` ou `DEV`. Ao excluir um evento atualizamos o campo `IC_ATIVO = 0`; Também desabilitamos os cadastros de incidentes, tickets ou testes e etiquetagens.
 
 ## EVENTO DE TRABALHO
 O seletor do cabeçalho define o evento de trabalho, no qual são cadastrados incidentes, emissões suspeitas e testes de etiquetagem. Ele lista apenas os eventos em que o usuário pode cadastrar esses registros, e essas páginas exigem um evento selecionado. A criação de um novo evento fica no menu de cadastro.
 
+
+# PLANEJADO
+Regras herdadas do AppGrandesEventos que ainda não têm implementação neste repositório. Confirme com o desenvolvedor antes de implementá-las.
+
+## AUDITORIA
+Toda inclusão, edição ou exclusão relevante registra origem, registro afetado, usuário, campo alterado, valor anterior e valor novo. Inclusões e exclusões de imagens, registros e vínculos geram auditoria específica. Antes de gravar uma edição, os valores `NULL`, vazio, `NaN`, `none` e `null` são normalizados, e não se registra alteração quando o valor anterior e o novo forem equivalentes.
+
+## VALIDAÇÃO DE FREQUÊNCIAS
+No teste e etiquetagem e no cadastro de emissões, toda frequência incluída ou alterada é consultada no banco, tanto no registro novo quanto na edição (desconsiderando o próprio registro). No teste e etiquetagem, a frequência central e a banda ocupada também são comparadas com as emissões do mesmo evento e localidade, considerando a sobreposição entre frequência central e largura de banda.
+
+O conflito apenas alerta o fiscal, já durante a inclusão ou alteração, com a entidade, o tipo, a etiqueta e o local disponíveis; nunca impede a gravação. O backend repete a consulta ao salvar, inclusive em fluxos offline ou por API.
+
+## TICKETS
+Emissões e incidentes podem ser vinculados a tickets pela coordenação e compartilham os status `Pendente`, `Concluída Pelo Fiscal` e `Concluída Pelo Coordenador`. Para devolver um ticket concluído pelo fiscal, o coordenador informa o motivo, que é exibido ao fiscal e registrado na auditoria com o estado anterior. Tickets devolvidos são destacados na lista do fiscal.

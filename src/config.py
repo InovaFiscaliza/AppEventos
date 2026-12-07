@@ -7,9 +7,7 @@ from pathlib import Path
 
 _DB_CREDENTIALS_FILE = Path(__file__).resolve().parent / ".secret" / ".secret_db"
 try:
-    _db_credentials = json.loads(
-        _DB_CREDENTIALS_FILE.read_text(encoding="utf-8")
-    )
+    _db_credentials = json.loads(_DB_CREDENTIALS_FILE.read_text(encoding="utf-8"))
 except FileNotFoundError:
     _db_credentials = {}
 

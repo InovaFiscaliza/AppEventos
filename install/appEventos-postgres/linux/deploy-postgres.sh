@@ -9,7 +9,7 @@ if (($#)); then
 fi
 
 projectRoot="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-postgresSources="$(cd "${projectRoot}/../../../local_server/postgres" && pwd)"
+postgresSources="$(cd "${projectRoot}/../../postgres" && pwd)"
 if [[ ! -d /appEventos ]]; then
     echo "ERROR: Create /appEventos on the Podman host before deploying." >&2
     exit 1

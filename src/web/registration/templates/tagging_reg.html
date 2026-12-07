@@ -1,10 +1,10 @@
 {# Cadastro de teste e etiquetagem no evento de trabalho. #}
 {# A rota envia form (valores a reapresentar), opened_at, error, notice, event, team, options, #}
 {# chosen_fiscais e entity (entidade escolhida), ou form_unavailable se o banco falhar. #}
-{% extends "shared/registration_layout.html" %}
+{% extends "registration/layout.html" %}
 
 {% block registration_form %}
-{% include "shared/work_event_picker.html" %}
+{% include "layout/work_event_picker.html" %}
 
 {% if work_event and form_unavailable %}
 <p class="form-erro" role="alert">Não foi possível carregar o formulário. Tente novamente.</p>
@@ -12,7 +12,7 @@
 {% set mode = "cadastro" %}
 {% set form_action = url_for("save_tagging") %}
 {% set read_only = false %}
-{% include "shared/tagging_form.html" %}
+{% include "forms/tagging_form.html" %}
 {% endif %}
-{% if notice %}{% include "shared/notice_dialog.html" %}{% endif %}
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
 {% endblock %}

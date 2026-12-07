@@ -54,10 +54,10 @@ def test_index_shows_home_page(client: TestClient) -> None:
     response = client.get("/")
 
     assert response.status_code == 200
-    assert response.template.name == "index.html"
+    assert response.template.filename.endswith("layout/templates/index.html")
     assert response.headers["content-type"].startswith("text/html")
     assert "AppEventos" in response.text
-    assert '/static/img/anatel_icon.svg" alt="Anatel"' in response.text
+    assert '/static/layout/img/anatel_icon.svg" alt="Anatel"' in response.text
     assert 'alt="Anatel"' in response.text
     assert 'id="evento"' in response.text
 
@@ -73,10 +73,10 @@ def test_template_static_files_are_served(client: TestClient) -> None:
     page.feed(client.get("/").text)
 
     assert [urlsplit(url).path for url in page.stylesheets] == [
-        "/static/css/tema_anatel.css",
-        "/static/css/tema_desempenho.css",
-        "/static/css/appeventos_base.css",
-        "/static/css/style.css",
+        "/static/layout/css/tema_anatel.css",
+        "/static/layout/css/tema_desempenho.css",
+        "/static/layout/css/appeventos_base.css",
+        "/static/layout/css/layout.css",
     ]
     assert len(page.scripts) == 1
 
@@ -97,7 +97,7 @@ def test_template_static_files_are_served(client: TestClient) -> None:
     assert script.status_code == 200
     assert "javascript" in script.headers["content-type"]
     for name in ("anatel_icon.svg", "profile_out.svg"):
-        image = client.get(f"/static/img/{name}")
+        image = client.get(f"/static/layout/img/{name}")
         assert image.status_code == 200
         assert image.headers["content-type"] == "image/svg+xml"
 
@@ -116,7 +116,10 @@ def test_index_rejects_post(client: TestClient) -> None:
     assert "GET" in response.headers["allow"]
 
 
-@pytest.mark.parametrize("path", ["/usuarios", "/entrar", "/entrar/anatel", "/sair", "/api/usuarios/login-evento"])
+@pytest.mark.parametrize(
+    "path",
+    ["/usuarios", "/entrar", "/entrar/anatel", "/sair", "/api/usuarios/login-evento"],
+)
 @pytest.mark.parametrize("method", ["GET", "POST"])
 def test_manual_registration_routes_were_removed(
     client: TestClient, path: str, method: str
@@ -139,7 +142,8 @@ def test_event_context_respects_role(
 
     Args:
         client (TestClient): Cliente HTTP da aplicação.
-        monkeypatch (pytest.MonkeyPatch): Substitui a autenticação e as leituras do banco.
+        monkeypatch (pytest.MonkeyPatch): Substitui a autenticação e as leituras do
+            banco.
         role (str): Papel global ativo atribuído ao fiscal.
 
     Returns:
@@ -147,7 +151,9 @@ def test_event_context_respects_role(
     """
     assert client.post("/contexto", data={"role": role}).status_code == 401
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", Mock(return_value=42))
-    client.headers.update({"X-User-Name": "Fiscal Teste", "X-User-Email": "fiscal@example.test"})
+    client.headers.update(
+        {"X-User-Name": "Fiscal Teste", "X-User-Email": "fiscal@example.test"}
+    )
     roles = [{"NA_ROLE": role}]
     linked = [
         {"ID_EVENTO": 1, "NO_EVENTO": "Evento da equipe", "IC_COORDENACAO": 0},
@@ -169,8 +175,10 @@ def test_event_context_respects_role(
             assert params == (42, True)
             return roles
         assert "ORDER BY" in text
+        # Eventos excluídos (IC_ATIVO = 0) nunca são oferecidos.
+        assert '"IC_ATIVO" = %s' in text and params[0] == 1
         if '"TB_EVENTO_FISCAL"' in text:
-            assert params == (42,)
+            assert params == (1, 42)
             return linked
         assert roles, "A lista completa exige um papel global ativo."
         columns = ("ID_EVENTO", "NO_EVENTO")
@@ -187,7 +195,9 @@ def test_event_context_respects_role(
     assert client.post("/contexto", data={"event_id": 3}).status_code == 403
     assert client.post("/contexto", data={"event_id": 1}).status_code == 200
     assert 'value="1" selected' in client.get("/").text
-    assert 'value="1" selected' not in client.post("/contexto", data={"event_id": ""}).text
+    assert (
+        'value="1" selected' not in client.post("/contexto", data={"event_id": ""}).text
+    )
     assert 'value="1" selected' in client.post("/contexto", data={"event_id": 1}).text
 
     # Coordenar um evento não é um modo: a permissão vale só naquele evento.
@@ -222,33 +232,42 @@ def test_index_syncs_identity_from_headers(
     sync = Mock(return_value=42)
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", sync)
     events = [{"ID_EVENTO": 1, "NO_EVENTO": "Evento autorizado"}]
-    fetch_access = Mock(return_value=EventPermissions({"fiscal": "Fiscal"}, "fiscal", {1: False}, events))
+    fetch_access = Mock(
+        return_value=EventPermissions(
+            {"fiscal": "Fiscal"}, "fiscal", {1: False}, events
+        )
+    )
     monkeypatch.setattr(EventAccess, "fetch", fetch_access)
     assert client.get("/", headers={"X-User-Name": "Fiscal"}).status_code == 200
     sync.assert_not_called()
 
-    response = client.get("/", headers={
-        "X-User-Name": "Fiscal César".encode(),
-        "X-User-Email": "  FISCAL@example.test  ",
-        "X-User-Job-Title": "Servidor",
-        "X-User-Department": "Fiscalizacao",
-        "X-User-Location": "Brasília".encode(),
-        "X-User-Avatar-Url": "https://example.test/avatar.png",
-    })
+    response = client.get(
+        "/",
+        headers={
+            "X-User-Name": "Fiscal César".encode(),
+            "X-User-Email": "  FISCAL@example.test  ",
+            "X-User-Job-Title": "Servidor",
+            "X-User-Department": "Fiscalizacao",
+            "X-User-Location": "Brasília".encode(),
+            "X-User-Avatar-Url": "https://example.test/avatar.png",
+        },
+    )
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert "Fiscal César" in response.text
     assert "Evento autorizado" in response.text
     assert "Cabeçalhos recebidos" not in response.text
-    sync.assert_called_once_with({
-        "email": "fiscal@example.test",
-        "name": "Fiscal César",
-        "job_title": "Servidor",
-        "department": "Fiscalizacao",
-        "location": "Brasília",
-        "avatar_url": "https://example.test/avatar.png",
-    })
+    sync.assert_called_once_with(
+        {
+            "email": "fiscal@example.test",
+            "name": "Fiscal César",
+            "job_title": "Servidor",
+            "department": "Fiscalizacao",
+            "location": "Brasília",
+            "avatar_url": "https://example.test/avatar.png",
+        }
+    )
     fetch_access.assert_called_once_with(42, "fiscal")
 
     assert client.post("/contexto", data={"event_id": 1}).status_code == 401
@@ -267,26 +286,41 @@ def test_identity_change_clears_active_event(
         None.
     """
     monkeypatch.setattr(
-        FiscalHandler, "sync_fiscal",
+        FiscalHandler,
+        "sync_fiscal",
         lambda self, profile: 42 if profile["email"] == "primeiro@example.test" else 43,
     )
     access = EventPermissions(
-        {"fiscal": "Fiscal"}, "fiscal", {1: False},
+        {"fiscal": "Fiscal"},
+        "fiscal",
+        {1: False},
         [{"ID_EVENTO": 1, "NO_EVENTO": "Evento compartilhado"}],
     )
     monkeypatch.setattr(EventAccess, "fetch", Mock(return_value=access))
-    client.headers.update({"X-User-Name": "Primeiro", "X-User-Email": "primeiro@example.test"})
+    client.headers.update(
+        {"X-User-Name": "Primeiro", "X-User-Email": "primeiro@example.test"}
+    )
     assert 'value="1" selected' in client.post("/contexto", data={"event_id": 1}).text
-    client.headers.update({"X-User-Name": "Segundo", "X-User-Email": "segundo@example.test"})
+    client.headers.update(
+        {"X-User-Name": "Segundo", "X-User-Email": "segundo@example.test"}
+    )
     response = client.get("/")
     assert "Segundo" in response.text
     assert 'value="1" selected' not in response.text
 
 
-@pytest.mark.parametrize(("name", "email"), [
-    ("", ""), ("A", ""), ("", "a@example.test"), ("A", "sem-arroba"),
-    ("x" * 201, "a@example.test"), ("A", "x" * 250 + "@example.test"), ("A\x01", "a@example.test"),
-])
+@pytest.mark.parametrize(
+    ("name", "email"),
+    [
+        ("", ""),
+        ("A", ""),
+        ("", "a@example.test"),
+        ("A", "sem-arroba"),
+        ("x" * 201, "a@example.test"),
+        ("A", "x" * 250 + "@example.test"),
+        ("A\x01", "a@example.test"),
+    ],
+)
 def test_invalid_profile_is_treated_as_anonymous(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, name: str, email: str
 ) -> None:
@@ -311,16 +345,21 @@ def test_invalid_profile_is_treated_as_anonymous(
     sync.assert_not_called()
 
 
-@pytest.mark.parametrize(("path", "active"), [
-    ("/", "Início"),
-    ("/cadastro", "Cadastro"),
-    ("/cadastro/evento", "Cadastro"),
-    ("/cadastro/incidente", "Cadastro"),
-    ("/eventos/novo", "Cadastro"),
-    ("/consulta", "Consulta"),
-    ("/consulta/incidente", "Consulta"),
-])
-def test_side_menu_highlights_current_module(client: TestClient, path: str, active: str) -> None:
+@pytest.mark.parametrize(
+    ("path", "active"),
+    [
+        ("/", "Início"),
+        ("/cadastro", "Cadastro"),
+        ("/cadastro/evento", "Cadastro"),
+        ("/cadastro/incidente", "Cadastro"),
+        ("/eventos/novo", "Cadastro"),
+        ("/consulta", "Consulta"),
+        ("/consulta/incidente", "Consulta"),
+    ],
+)
+def test_side_menu_highlights_current_module(
+    client: TestClient, path: str, active: str
+) -> None:
     """Verifica o botão do menu e o módulo destacado em cada página.
 
     Args:
@@ -333,5 +372,5 @@ def test_side_menu_highlights_current_module(client: TestClient, path: str, acti
     """
     page = client.get(path).text
     assert 'id="botao-menu"' in page
-    menu = page[page.index('<dialog id="menu-lateral"'):page.index("</dialog>")]
+    menu = page[page.index('<dialog id="menu-lateral"') : page.index("</dialog>")]
     assert re.findall(r'aria-current="page">([^<]+)</a>', menu) == [active]

@@ -25,8 +25,8 @@ class EventAccess:
         """Consulta os modos disponíveis e os vínculos do fiscal com os eventos.
 
         O vínculo em TB_EVENTO_FISCAL dá acesso de equipe, e o indicador de
-        coordenação no mesmo vínculo permite editar e excluir. Os papéis
-        globais ativos em TB_FISCAL_ROLE liberam o modo elevado.
+        coordenação no mesmo vínculo permite editar. Os papéis globais ativos
+        em TB_FISCAL_ROLE liberam o modo elevado, o único que exclui eventos.
 
         Args:
             fiscal_id (int): Identificador do fiscal autenticado.
@@ -40,7 +40,9 @@ class EventAccess:
         """
         global_role = role if role in GLOBAL_ROLES else None
         with closing(EventHandler()) as handler:
-            active_roles, linked, accessible = handler.fetch_access(fiscal_id, global_role)
+            active_roles, linked, accessible = handler.fetch_access(
+                fiscal_id, global_role
+            )
 
         available = {DEFAULT_ROLE} | (active_roles & GLOBAL_ROLES.keys())
         if role not in available:
@@ -49,6 +51,9 @@ class EventAccess:
         return EventPermissions(
             roles={key: label for key, label in ROLES.items() if key in available},
             role=role,
-            team={int(event["ID_EVENTO"]): event["IC_COORDENACAO"] == 1 for event in linked},
+            team={
+                int(event["ID_EVENTO"]): event["IC_COORDENACAO"] == 1
+                for event in linked
+            },
             events=accessible,
         )

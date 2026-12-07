@@ -67,7 +67,11 @@ class RegistrationError(ValueError):
     """
 
     def __init__(
-        self, message: str, municipality: str | None = None, *, unavailable: bool = False
+        self,
+        message: str,
+        municipality: str | None = None,
+        *,
+        unavailable: bool = False,
     ) -> None:
         super().__init__(message)
         self.municipality = municipality
@@ -95,6 +99,9 @@ class EventFilters:
     def is_active(self) -> bool:
         """Indica se algum filtro foi informado.
 
+        Args:
+            None.
+
         Returns:
             bool: True quando há ao menos um filtro.
         """
@@ -106,9 +113,9 @@ class EventPermissions:
     """Reúne o modo em uso e o que o usuário pode fazer em cada evento.
 
     Todos os eventos podem ser consultados por qualquer usuário identificado.
-    Os fiscais da equipe registram incidentes, emissões e testes; o coordenador
-    do evento edita e exclui. No modo elevado (Administrador ou Desenvolvedor),
-    tudo vale para qualquer evento.
+    Os fiscais da equipe registram incidentes, emissões e testes, e o
+    coordenador do evento também o edita. No modo elevado (Administrador ou
+    Desenvolvedor), tudo vale para qualquer evento, e só ele exclui eventos.
 
     Args:
         roles (dict[str, str]): Identificadores e rótulos dos modos disponíveis.
@@ -130,6 +137,9 @@ class EventPermissions:
     @property
     def is_elevated(self) -> bool:
         """Indica se o modo Administrador ou Desenvolvedor está em uso.
+
+        Args:
+            None.
 
         Returns:
             bool: True no modo elevado.
@@ -161,12 +171,10 @@ class EventPermissions:
     def can_delete(self, event_id: int) -> bool:
         """Indica se o usuário pode excluir o evento.
 
-        A regra é a mesma da edição, mas fica separada para poder divergir.
-
         Args:
             event_id (int): Identificador do evento.
 
         Returns:
-            bool: True para o coordenador do evento ou no modo elevado.
+            bool: True no modo Administrador ou Desenvolvedor, em qualquer evento.
         """
-        return self.can_edit(event_id)
+        return self.is_elevated

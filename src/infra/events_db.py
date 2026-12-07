@@ -7,7 +7,6 @@ from sqlalchemy.engine import URL, make_url
 
 from src.config import DB_CFG
 from src.infra.db_handler import DbHandler
-from src.infra.logging_utils import log
 
 DATABASE_URL = os.environ.get("DATABASE_URL") or URL.create(
     "postgresql+psycopg",
@@ -47,10 +46,12 @@ class EventsDb(DbHandler):
     """
 
     def __init__(self) -> None:
-        # O log acumula os erros em memória, por isso cada handler tem o seu.
-        super().__init__(
-            "SC_EVENTOS",
-            log("appeventos_db", verbose={"error": True}, target_screen=True),
-            conninfo=conninfo(),
-            reuse_connection=False,
-        )
+        """Configura o handler para o esquema SC_EVENTOS, sem abrir conexão.
+
+        Args:
+            None.
+
+        Returns:
+            None.
+        """
+        super().__init__("SC_EVENTOS", conninfo=conninfo(), reuse_connection=False)

@@ -1,4 +1,4 @@
-{% extends "shared/query_layout.html" %}
+{% extends "query/layout.html" %}
 
 {# As chaves de status também compõem a classe CSS consulta-<status>. #}
 {% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
@@ -99,5 +99,5 @@
     <p>Nenhum evento cadastrado.</p>
     {% endif %}
 </section>
-{% if notice %}{% include "shared/notice_dialog.html" %}{% endif %}
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
 {% endblock %}

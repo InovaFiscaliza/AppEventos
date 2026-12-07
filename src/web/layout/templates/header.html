@@ -1,4 +1,4 @@
-{# As camadas externas são exigidas pelos temas em static/css. #}
+{# As camadas externas são exigidas pelos temas em layout/static/css. #}
 <header class="header">
     <div class="header-top conteudo-centralizado">
         <div class="header-content display-flex">
@@ -8,7 +8,7 @@
                             aria-haspopup="dialog" aria-controls="menu-lateral" aria-expanded="false"></button>
                     <div class="header-logo wf-header-brand">
                         <a class="application-name display-flex align-items-center full-height wf-header-link" href="{{ url_for('index') }}">
-                            <img class="app-logo wf-header-logo-mark" src="{{ url_for('static', path='img/anatel_icon.svg') }}" alt="Anatel">
+                            <img class="app-logo wf-header-logo-mark" src="{{ url_for('layout_static', path='img/anatel_icon.svg') }}" alt="Anatel">
                             <span>
                                 App Eventos
                                 <small class="font-size-xs font-regular">Fiscalização em Grandes Eventos</small>
@@ -22,8 +22,8 @@
                         <span>Tickets</span>
                     </nav>
 
-                    {% include "header/event_select.html" %}
-                    {% include "header/user_menu.html" %}
+                    {% include "layout/event_select.html" %}
+                    {% include "layout/user_menu.html" %}
                 </div>
             </div>
         </div>

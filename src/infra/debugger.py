@@ -31,9 +31,10 @@ def start_debugger() -> bool:
     if not FLAG_FILE.exists():
         return False
     try:
-        import debugpy
+        # Abrir o depurador é a finalidade deste módulo.
+        import debugpy  # noqa: T100
 
-        debugpy.listen(ADDRESS)
+        debugpy.listen(ADDRESS)  # noqa: T100
     except (ImportError, OSError, RuntimeError) as error:
         # Ex.: debugpy ausente, porta ocupada por outro processo ou testes em execução.
         logger.warning("Depurador não aberto: %s", error)

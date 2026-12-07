@@ -1,4 +1,4 @@
-{% extends "shared/registration_layout.html" %}
+{% extends "registration/layout.html" %}
 
 {# Com um evento de trabalho selecionado, o cadastro de evento fica bloqueado. #}
 {% set blocked = active_event_id is defined and active_event_id is not none %}
@@ -21,6 +21,6 @@
 {% set failure_title = "O evento não foi cadastrado" %}
 {% set confirmation_title = "Confirmar cadastro do evento" %}
 {% set confirmation_label = "Confirmar cadastro" %}
-{% include "shared/event_form.html" %}
+{% include "forms/event_form.html" %}
 {% endif %}
 {% endblock %}

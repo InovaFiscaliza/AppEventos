@@ -1,16 +1,15 @@
-"""Implement the PostgreSQL foundation for AppEventos domain handlers.
+"""Base de acesso ao PostgreSQL para os handlers de domínio do AppEventos.
 
-Keep connection ownership, transaction control, SQL composition, and CRUD in
-one base. Concrete handlers supply table metadata and domain operations;
-workers call those handlers instead of constructing SQL themselves.
+Concentra em uma única classe a posse da conexão, o controle de transações, a
+composição segura de SQL e o CRUD parametrizado. Os handlers concretos informam
+tabelas e operações do domínio; nenhuma outra camada monta SQL.
 """
 
-from __future__ import annotations
-
+import logging
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from hashlib import sha256
-from typing import TYPE_CHECKING, LiteralString, cast
+from typing import LiteralString, cast
 
 import psycopg
 from psycopg import sql
@@ -18,90 +17,86 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.pq import TransactionStatus
 from psycopg.rows import RowMaker, dict_row
 
-if TYPE_CHECKING:
-    from src.infra import logging_utils
-
+logger = logging.getLogger(__name__)
 
 DbRow = dict[str, object]
 DEFAULT_BATCH_SIZE = 1000
+_AGGREGATE_FUNCTIONS: dict[str, LiteralString] = {
+    "count": "COUNT",
+    "sum": "SUM",
+    "min": "MIN",
+    "max": "MAX",
+}
 
 
 class DbHandler:
-    """Provide PostgreSQL persistence for handlers that own a data domain.
+    """Dá aos handlers de domínio acesso parametrizado ao PostgreSQL.
 
-    The base manages sessions, transaction boundaries, and parameterized CRUD.
-    Subclasses expose methods named after domain operations and supply the
-    filters that identify each entity. Primary keys belong to the SQL schema.
-    Domain rules belong to concrete handlers.
+    A base cuida da sessão, das fronteiras de transação e do CRUD com valores
+    vinculados. As subclasses expõem métodos com nomes de operações do domínio e
+    informam os filtros que identificam cada registro. Chaves e restrições ficam no
+    esquema SQL; regras de negócio ficam nos handlers concretos.
 
-    Each instance owns one sequential session in one process. Connections are
-    opened on demand and may be retained between operations. Single statements
-    normally use autocommit; related writes use a caller-owned transaction.
-    Batch execution keeps all chunks in one transaction and also serves UPSERT
-    for a single row. Failed SQL and uncertain commits are never replayed.
+    Cada instância tem uma única sessão sequencial em um processo. A conexão é
+    aberta sob demanda e pode ser mantida entre operações. Comandos avulsos usam
+    autocommit; gravações relacionadas usam uma transação do chamador. Lotes
+    executam todas as partes em uma transação, inclusive o UPSERT de uma linha. SQL
+    que falhou e commits incertos nunca são repetidos.
 
-    Public methods control session lifecycle and transactions. Protected CRUD
-    supports subclasses; SQL builders and cursor management are implementation
-    details. Logging uses the caller's shared logger without managing its files.
+    Os métodos públicos controlam a sessão e as transações; o CRUD protegido serve
+    às subclasses; montagem de SQL e cursores são detalhes internos. As falhas vão
+    para o logger do módulo, sem SQL, valores ou dados de conexão.
 
     Attributes:
-        schema (str): Explicit, case-sensitive schema for structured CRUD.
-        log (logging_utils.log): Existing shared logger supplied by the caller.
-        reuse_connection (bool): Whether to retain idle sessions; initially True
-            unless overridden by the caller.
-        db_connection (psycopg.Connection[DbRow] | None): Owned session, initially
-            None. Do not replace it or control its transactions outside this API.
-        _conninfo (str): Private connection settings supplied by the caller;
-            never logged or persisted by this class.
-        _transaction_active (bool): Caller transaction ownership flag, initially
-            False; remains True after failure until explicit cleanup.
+        schema (str): Esquema explícito, com maiúsculas exatas, das tabelas.
+        reuse_connection (bool): Mantém a sessão ociosa entre operações.
+        db_connection (psycopg.Connection[DbRow] | None): Sessão própria, None até a
+            primeira conexão. Não a substitua nem controle suas transações por fora.
+        _conninfo (str): Parâmetros de conexão; nunca registrados no log.
+        _transaction_active (bool): Indica que a transação pertence ao chamador;
+            continua True após uma falha até a limpeza explícita.
     """
 
-    # Public session lifecycle and transaction control.
+    # --- Sessão e transações ---
 
     def __init__(
         self,
         schema: str,
-        log: logging_utils.log,
         *,
         conninfo: str,
         reuse_connection: bool = True,
     ) -> None:
-        """Configure a handler for one schema without connecting to PostgreSQL.
+        """Configura o handler para um esquema, sem conectar ao PostgreSQL.
 
-        Keep the database selected by conninfo separate from the schema used to
-        qualify tables. Validate settings before retaining them; opening a session
-        and checking database privileges are deferred to connect or the first SQL
-        operation. SQL constraints are defined only in PostgreSQL.
+        O banco vem do conninfo e o esquema qualifica as tabelas. Os parâmetros são
+        validados aqui; a conexão e as permissões só são conferidas em connect ou na
+        primeira operação.
 
         Args:
-            schema (str): Unqualified schema name with exact case.
-            log (logging_utils.log): Logger from src.infra.logging_utils.
-            conninfo (str): Libpq connection string with an explicit dbname.
-                Authentication may be supplied externally; this class never
-                creates credential files or logs the connection string.
-            reuse_connection (bool): Retain idle sessions between operations.
+            schema (str): Nome do esquema, com maiúsculas exatas.
+            conninfo (str): Parâmetros libpq com dbname explícito. Nunca são
+                registrados no log nem gravados em arquivo.
+            reuse_connection (bool): Mantém a sessão ociosa entre operações.
 
         Returns:
             None.
 
         Raises:
-            TypeError: If schema or conninfo is not a string at this API boundary.
-            ValueError: If the schema or connection string is invalid or dbname
-                is missing. Invalid connection details are not included in errors.
+            TypeError: Se schema ou conninfo não forem textos.
+            ValueError: Se o esquema ou os parâmetros forem inválidos ou faltar o
+                dbname. A mensagem não expõe os parâmetros.
         """
         if not isinstance(schema, str) or not isinstance(conninfo, str):
-            raise TypeError("Schema and conninfo must be strings.")
+            raise TypeError("O esquema e o conninfo devem ser textos.")
         if not schema:
-            raise ValueError("A schema name is required.")
+            raise ValueError("Informe o nome do esquema.")
         try:
             settings = conninfo_to_dict(conninfo)
         except psycopg.Error:
-            raise ValueError("Invalid PostgreSQL connection settings.") from None
+            raise ValueError("Parâmetros de conexão ao PostgreSQL inválidos.") from None
         if not settings.get("dbname"):
-            raise ValueError("An explicit PostgreSQL dbname is required.")
+            raise ValueError("Informe o dbname do PostgreSQL.")
         self.schema = schema
-        self.log = log
         self.reuse_connection = reuse_connection
         self._conninfo = conninfo
         self.db_connection: psycopg.Connection[DbRow] | None = None
@@ -109,48 +104,43 @@ class DbHandler:
 
     @property
     def in_transaction(self) -> bool:
-        """Report whether transaction completion belongs to the caller.
+        """Indica se a conclusão da transação cabe ao chamador.
 
-        This flag tracks handler ownership, not the server's current transaction
-        status. It becomes true before the first statement starts the transaction
-        and remains true after SQL failure so the caller still has to resolve it.
+        Reflete a posse pelo handler, não o estado no servidor: vale True antes do
+        primeiro comando e continua True após uma falha, até que o chamador a resolva.
 
         Args:
             None.
 
         Returns:
-            bool: True from begin_transaction until commit, rollback, or close,
-            including failed transactions that still require cleanup.
+            bool: True de begin_transaction até commit, rollback ou close, inclusive
+                em transações que falharam e ainda precisam de limpeza.
         """
         return self._transaction_active
 
     def connect(self) -> psycopg.Connection[DbRow]:
-        """Establish the owned session or reuse it without replacing its state.
+        """Abre a sessão própria ou reaproveita a existente.
 
-        Call explicitly to establish database access at startup, or let persistence
-        operations connect on demand. New sessions return dictionary rows and use
-        autocommit until begin_transaction changes their mode. Reuse checks local
-        closed/broken flags without running a health query. A lost session requires
-        explicit close; reconnecting here could discard locks or transaction state.
+        Pode ser chamado na inicialização; as operações também conectam sob demanda.
+        Sessões novas devolvem linhas como dicionários e usam autocommit até
+        begin_transaction. O reaproveitamento confere só os indicadores locais
+        (closed/broken), sem consulta ao banco. Uma sessão perdida exige close
+        explícito, pois reconectar aqui descartaria bloqueios ou a transação.
 
         Args:
             None.
 
         Returns:
-            psycopg.Connection[DbRow]: New or locally open session with dict rows, still owned
-            by the handler. Callers must not close it, execute SQL on it, or
-            change its transaction state directly. Reuse checks local connection
-            state without issuing a health query or reconnecting.
+            psycopg.Connection[DbRow]: Sessão nova ou aberta, ainda do handler. Não a
+                feche, não execute SQL nela nem mude sua transação diretamente.
 
         Raises:
-            psycopg.Error: If connection fails or the owned session was lost.
-                No automatic reconnection occurs; close explicitly to discard
-                lost session state before starting a new unit of work.
+            psycopg.Error: Se a conexão falhar ou a sessão tiver sido perdida.
         """
         if self.db_connection is not None:
             if self.db_connection.closed or self.db_connection.broken:
                 raise psycopg.OperationalError(
-                    "Database session lost; explicit close is required."
+                    "Sessão com o banco perdida; é preciso chamar close."
                 )
             return self.db_connection
         try:
@@ -160,27 +150,26 @@ class DbHandler:
                 row_factory=dict_row,
             )
         except psycopg.Error as error:
-            self._log_error("db_connect_failed", "connect", error)
+            self._log_error("connect", error)
             raise
         self.db_connection = connection
         return connection
 
     def close(self) -> None:
-        """Release the owned session and discard work that was not committed.
+        """Libera a sessão e descarta o que não foi confirmado.
 
-        Use when a handler is no longer needed or a failed session must be discarded.
-        Closing an open transaction abandons its pending writes. Local session and
-        ownership state are cleared even if closing raises. Calling close before
-        connecting, or more than once, has no effect.
+        Fechar uma transação aberta abandona suas gravações pendentes. O estado local é
+        limpo mesmo se o fechamento falhar. Chamar antes de conectar, ou mais de uma
+        vez, não tem efeito.
 
         Args:
             None.
 
         Returns:
-            None. Clears local session and transaction state even on failure.
+            None.
 
         Raises:
-            psycopg.Error: If releasing the session fails.
+            psycopg.Error: Se a liberação da sessão falhar.
         """
         try:
             if self.db_connection is not None:
@@ -190,60 +179,61 @@ class DbHandler:
             self._transaction_active = False
 
     def begin_transaction(self) -> None:
-        """Reserve one session for a group of writes completed by the caller.
+        """Reserva a sessão para um grupo de gravações concluído pelo chamador.
 
-        Disable autocommit and retain the connection even when connection reuse is
-        disabled. The driver sends BEGIN with the first SQL statement, rather than
-        here. Subsequent persistence helpers must leave commit and rollback to the
-        caller. Nested or unmanaged transactions are rejected.
+        Desliga o autocommit e mantém a conexão aberta mesmo sem reaproveitamento. O
+        driver envia o BEGIN com o primeiro comando. Transações aninhadas ou abertas
+        por fora são recusadas.
 
         Args:
             None.
 
         Returns:
-            None. Keeps the session open regardless of the reuse policy.
+            None.
 
         Raises:
-            RuntimeError: If a transaction is already owned or the session is busy.
-            psycopg.Error: If opening or configuring the connection fails.
+            RuntimeError: Se já houver transação própria ou a sessão estiver ocupada.
+            psycopg.Error: Se abrir ou configurar a conexão falhar.
         """
         if self.in_transaction:
-            raise RuntimeError("Nested explicit transactions are not supported.")
+            raise RuntimeError("Transações explícitas aninhadas não são suportadas.")
         connection = self.connect()
         if connection.info.transaction_status != TransactionStatus.IDLE:
-            raise RuntimeError("The session already has an unmanaged transaction.")
+            raise RuntimeError(
+                "A sessão já tem uma transação aberta por fora do handler."
+            )
         connection.autocommit = False
         self._transaction_active = True
 
     def commit(self) -> None:
-        """Persist the caller's transaction and return the session to idle use.
+        """Confirma a transação do chamador e devolve a sessão ao uso avulso.
 
-        Reject an already aborted transaction instead of treating its rollback as
-        a successful commit. After success, restore autocommit and close the session
-        when reuse is disabled. On failure, retain ownership state and propagate
-        the error; a lost reply does not establish whether PostgreSQL committed.
+        Uma transação abortada é recusada, em vez de ter o rollback tratado como
+        commit. Após o sucesso, religa o autocommit e fecha a sessão quando não há
+        reaproveitamento. Na falha, o estado é mantido e o erro propagado: uma resposta
+        perdida não indica se o PostgreSQL confirmou.
 
         Args:
             None.
 
         Returns:
-            None. Restores autocommit and applies the session reuse policy.
+            None.
 
         Raises:
-            RuntimeError: If no transaction is owned or it is aborted; rollback
-                is required instead. State is retained when commit fails.
-            psycopg.Error: If the session was lost or commit fails. The caller
-                must resolve an uncertain commit before repeating writes.
+            RuntimeError: Se não houver transação própria ou ela estiver abortada,
+                caso em que é preciso fazer rollback.
+            psycopg.Error: Se a sessão tiver sido perdida ou o commit falhar. O
+                chamador resolve o commit incerto antes de repetir gravações.
         """
         if not self.in_transaction:
-            raise RuntimeError("No explicit transaction to commit.")
+            raise RuntimeError("Não há transação explícita para confirmar.")
         connection = self.connect()
         if connection.info.transaction_status == TransactionStatus.INERROR:
-            raise RuntimeError("An aborted transaction requires rollback.")
+            raise RuntimeError("Uma transação abortada exige rollback.")
         try:
             connection.commit()
         except psycopg.Error as error:
-            self._log_error("db_execute_failed", "commit", error)
+            self._log_error("commit", error)
             raise
         connection.autocommit = True
         self._transaction_active = False
@@ -251,26 +241,24 @@ class DbHandler:
             self.close()
 
     def rollback(self) -> None:
-        """Discard the caller's pending writes and restore standalone execution.
+        """Descarta as gravações pendentes do chamador.
 
-        Use after a failed operation or when the entire unit of work must be
-        abandoned. A successful rollback restores autocommit and applies the reuse
-        policy. It does not reopen a lost connection or resolve whether an earlier
-        uncertain commit succeeded.
+        Use após uma falha ou quando toda a unidade de trabalho deve ser abandonada. O
+        sucesso religa o autocommit e aplica a regra de reaproveitamento. Não reabre
+        uma conexão perdida nem esclarece um commit anterior incerto.
 
         Args:
             None.
 
         Returns:
-            None. Restores autocommit and applies the session reuse policy.
+            None.
 
         Raises:
-            RuntimeError: If no explicit transaction is owned.
-            psycopg.Error: If rollback fails or the session is lost. Use close
-                to discard a lost session; do not assume a previous commit failed.
+            RuntimeError: Se não houver transação própria.
+            psycopg.Error: Se o rollback falhar ou a sessão tiver sido perdida.
         """
         if not self.in_transaction:
-            raise RuntimeError("No explicit transaction to roll back.")
+            raise RuntimeError("Não há transação explícita para desfazer.")
         connection = self.connect()
         connection.rollback()
         connection.autocommit = True
@@ -279,19 +267,21 @@ class DbHandler:
             self.close()
 
     @contextmanager
-    def _unit_of_work(self) -> Generator[None, None, None]:
-        """Keep compound domain writes atomic without completing a caller transaction.
+    def _unit_of_work(self) -> Generator[None]:
+        """Torna atômicas as gravações compostas sem concluir a transação do chamador.
+
+        Abre uma transação só quando não há outra; nesse caso, confirma ao final ou
+        desfaz se o bloco falhar. Dentro de uma transação do chamador, apenas participa
+        dela. Falhas no commit são propagadas, sem repetição nem rollback automático.
 
         Args:
             None.
 
         Returns:
-            Generator[None, None, None]: Context owning a transaction only when
-            none existed. Body failure rolls back only a self-owned transaction.
-            Commit failures propagate without an automatic replay or rollback.
+            Generator[None]: Contexto do bloco atômico.
 
         Raises:
-            Exception: Propagates the original operation or completion failure.
+            Exception: A falha original do bloco ou da conclusão.
         """
         owns_transaction = not self.in_transaction
         if owns_transaction:
@@ -303,86 +293,90 @@ class DbHandler:
                 try:
                     self.rollback()
                 except psycopg.Error as error:
-                    self._log_error("db_rollback_failed", "rollback", error)
+                    self._log_error("rollback", error)
             raise
         else:
             if owns_transaction:
                 self.commit()
 
     @contextmanager
-    def _savepoint(self) -> Generator[None, None, None]:
-        """Isolate optional writes so their failure keeps the transaction usable.
+    def _savepoint(self) -> Generator[None]:
+        """Isola gravações opcionais para que sua falha não invalide a transação.
 
-        Inside a caller transaction the block runs under a savepoint and joins
-        the caller's commit. Without one, _unit_of_work owns a short transaction,
-        which also keeps non-reusable sessions open until the block ends.
-        Failures roll back only the block and propagate to the caller.
+        Dentro de uma transação do chamador, o bloco roda sob um savepoint e participa
+        do commit dele. Sem transação, _unit_of_work abre uma curta. A falha desfaz só
+        o bloco e é propagada.
 
         Args:
             None.
 
         Returns:
-            Generator[None, None, None]: Context for the isolated block.
+            Generator[None]: Contexto do bloco isolado.
 
         Raises:
-            Exception: Propagates any failure raised inside the block.
+            Exception: Qualquer falha levantada dentro do bloco.
         """
         with self._unit_of_work():
             with self._cursor("savepoint") as cursor:
                 if cursor.connection.info.transaction_status == TransactionStatus.IDLE:
-                    # Start the server transaction so transaction() nests a
-                    # savepoint instead of committing on exit.
+                    # Inicia a transação no servidor para que transaction() crie
+                    # um savepoint, em vez de confirmar ao sair.
                     cursor.execute(sql.SQL("SELECT 1"))
             with self.connect().transaction():
                 yield
 
     def _setting_read(self, name: str) -> str:
-        """Read one PostgreSQL run-time parameter of the current session.
+        """Lê um parâmetro de execução do PostgreSQL na sessão atual.
 
         Args:
-            name (str): Parameter name, bound as a value.
+            name (str): Nome do parâmetro, vinculado como valor.
+
         Returns:
-            str: Current textual setting.
+            str: Valor atual, em texto.
+
         Raises:
-            psycopg.Error: If the parameter is unknown or the read fails.
+            psycopg.Error: Se o parâmetro não existir ou a leitura falhar.
         """
         rows = self._select_raw(sql.SQL("SELECT current_setting(%s) AS value"), (name,))
         return cast(str, rows[0]["value"])
 
     def _setting_write(self, name: str, value: str, *, local: bool = False) -> None:
-        """Set one PostgreSQL run-time parameter for the session or transaction.
+        """Altera um parâmetro de execução para a sessão ou a transação.
 
         Args:
-            name (str): Parameter name, bound as a value.
-            value (str): New textual setting.
-            local (bool): Limit the change to the current transaction.
+            name (str): Nome do parâmetro, vinculado como valor.
+            value (str): Novo valor, em texto.
+            local (bool): Limita a mudança à transação atual.
+
         Returns:
             None.
+
         Raises:
-            psycopg.Error: If the parameter or value is rejected.
+            psycopg.Error: Se o parâmetro ou o valor for recusado.
         """
         self._select_raw(sql.SQL("SELECT set_config(%s, %s, %s)"), (name, value, local))
 
     @contextmanager
-    def _local_setting(self, name: str, value: str) -> Generator[None, None, None]:
-        """Apply a transaction-local parameter to one block and restore it after.
+    def _local_setting(self, name: str, value: str) -> Generator[None]:
+        """Aplica um parâmetro local a um bloco e restaura o anterior ao final.
 
-        A local setting lasts until the transaction ends, so callers sharing an
-        outer transaction get the previous value back after a successful block.
-        After a failure the transaction is aborted and must be rolled back,
-        which already discards the setting; no restore is attempted then.
+        Um parâmetro local dura até o fim da transação; por isso, quem compartilha a
+        transação externa recebe de volta o valor anterior após o bloco. Se o bloco
+        falhar, a transação aborta e o rollback já descarta o valor, sem restauração.
 
         Args:
-            name (str): Parameter name.
-            value (str): Value used inside the block.
+            name (str): Nome do parâmetro.
+            value (str): Valor usado dentro do bloco.
+
         Returns:
-            Generator[None, None, None]: Context for the bounded block.
+            Generator[None]: Contexto do bloco.
+
         Raises:
-            RuntimeError: If no explicit transaction is active.
-            psycopg.Error: If reading or changing the parameter fails.
+            RuntimeError: Se não houver transação explícita.
+            psycopg.Error: Se ler ou alterar o parâmetro falhar.
         """
         if not self.in_transaction:
-            raise RuntimeError("Local settings require an explicit transaction.")
+            raise RuntimeError("Parâmetros locais exigem uma transação explícita.")
         previous = self._setting_read(name)
         self._setting_write(name, value, local=True)
         yield
@@ -390,24 +384,27 @@ class DbHandler:
 
     @staticmethod
     def _advisory_key(name: str) -> int:
-        """Derive the signed 64-bit advisory lock key of a stable name.
+        """Calcula a chave de 64 bits do advisory lock de um nome estável.
 
         Args:
-            name (str): Lock identity.
+            name (str): Identidade do bloqueio.
+
         Returns:
-            int: First eight SHA-256 bytes as a signed big-endian integer.
+            int: Primeiros oito bytes do SHA-256, como inteiro com sinal big-endian.
         """
         return int.from_bytes(sha256(name.encode()).digest()[:8], "big", signed=True)
 
     def _advisory_lock_try(self, name: str) -> bool:
-        """Try to take a session advisory lock without waiting.
+        """Tenta obter um advisory lock de sessão sem esperar.
 
         Args:
-            name (str): Lock identity shared by competing sessions.
+            name (str): Identidade compartilhada pelas sessões concorrentes.
+
         Returns:
-            bool: True when acquired by this session.
+            bool: True se esta sessão obteve o bloqueio.
+
         Raises:
-            psycopg.Error: If the lock call fails.
+            psycopg.Error: Se a chamada falhar.
         """
         rows = self._select_raw(
             sql.SQL("SELECT pg_try_advisory_lock(%s) AS acquired"),
@@ -416,14 +413,16 @@ class DbHandler:
         return bool(rows[0]["acquired"])
 
     def _advisory_unlock(self, name: str) -> bool:
-        """Release a session advisory lock held by this session.
+        """Libera um advisory lock de sessão desta sessão.
 
         Args:
-            name (str): Lock identity used to acquire it.
+            name (str): Identidade usada ao obter o bloqueio.
+
         Returns:
-            bool: False when this session did not hold the lock.
+            bool: False se esta sessão não tinha o bloqueio.
+
         Raises:
-            psycopg.Error: If the unlock call fails.
+            psycopg.Error: Se a chamada falhar.
         """
         rows = self._select_raw(
             sql.SQL("SELECT pg_advisory_unlock(%s) AS released"),
@@ -431,7 +430,7 @@ class DbHandler:
         )
         return bool(rows[0]["released"])
 
-    # Protected persistence operations for domain subclasses.
+    # --- Operações de persistência para os handlers ---
 
     def _select_row(
         self,
@@ -440,28 +439,28 @@ class DbHandler:
         *,
         columns: Sequence[str] | None = None,
     ) -> DbRow | None:
-        """Read one entity using the domain method's identifying filters.
+        """Lê um registro pelos filtros que o identificam.
 
-        The caller must identify at most one entity, by ID, composite key, or
-        another unique identity. The base neither duplicates nor discovers SQL
-        constraints. LIMIT 1 bounds the read; it does not verify uniqueness.
+        O chamador identifica no máximo um registro (ID, chave composta ou outra
+        identidade única). O LIMIT 1 limita a leitura, mas não confere a unicidade.
 
         Args:
-            table (str): Unqualified table name.
-            where (Mapping[str, object]): Nonempty identifying filters, using
-                the same operators as _select_batch. The caller owns uniqueness.
-            columns (Sequence[str] | None): Ordered projection; None selects all
-                columns through SELECT *.
+            table (str): Nome da tabela, sem esquema.
+            where (Mapping[str, object]): Filtros não vazios, com os operadores de
+                _select_batch. A unicidade é responsabilidade do chamador.
+            columns (Sequence[str] | None): Colunas, em ordem; None lê todas (SELECT *).
 
         Returns:
-            DbRow | None: Matching row with native values, or None if absent.
+            DbRow | None: Registro com os valores nativos, ou None se não existir.
 
         Raises:
-            ValueError: On empty or malformed filters, or invalid projection.
-            psycopg.Error: On query or session failure.
+            ValueError: Se os filtros estiverem vazios ou malformados, ou as colunas
+                forem inválidas.
+            TypeError: Se um operador receber um valor de tipo inadequado.
+            psycopg.Error: Se a consulta ou a sessão falhar.
         """
         if not where:
-            raise ValueError("Individual reads require explicit filters.")
+            raise ValueError("A leitura de um registro exige filtros explícitos.")
         rows = self._select_batch(table, where, columns=columns, limit=1)
         return rows[0] if rows else None
 
@@ -479,68 +478,69 @@ class DbHandler:
         distinct: bool = False,
         prefix_tables: bool = False,
     ) -> list[DbRow]:
-        """Read a filtered set of rows with quoted SQL identifiers.
+        """Lê as linhas que atendem aos filtros, com identificadores citados.
 
-        Read columns from one table, optionally joined to one related
-        table. Without order_by, result order is unspecified. The whole result is
-        collected into memory; this method does not stream rows or split the read
-        into execution chunks.
+        Lê colunas de uma tabela, opcionalmente unida a outra. Sem order_by, a ordem do
+        resultado é indefinida. Todo o resultado é carregado em memória.
 
         Args:
-            table (str): Unqualified table name.
-            where (Mapping[str, object] | None): AND filters documented by
-                self._build_where_clause; None reads without filters.
-            columns (Sequence[str] | Mapping[str, tuple[str, str]] | None): Root
-                columns, or output names mapped to (query table, column).
-                None selects all root columns through SELECT *.
-            order_by (Sequence[tuple[str, str]]): Root column/direction pairs; ASC
-                or DESC may include NULLS FIRST or NULLS LAST.
-            limit (int | None): Nonnegative maximum rows; zero returns no rows.
-            for_update (bool): Lock selected rows until the explicit caller
-                transaction ends. False performs an ordinary read.
-            join (tuple[str, str, str] | None): Optional INNER JOIN described as
-                (other table, root column, other column); PostgreSQL checks existence.
-            joined_where (Mapping[str, object] | None): AND filters on the joined
-                table; requires join. Filter syntax matches where.
-            distinct (bool): Remove duplicate projected rows in PostgreSQL;
-                cannot be combined with for_update.
-            prefix_tables (bool): With join and columns=None, return both table
-                stars using TABLE__COLUMN keys from result metadata.
+            table (str): Nome da tabela, sem esquema.
+            where (Mapping[str, object] | None): Filtros combinados com AND, no formato
+                de _build_where_clause; None lê sem filtro.
+            columns (Sequence[str] | Mapping[str, tuple[str, str]] | None): Colunas da
+                tabela principal, ou nomes de saída ligados a (tabela, coluna). None lê
+                todas as colunas da tabela principal (SELECT *).
+            order_by (Sequence[tuple[str, str]]): Pares coluna/direção da tabela
+                principal; ASC ou DESC, com NULLS FIRST ou NULLS LAST opcionais.
+            limit (int | None): Máximo de linhas, não negativo; zero não devolve nada.
+            for_update (bool): Bloqueia as linhas lidas até o fim da transação do
+                chamador. False faz uma leitura comum.
+            join (tuple[str, str, str] | None): INNER JOIN opcional, descrito como
+                (outra tabela, coluna da principal, coluna da outra).
+            joined_where (Mapping[str, object] | None): Filtros da tabela unida; exige
+                join e usa o mesmo formato de where.
+            distinct (bool): Remove linhas repetidas; não combina com for_update.
+            prefix_tables (bool): Com join e columns=None, devolve as colunas das duas
+                tabelas com chaves TABELA__COLUNA.
 
         Returns:
-            list[DbRow]: Matching rows keyed by column or output name, with native
-            values; an empty list when no rows match.
+            list[DbRow]: Linhas com chaves pelo nome da coluna ou de saída e valores
+                nativos; vazia quando nada atende aos filtros.
 
         Raises:
-            ValueError: On invalid names, filters, ordering, join, or limit.
-            RuntimeError: If for_update is requested without an explicit transaction.
-            psycopg.Error: On query or session failure.
+            ValueError: Se nomes, filtros, ordenação, join ou limite forem inválidos.
+            TypeError: Se um operador receber um valor de tipo inadequado.
+            RuntimeError: Se for_update for pedido sem transação explícita.
+            psycopg.Error: Se a consulta ou a sessão falhar.
         """
         if for_update and not self.in_transaction:
-            raise RuntimeError("FOR UPDATE requires an explicit transaction.")
+            raise RuntimeError("FOR UPDATE exige uma transação explícita.")
         if for_update and distinct:
-            raise ValueError("FOR UPDATE cannot lock DISTINCT rows.")
+            raise ValueError("FOR UPDATE não bloqueia linhas DISTINCT.")
         if joined_where and not join:
-            raise ValueError("Joined filters require a joined table.")
+            raise ValueError("Filtros da tabela unida exigem um join.")
         target = self._table_identifier(table)
         source: sql.Composable = target
-        # Aliases exist only with a JOIN, so single-table SQL stays unqualified.
+        # Apelidos só existem com JOIN; o SQL de uma tabela fica sem qualificação.
         tables: dict[str, str | None] = {table: None}
         if join:
             joined_table, root_column, joined_column = join
             if joined_table == table:
-                raise ValueError("A joined table must differ from the root table.")
+                raise ValueError("A tabela unida deve ser diferente da principal.")
             joined_target = self._table_identifier(joined_table)
             self._validate_columns((root_column,))
             self._validate_columns((joined_column,))
             tables = {table: "base", joined_table: "joined"}
             source = sql.SQL('{} AS "base" JOIN {} AS "joined" ON {} = {}').format(
-                target, joined_target,
+                target,
+                joined_target,
                 sql.Identifier("base", root_column),
                 sql.Identifier("joined", joined_column),
             )
         if prefix_tables and (not join or columns is not None):
-            raise ValueError("Prefixed table reads require a JOIN and no projection.")
+            raise ValueError(
+                "A leitura com prefixos exige JOIN e nenhuma coluna informada."
+            )
         projection: list[sql.Composable] = []
         if columns is None:
             aliases = tables.values() if prefix_tables else (tables[table],)
@@ -553,15 +553,16 @@ class DbHandler:
                 self._validate_columns(columns)
                 columns = {name: (table, name) for name in columns}
             if not columns:
-                raise ValueError("At least one field is required.")
+                raise ValueError("Informe ao menos uma coluna.")
             for output, (source_table, name) in columns.items():
                 if not output or source_table not in tables:
-                    raise ValueError("Projection must name a table of the query.")
+                    raise ValueError("Cada coluna deve indicar uma tabela da consulta.")
                 alias = tables[source_table]
                 self._validate_columns((name,))
                 field = sql.Identifier(alias, name) if alias else sql.Identifier(name)
                 projection.append(
-                    field if output == name
+                    field
+                    if output == name
                     else sql.SQL("{} AS {}").format(field, sql.Identifier(output))
                 )
         root_alias = tables[table]
@@ -575,15 +576,15 @@ class DbHandler:
             filters += joined_filters
             params += values
         query = (
-            sql.SQL("SELECT DISTINCT {} FROM {}" if distinct else "SELECT {} FROM {}").format(
-                sql.SQL(", ").join(projection), source
-            )
+            sql.SQL(
+                "SELECT DISTINCT {} FROM {}" if distinct else "SELECT {} FROM {}"
+            ).format(sql.SQL(", ").join(projection), source)
             + filters
         )
         query += self._build_order_by_clause(order_by, alias=root_alias)
         if limit is not None:
             if limit < 0:
-                raise ValueError("Limit must be a nonnegative integer.")
+                raise ValueError("O limite deve ser um inteiro não negativo.")
             query += sql.SQL(" LIMIT %s")
             params += (limit,)
         if for_update:
@@ -601,27 +602,27 @@ class DbHandler:
         longitude: float,
         latitude: float,
     ) -> tuple[object, float] | None:
-        """Read the nearest PostGIS point using spherical distance in meters.
+        """Lê o ponto PostGIS mais próximo, pela distância esférica em metros.
 
         Args:
-            table (str): Unqualified table name, resolved by the handler schema.
-            point_column (str): Non-null geometry point column in decimal degrees.
-            identity_column (str): Unique column used to identify and break ties.
-            longitude (float): Query longitude in decimal degrees.
-            latitude (float): Query latitude in decimal degrees.
+            table (str): Nome da tabela, resolvido pelo esquema do handler.
+            point_column (str): Coluna de geometria ponto, não nula, em graus decimais.
+            identity_column (str): Coluna única que identifica o ponto e desempata.
+            longitude (float): Longitude consultada, em graus decimais.
+            latitude (float): Latitude consultada, em graus decimais.
 
         Returns:
-            tuple[object, float] | None: Identity and distance in meters, or None
-            when the table is empty. The query point uses the stored point SRID.
+            tuple[object, float] | None: Identidade e distância em metros, ou None se a
+                tabela estiver vazia. O ponto consultado usa o SRID do ponto gravado.
 
         Raises:
-            ValueError: If column names are empty or repeated.
-            psycopg.Error: If spatial calculation or the database operation fails.
+            ValueError: Se os nomes de coluna estiverem vazios ou repetidos.
+            psycopg.Error: Se o cálculo espacial ou a consulta falhar.
         """
         self._validate_columns((point_column, identity_column))
         query = sql.SQL(
             'SELECT {identity} AS "IDENTITY", '
-            'public.ST_DistanceSphere({point}, public.ST_SetSRID('
+            "public.ST_DistanceSphere({point}, public.ST_SetSRID("
             'public.ST_MakePoint(%s, %s), public.ST_SRID({point}))) AS "DISTANCE" '
             'FROM {table} ORDER BY "DISTANCE" ASC, {identity} ASC LIMIT %s'
         ).format(
@@ -634,10 +635,6 @@ class DbHandler:
             return None
         return rows[0]["IDENTITY"], cast(float, rows[0]["DISTANCE"])
 
-    _AGGREGATE_FUNCTIONS: dict[str, LiteralString] = {
-        "count": "COUNT", "sum": "SUM", "min": "MIN", "max": "MAX"
-    }
-
     def _select_aggregate(
         self,
         table: str,
@@ -647,67 +644,75 @@ class DbHandler:
         month_buckets: Mapping[str, str] | None = None,
         where: Mapping[str, object] | None = None,
     ) -> list[DbRow]:
-        """Aggregate columns with a closed function vocabulary.
+        """Agrega colunas com um vocabulário fechado de funções.
 
-        Each aggregate may carry its own filter, written with the same mapping
-        syntax as where, so one scan can return several conditional counts and
-        sums. Month buckets are the only computed grouping key. This is not an
-        expression language: functions and output structure are checked before
-        SQL execution.
+        Cada agregação pode ter um filtro próprio, no mesmo formato de where, para que
+        uma única leitura devolva várias contagens e somas condicionais. O mês é a
+        única chave de agrupamento calculada. Não é uma linguagem de expressões:
+        funções e saídas são conferidas antes da execução.
 
         Args:
-            table (str): Unqualified table name.
-            aggregates (Mapping[str, tuple[str, str | None, Mapping[str, object] | None]]):
-                Output name mapped to (function, column, filter). Functions are
-                count, sum, min and max; column None is only valid for count(*).
-                An empty or None filter aggregates every selected row.
-            group_by (Sequence[str]): Grouping columns, returned by name.
-            month_buckets (Mapping[str, str] | None): Output name mapped to a
-                timestamp column grouped by the first day of its month (date).
-            where (Mapping[str, object] | None): Row filters applied before grouping.
+            table (str): Nome da tabela, sem esquema.
+            aggregates (Mapping[str, tuple[str, str | None, Mapping[str, object] |
+                None]]):
+                Nome de saída ligado a (função, coluna, filtro). As funções são count,
+                sum, min e max; coluna None só vale para count(*). Filtro vazio ou None
+                agrega todas as linhas selecionadas.
+            group_by (Sequence[str]): Colunas de agrupamento, devolvidas pelo nome.
+            month_buckets (Mapping[str, str] | None): Nome de saída ligado a uma coluna
+                de data e hora, agrupada pelo primeiro dia do mês.
+            where (Mapping[str, object] | None): Filtros aplicados antes do agrupamento.
 
         Returns:
-            list[DbRow]: One row per group, or one row when nothing is grouped.
-            SUM of integer columns is returned by PostgreSQL as Decimal.
+            list[DbRow]: Uma linha por grupo, ou uma linha sem agrupamento. O SUM de
+                colunas inteiras volta do PostgreSQL como Decimal.
 
         Raises:
-            ValueError: On unknown functions, empty columns or repeated outputs.
-            psycopg.Error: On query or session failure.
+            ValueError: Se a função for desconhecida ou as saídas, vazias ou repetidas.
+            psycopg.Error: Se a consulta ou a sessão falhar.
         """
         target = self._table_identifier(table)
         buckets = month_buckets or {}
         outputs = [*group_by, *buckets, *aggregates]
         if not aggregates or not all(outputs) or len(set(outputs)) != len(outputs):
-            raise ValueError("Aggregate outputs must be nonempty and unique.")
+            raise ValueError("As saídas da agregação devem ser não vazias e únicas.")
         if group_by:
             self._validate_columns(group_by)
         keys: list[sql.Composable] = [sql.Identifier(name) for name in group_by]
         projection = list(keys)
         for output, column in buckets.items():
             self._validate_columns((column,))
-            bucket = sql.SQL("date_trunc('month', {})::date").format(sql.Identifier(column))
+            bucket = sql.SQL("date_trunc('month', {})::date").format(
+                sql.Identifier(column)
+            )
             keys.append(bucket)
-            projection.append(sql.SQL("{} AS {}").format(bucket, sql.Identifier(output)))
+            projection.append(
+                sql.SQL("{} AS {}").format(bucket, sql.Identifier(output))
+            )
         params: list[object] = []
         for output, (function, column, condition) in aggregates.items():
-            name = self._AGGREGATE_FUNCTIONS.get(function)
+            name = _AGGREGATE_FUNCTIONS.get(function)
             if name is None or (column is None and function != "count"):
-                raise ValueError("Unsupported aggregate.")
+                raise ValueError("Agregação não suportada.")
             if column is not None:
                 self._validate_columns((column,))
             operand = sql.SQL("*") if column is None else sql.Identifier(column)
             expression = sql.SQL("{}({})").format(sql.SQL(name), operand)
             if condition:
-                # The builder emits " AND ..." predicates; TRUE anchors them.
+                # O construtor gera predicados " AND ..."; o TRUE serve de âncora.
                 predicate, values = self._build_where_clause(
                     condition, conjunction=True
                 )
                 expression += sql.SQL(" FILTER (WHERE TRUE{})").format(predicate)
                 params.extend(values)
-            projection.append(sql.SQL("{} AS {}").format(expression, sql.Identifier(output)))
+            projection.append(
+                sql.SQL("{} AS {}").format(expression, sql.Identifier(output))
+            )
         filters, values = self._build_where_clause(where or {})
         params.extend(values)
-        query = sql.SQL("SELECT {} FROM {}").format(sql.SQL(", ").join(projection), target)
+        query = sql.SQL("SELECT {} FROM {}").format(
+            sql.SQL(", ").join(projection), target
+        )
         query += filters
         if keys:
             query += sql.SQL(" GROUP BY {}").format(sql.SQL(", ").join(keys))
@@ -721,29 +726,28 @@ class DbHandler:
         skip_duplicates: bool = False,
         returning: Sequence[str] = (),
     ) -> DbRow | None:
-        """Persist one supplied record and optionally fetch its stored fields.
+        """Grava um registro e, se pedido, devolve campos gravados.
 
-        Bind values separately from column names and let PostgreSQL apply defaults
-        for omitted fields. Use returning to obtain generated IDs or other stored
-        values in the same statement. skip_duplicates suppresses only uniqueness
-        conflicts; it does not hide invalid data. An existing caller transaction
-        remains open until the caller commits or rolls back.
+        Os valores são vinculados à parte dos nomes de coluna, e o PostgreSQL aplica os
+        valores padrão dos campos omitidos. Use returning para obter IDs gerados no
+        mesmo comando. skip_duplicates ignora só conflitos de unicidade. Uma transação
+        do chamador continua aberta até ele confirmar ou desfazer.
 
         Args:
-            table (str): Unqualified table name.
-            data (Mapping[str, object]): Nonempty column/value mapping.
-            skip_duplicates (bool): Use ON CONFLICT DO NOTHING for uniqueness conflicts;
-                other constraint violations still raise.
-            returning (Sequence[str]): Ordered fields for RETURNING; empty
-                disables fetching. Never infer an ID from a sequence counter.
+            table (str): Nome da tabela, sem esquema.
+            data (Mapping[str, object]): Colunas e valores, não vazio.
+            skip_duplicates (bool): Usa ON CONFLICT DO NOTHING em conflitos de
+                unicidade; outras violações continuam levantando erro.
+            returning (Sequence[str]): Campos do RETURNING, em ordem; vazio não lê nada.
 
         Returns:
-            DbRow | None: Requested fields for the inserted row, or None when
-            no RETURNING was requested or a conflict skipped the insert.
+            DbRow | None: Campos pedidos do registro inserido, ou None sem RETURNING
+                ou quando um conflito pulou a inserção.
 
         Raises:
-            ValueError: On empty data or empty/repeated column names.
-            psycopg.Error: On insert or session failure.
+            ValueError: Se os dados estiverem vazios ou houver colunas vazias ou
+                repetidas.
+            psycopg.Error: Se a inserção ou a sessão falhar.
         """
         target = self._table_identifier(table)
         columns = tuple(data)
@@ -768,28 +772,27 @@ class DbHandler:
         skip_duplicates: bool = False,
         batch_size: int = DEFAULT_BATCH_SIZE,
     ) -> int:
-        """Persist homogeneous records as one atomic operation across all chunks.
+        """Grava registros com as mesmas colunas em uma operação atômica.
 
-        Use when records share a column set, even if their mapping order differs.
-        Align values to the first record before sending any writes. batch_size
-        bounds each executemany call; it does not introduce intermediate commits.
-        When the caller owns no transaction, the executor creates one for all chunks.
-        Otherwise, the caller remains responsible for commit or rollback.
+        Os valores são alinhados ao primeiro registro antes de qualquer gravação.
+        batch_size limita cada executemany, sem commits intermediários. Sem transação
+        do chamador, o executor abre uma para todas as partes.
 
         Args:
-            table (str): Unqualified table name.
-            data (Sequence[Mapping[str, object]]): Nonempty column/value mappings
-                with identical column sets; mapping insertion order may differ.
-            skip_duplicates (bool): Skip uniqueness conflicts with ON CONFLICT DO NOTHING.
-            batch_size (int): Positive parameter-row count per executemany call.
+            table (str): Nome da tabela, sem esquema.
+            data (Sequence[Mapping[str, object]]): Registros com o mesmo conjunto de
+                colunas, em qualquer ordem.
+            skip_duplicates (bool): Ignora conflitos de unicidade (ON CONFLICT DO
+                NOTHING).
+            batch_size (int): Quantidade positiva de registros por executemany.
 
         Returns:
-            int: Inserted row count, excluding skipped conflicts; zero for empty
-            input. Does not infer or return generated IDs from sequences.
+            int: Registros inseridos, sem os conflitos ignorados; zero sem dados.
 
         Raises:
-            ValueError: On empty/repeated columns, heterogeneous data, or chunk size.
-            psycopg.Error: On SQL, session, or self-owned commit failure.
+            ValueError: Se houver colunas vazias ou repetidas, registros diferentes
+                ou tamanho de lote inválido.
+            psycopg.Error: Se o SQL, a sessão ou o commit próprio falhar.
         """
         if not data:
             return 0
@@ -815,32 +818,32 @@ class DbHandler:
         increments: Mapping[str, int | float] | None = None,
         maximums: Mapping[str, object] | None = None,
     ) -> int:
-        """Update the entity identified by the domain method's explicit filters.
+        """Atualiza o registro identificado pelos filtros explícitos.
 
-        The caller must identify at most one entity and may include additional
-        conditions such as its expected status. The base does not inspect SQL
-        constraints or limit affected rows. Reuse the filtered set-update path
-        without completing a caller-owned transaction.
+        O chamador identifica no máximo um registro e pode acrescentar condições, como
+        a situação esperada. A base não limita as linhas afetadas; usa o mesmo caminho
+        de _update_batch, sem concluir a transação do chamador.
 
         Args:
-            table (str): Unqualified table name.
-            data (Mapping[str, object]): Replacement fields and values; may be
-                empty when another argument supplies an assignment.
-            where (Mapping[str, object]): Nonempty identifying filters. The caller
-                owns uniqueness; operators match _update_batch.
-            touch_field (str | None): Timestamp field set to CURRENT_TIMESTAMP.
-            increments (Mapping[str, int | float] | None): Numeric deltas, as in
-                self._update_batch.
-            maximums (Mapping[str, object] | None): Monotonic lower bounds, as in
-                self._update_batch.
+            table (str): Nome da tabela, sem esquema.
+            data (Mapping[str, object]): Campos e novos valores; pode ser vazio quando
+                outro argumento traz uma atribuição.
+            where (Mapping[str, object]): Filtros não vazios que identificam o registro.
+            touch_field (str | None): Campo de data e hora que recebe CURRENT_TIMESTAMP.
+            increments (Mapping[str, int | float] | None): Incrementos numéricos, como
+                em _update_batch.
+            maximums (Mapping[str, object] | None): Limites mínimos monotônicos, como
+                em _update_batch.
 
         Returns:
-            int: PostgreSQL's affected count, normally one or zero when absent
-                or when an additional condition does not match.
+            int: Linhas afetadas; normalmente 1, ou 0 se o registro não existir ou uma
+                condição adicional não for atendida.
 
         Raises:
-            ValueError: On missing/malformed filters or invalid assignments.
-            psycopg.Error: On update or session failure.
+            ValueError: Se os filtros faltarem ou estiverem malformados, ou se as
+                atribuições forem inválidas.
+            TypeError: Se um operador receber um valor de tipo inadequado.
+            psycopg.Error: Se a atualização ou a sessão falhar.
         """
         return self._update_batch(
             table,
@@ -861,34 +864,32 @@ class DbHandler:
         increments: Mapping[str, int | float] | None = None,
         maximums: Mapping[str, object] | None = None,
     ) -> int:
-        """Apply one set of assignments to every row matching a predicate.
+        """Aplica as mesmas atribuições a todas as linhas que atendem aos filtros.
 
-        This is a set-based UPDATE, not a list of different updates. Every column
-        receives at most one assignment kind; all values are bound parameters.
-        A nonempty filter is required, but the caller must still choose its
-        selectivity. All matched rows belong to one SQL statement and share the
-        caller's transaction when one is active.
+        É um UPDATE sobre um conjunto, não uma lista de atualizações diferentes. Cada
+        coluna recebe no máximo um tipo de atribuição, e todos os valores são
+        vinculados. Os filtros são obrigatórios, mas a seletividade é do chamador.
 
         Args:
-            table (str): Unqualified table name.
-            data (Mapping[str, object]): Columns and literal replacement values;
-                may be empty when another argument supplies an assignment.
-            where (Mapping[str, object]): Required, nonempty AND filters using
-                the shared suffix syntax; matching all rows is caller-owned.
-            touch_field (str | None): Declared column set to CURRENT_TIMESTAMP.
-            increments (Mapping[str, int | float] | None): Signed deltas added
-                atomically to numeric fields. Null database values remain null.
-            maximums (Mapping[str, object] | None): Values applied with GREATEST,
-                so a stored value only advances. PostgreSQL ignores NULL in
-                GREATEST: a null column takes the value and a null value keeps it.
+            table (str): Nome da tabela, sem esquema.
+            data (Mapping[str, object]): Colunas e novos valores; pode ser vazio quando
+                outro argumento traz uma atribuição.
+            where (Mapping[str, object]): Filtros obrigatórios combinados com AND.
+            touch_field (str | None): Coluna que recebe CURRENT_TIMESTAMP.
+            increments (Mapping[str, int | float] | None): Valores somados de forma
+                atômica a campos numéricos. Valores nulos no banco continuam nulos.
+            maximums (Mapping[str, object] | None): Valores aplicados com GREATEST, de
+                modo que o valor gravado só avança. O GREATEST ignora NULL: uma coluna
+                nula recebe o valor, e um valor nulo mantém a coluna.
 
         Returns:
-            int: Rows matched by PostgreSQL, including unchanged values.
+            int: Linhas encontradas pelo PostgreSQL, inclusive as que não mudaram.
 
         Raises:
-            ValueError: On missing filters, empty column names,
-                or a column assigned more than once.
-            psycopg.Error: On update or session failure.
+            ValueError: Se faltarem filtros ou atribuições, houver coluna vazia ou uma
+                coluna receber mais de uma atribuição.
+            TypeError: Se um operador receber um valor de tipo inadequado.
+            psycopg.Error: Se a atualização ou a sessão falhar.
         """
         target = self._table_identifier(table)
         increments = increments or {}
@@ -896,7 +897,7 @@ class DbHandler:
         touched = () if touch_field is None else (touch_field,)
         assigned = (*increments, *maximums, *data, *touched)
         if not where or not assigned:
-            raise ValueError("Update requires filters and at least one assignment.")
+            raise ValueError("A atualização exige filtros e ao menos uma atribuição.")
         self._validate_columns(assigned)
         templates: tuple[
             tuple[Mapping[str, object] | Sequence[str], LiteralString], ...
@@ -924,24 +925,23 @@ class DbHandler:
         table: str,
         where: Mapping[str, object],
     ) -> int:
-        """Delete the entity identified by the domain method's explicit filters.
+        """Apaga o registro identificado pelos filtros explícitos.
 
-        The caller must identify at most one entity, optionally with additional
-        conditions. The base does not inspect constraints or limit affected rows;
-        it delegates to the filtered set-delete path.
+        O chamador identifica no máximo um registro, com condições adicionais
+        opcionais. A base não limita as linhas afetadas e usa _delete_batch.
 
         Args:
-            table (str): Unqualified table name.
-            where (Mapping[str, object]): Nonempty identifying filters. The caller
-                owns uniqueness; operators match _delete_batch.
+            table (str): Nome da tabela, sem esquema.
+            where (Mapping[str, object]): Filtros não vazios que identificam o registro.
 
         Returns:
-            int: PostgreSQL's affected count, normally one or zero when absent
-                or when an additional condition does not match.
+            int: Linhas apagadas; normalmente 1, ou 0 se o registro não existir ou uma
+                condição adicional não for atendida.
 
         Raises:
-            ValueError: On missing or malformed filters.
-            psycopg.Error: On delete or session failure.
+            ValueError: Se os filtros faltarem ou estiverem malformados.
+            TypeError: Se um operador receber um valor de tipo inadequado.
+            psycopg.Error: Se a exclusão ou a sessão falhar.
         """
         return self._delete_batch(table, where)
 
@@ -950,46 +950,45 @@ class DbHandler:
         table: str,
         where: Mapping[str, object],
     ) -> int:
-        """Remove all rows matching an explicit set of supported filters.
+        """Apaga todas as linhas que atendem a filtros explícitos.
 
-        Use for deliberate set deletion rather than primary-key entity removal.
-        An empty filter is rejected, but nonempty filters can still match every row;
-        the caller owns that selection. PostgreSQL executes one DELETE statement,
-        with no per-row commits or implicit completion of an outer transaction.
+        Filtros vazios são recusados, mas filtros não vazios ainda podem atender a
+        todas as linhas: a seleção é do chamador. Executa um único DELETE, sem commits
+        por linha nem conclusão da transação externa.
 
         Args:
-            table (str): Unqualified table name.
-            where (Mapping[str, object]): Required nonempty AND filters; the
-                caller remains responsible for their selectivity.
+            table (str): Nome da tabela, sem esquema.
+            where (Mapping[str, object]): Filtros obrigatórios combinados com AND.
 
         Returns:
-            int: Number of deleted rows; zero if no rows match.
+            int: Linhas apagadas; zero se nenhuma atender.
 
         Raises:
-            ValueError: On missing filters or invalid filter structure.
-            psycopg.Error: On delete or session failure.
+            ValueError: Se faltarem filtros ou eles estiverem malformados.
+            TypeError: Se um operador receber um valor de tipo inadequado.
+            psycopg.Error: Se a exclusão ou a sessão falhar.
         """
         if not where:
-            raise ValueError("Delete requires explicit filters.")
+            raise ValueError("A exclusão exige filtros explícitos.")
         target = self._table_identifier(table)
         filters, params = self._build_where_clause(where)
         return self._execute(sql.SQL("DELETE FROM {}").format(target) + filters, params)
 
     def _delete_all(self, table: str) -> int:
-        """Delete every row of a table as an explicit full rebuild step.
+        """Apaga todas as linhas de uma tabela, como etapa explícita de recarga.
 
-        Separate from _delete_batch so an empty filter can never become a global
-        delete by accident. Uses DELETE rather than TRUNCATE so concurrent
-        readers are not blocked and the caller's transaction can still roll back.
+        Fica separado de _delete_batch para que um filtro vazio nunca vire uma exclusão
+        total por engano. Usa DELETE, e não TRUNCATE, para não bloquear leitores
+        concorrentes e permitir o rollback da transação do chamador.
 
         Args:
-            table (str): Unqualified table name.
+            table (str): Nome da tabela, sem esquema.
 
         Returns:
-            int: Number of deleted rows.
+            int: Linhas apagadas.
 
         Raises:
-            psycopg.Error: On delete or session failure.
+            psycopg.Error: Se a exclusão ou a sessão falhar.
         """
         target = self._table_identifier(table)
         return self._execute(sql.SQL("DELETE FROM {}").format(target))
@@ -1002,29 +1001,29 @@ class DbHandler:
         conflict_columns: Sequence[str],
         touch_field: str | None = None,
     ) -> int:
-        """Insert one record or update the record matching its conflict columns.
+        """Insere um registro ou atualiza o que tem as mesmas colunas de conflito.
 
-        Use when an entity may already exist and its unique identity is known.
-        Non-key supplied fields are replaced on conflict; omitted fields are left
-        unchanged in that update. Delegate one record to _upsert_batch so conflict
-        rules and transaction handling stay identical to the multi-record path.
-        A key-only conflict performs no update unless touch_field is requested.
+        Use quando o registro pode já existir e sua identidade única é conhecida. Em
+        conflito, os campos informados fora da chave são substituídos e os omitidos
+        ficam como estão. Delega a _upsert_batch, com as mesmas regras de conflito e de
+        transação. Um conflito só com a chave não atualiza nada, salvo com touch_field.
 
         Args:
-            table (str): Unqualified table name.
-            data (Mapping[str, object]): Nonempty inserted column/value mapping.
-            conflict_columns (Sequence[str]): Explicit inserted conflict columns backed
-                by a unique constraint or inferable unique index.
-            touch_field (str | None): Non-key timestamp column updated on conflict.
+            table (str): Nome da tabela, sem esquema.
+            data (Mapping[str, object]): Colunas e valores inseridos, não vazio.
+            conflict_columns (Sequence[str]): Colunas inseridas cobertas por uma
+                restrição ou um índice único.
+            touch_field (str | None): Coluna de data e hora, fora da chave, atualizada
+                no conflito.
 
         Returns:
-            int: One row inserted/updated, or zero when an existing key-only
-            record is skipped by DO NOTHING.
-            Does not use MariaDB's two-affected-rows convention.
+            int: 1 quando o registro foi inserido ou atualizado, ou 0 quando um
+                registro só com a chave foi ignorado pelo DO NOTHING.
 
         Raises:
-            ValueError: On invalid data structure or conflict keys.
-            psycopg.Error: On conflict-target, constraint, SQL, or session failure.
+            ValueError: Se os dados ou as colunas de conflito forem inválidos.
+            psycopg.Error: Se o alvo do conflito, uma restrição, o SQL ou a sessão
+                falhar.
         """
         return self._upsert_batch(
             table=table,
@@ -1042,33 +1041,32 @@ class DbHandler:
         touch_field: str | None = None,
         batch_size: int = DEFAULT_BATCH_SIZE,
     ) -> int:
-        """Insert records and resolve declared uniqueness conflicts in one unit.
+        """Insere registros e resolve os conflitos de unicidade em uma operação.
 
-        Build ON CONFLICT from conflict_columns, which must be inserted columns
-        backed by an actual PostgreSQL unique key or inferable index. On conflict,
-        replace supplied non-key fields and optionally update touch_field. If no
-        update assignments exist, use DO NOTHING. Repeated identities in the input
-        are processed in input order. All execution chunks share one transaction;
-        failures do not produce a partial success count.
+        O ON CONFLICT usa conflict_columns, que precisam ser colunas inseridas cobertas
+        por uma chave ou um índice único. Em conflito, substitui os campos informados
+        fora da chave e, se pedido, atualiza touch_field; sem atribuições, usa DO
+        NOTHING. Identidades repetidas são processadas na ordem recebida. Todas as
+        partes compartilham uma transação, sem contagem parcial em caso de falha.
 
         Args:
-            table (str): Unqualified table name.
-            data (Sequence[Mapping[str, object]]): Rows with identical column
-                sets. Mapping insertion order may differ; values are aligned
-                using the first row's explicit column order.
-            conflict_columns (Sequence[str]): Nonempty ordered columns backed by
-                a unique constraint or inferable index; all must appear in data.
-            touch_field (str | None): Non-key timestamp column updated on conflict.
-            batch_size (int): Positive executemany chunk size.
+            table (str): Nome da tabela, sem esquema.
+            data (Sequence[Mapping[str, object]]): Registros com o mesmo conjunto de
+                colunas, alinhados pela ordem do primeiro.
+            conflict_columns (Sequence[str]): Colunas, em ordem, cobertas por uma
+                restrição ou um índice único; todas precisam estar nos dados.
+            touch_field (str | None): Coluna de data e hora, fora da chave, atualizada
+                no conflito.
+            batch_size (int): Quantidade positiva de registros por executemany.
 
         Returns:
-            int: Total rows affected, excluding conflicts skipped by DO NOTHING;
-            zero for empty input. All chunks share one transaction.
+            int: Linhas afetadas, sem os conflitos ignorados pelo DO NOTHING; zero sem
+                dados.
 
         Raises:
-            ValueError: On heterogeneous/invalid data structure, conflict keys,
-                or chunk size.
-            psycopg.Error: On SQL, session, or self-owned commit failure.
+            ValueError: Se os dados, as colunas de conflito ou o tamanho do lote
+                forem inválidos.
+            psycopg.Error: Se o SQL, a sessão ou o commit próprio falhar.
         """
         if not data:
             return 0
@@ -1078,7 +1076,7 @@ class DbHandler:
         query = self._build_insert_query(target, columns)
         self._validate_columns(conflict_columns)
         if not set(conflict_columns).issubset(columns):
-            raise ValueError("Conflict keys must be included in inserted columns.")
+            raise ValueError("As colunas de conflito devem estar entre as inseridas.")
         updates = [
             sql.SQL("{} = EXCLUDED.{}").format(
                 sql.Identifier(name), sql.Identifier(name)
@@ -1089,7 +1087,7 @@ class DbHandler:
         if touch_field is not None:
             self._validate_columns((touch_field,))
             if touch_field in conflict_columns:
-                raise ValueError("Conflict keys cannot be touched.")
+                raise ValueError("Uma coluna de conflito não pode ser o touch_field.")
             updates.append(
                 sql.SQL("{} = CURRENT_TIMESTAMP").format(sql.Identifier(touch_field))
             )
@@ -1112,30 +1110,32 @@ class DbHandler:
         returning: Sequence[str],
         touch_field: str | None = None,
     ) -> DbRow:
-        """Synchronize one record identified by a case-insensitive text column.
+        """Sincroniza um registro identificado por texto, sem distinguir maiúsculas.
 
-        Insert the record, or replace every supplied field of the row whose
-        LOWER(conflict_column) matches. A row already equal to the data is neither
-        rewritten nor touched. The requested fields are returned in all three
-        cases. Join the caller transaction or own one for the whole operation.
+        Insere o registro ou substitui todos os campos informados da linha cujo
+        LOWER(conflict_column) coincide. Uma linha já igual aos dados não é regravada
+        nem tocada. Os campos pedidos são devolvidos nos três casos. Participa da
+        transação do chamador ou abre uma para toda a operação.
 
         Args:
-            table (str): Unqualified table name.
-            data (Mapping[str, object]): Nonempty column/value mapping, including
-                a string in conflict_column.
-            conflict_column (str): Text column backed by a unique index on
-                LOWER(column).
-            returning (Sequence[str]): Nonempty ordered fields to return.
-            touch_field (str | None): Timestamp column, absent from data, set to
-                the transaction time when an existing row changes.
+            table (str): Nome da tabela, sem esquema.
+            data (Mapping[str, object]): Colunas e valores, não vazio, com um texto em
+                conflict_column.
+            conflict_column (str): Coluna de texto coberta por um índice único em
+                LOWER(coluna).
+            returning (Sequence[str]): Campos devolvidos, em ordem, não vazio.
+            touch_field (str | None): Coluna de data e hora, ausente dos dados, que
+                recebe o horário da transação quando uma linha existente muda.
 
         Returns:
-            DbRow: Requested fields of the inserted, updated, or unchanged row.
+            DbRow: Campos pedidos da linha inserida, atualizada ou inalterada.
 
         Raises:
-            ValueError: On invalid columns or a missing or non-string conflict value.
-            RuntimeError: If an unchanged row is not visible to the transaction.
-            psycopg.Error: On conflict-target, constraint, SQL, or session failure.
+            ValueError: Se as colunas forem inválidas.
+            TypeError: Se o valor de conflict_column faltar ou não for texto.
+            RuntimeError: Se a linha inalterada não estiver visível na transação.
+            psycopg.Error: Se o alvo do conflito, uma restrição, o SQL ou a sessão
+                falhar.
         """
         target = self._table_identifier(table)
         columns = tuple(data)
@@ -1143,23 +1143,26 @@ class DbHandler:
         self._validate_columns(returning)
         key = data.get(conflict_column)
         if not isinstance(key, str):
-            raise ValueError("The conflict column requires a string value.")
+            raise TypeError("A coluna de conflito exige um valor de texto.")
         updates = [
-            sql.SQL("{0} = EXCLUDED.{0}").format(sql.Identifier(name)) for name in columns
+            sql.SQL("{0} = EXCLUDED.{0}").format(sql.Identifier(name))
+            for name in columns
         ]
         if touch_field is not None:
             self._validate_columns((touch_field,))
             if touch_field in data:
-                raise ValueError("The touch field cannot be part of the data.")
+                raise ValueError("O touch_field não pode estar entre os dados.")
             updates.append(
                 sql.SQL("{} = CURRENT_TIMESTAMP").format(sql.Identifier(touch_field))
             )
         current_columns = sql.SQL(", ").join(
             sql.Identifier("current", name) for name in columns
         )
-        returned = sql.SQL(", ").join(sql.Identifier("current", name) for name in returning)
-        # Existing rows are updated in place: an INSERT, even one that ends in
-        # ON CONFLICT, draws the identity default and leaves a gap in the sequence.
+        returned = sql.SQL(", ").join(
+            sql.Identifier("current", name) for name in returning
+        )
+        # Linhas existentes são atualizadas no lugar: um INSERT, mesmo que termine
+        # em ON CONFLICT, consome a sequência da identidade e deixa um buraco.
         update_query = sql.SQL(
             "UPDATE {} AS current SET {} WHERE lower({}) = lower(%s)"
             " AND ({}) IS DISTINCT FROM ({}) RETURNING {}"
@@ -1167,7 +1170,7 @@ class DbHandler:
             target,
             sql.SQL(", ").join(
                 [sql.SQL("{} = %s").format(sql.Identifier(name)) for name in columns]
-                + updates[len(columns):]
+                + updates[len(columns) :]
             ),
             sql.Identifier(conflict_column),
             current_columns,
@@ -1197,18 +1200,18 @@ class DbHandler:
                     table, {f"{conflict_column}__lower_eq": key}, columns=returning
                 )
             if row is None:
-                # Only a new key reaches the INSERT. ON CONFLICT still covers a
-                # concurrent insert of the same key between the read and here.
+                # Só uma chave nova chega ao INSERT. O ON CONFLICT ainda cobre a
+                # inserção concorrente da mesma chave entre a leitura e este ponto.
                 with self._cursor("upsert") as cursor:
                     cursor.execute(insert_query, values)
                     row = cursor.fetchone()
             if row is None:
-                # The conflict locked the unchanged row, so it cannot vanish here.
+                # O conflito bloqueou a linha inalterada, que não pode sumir aqui.
                 row = self._select_row(
                     table, {f"{conflict_column}__lower_eq": key}, columns=returning
                 )
             if row is None:
-                raise RuntimeError("The synchronized row is not visible.")
+                raise RuntimeError("A linha sincronizada não está visível.")
             return row
 
     def _select_raw(
@@ -1218,44 +1221,46 @@ class DbHandler:
         *,
         table_prefixes: Sequence[str] = (),
     ) -> list[DbRow]:
-        """Read a developer-owned query that does not fit single-table selection.
+        """Executa uma consulta escrita pelo handler, para o que o CRUD não cobre.
 
-        Use from domain handlers for JOINs, aggregates, CTEs, or explicit projections.
-        The handler is responsible for composing identifiers and choosing aliases.
-        PostgreSQL validates table and column existence. Bind external values
-        through params. Fetch all rows and close the cursor without changing the
-        caller's transaction ownership.
+        Use nos handlers de domínio para JOINs, agregações ou CTEs. O handler compõe os
+        identificadores e escolhe os apelidos; valores externos vão sempre em params.
+        Lê todas as linhas e fecha o cursor sem mudar a posse da transação.
 
         Args:
-            query (sql.SQL | sql.Composed): Developer-owned SELECT, including explicit
-                JOINs or aggregates. Never compose SQL from untrusted strings.
-            params (Sequence[object]): Values bound to placeholders, in order.
-            table_prefixes (Sequence[str]): Optional output prefixes for ordered
-                table-star groups. Names come from result column origins, without
-                a catalog query; values retain native driver types.
+            query (sql.SQL | sql.Composed): SELECT composto com psycopg.sql. Nunca o
+                monte a partir de textos não confiáveis.
+            params (Sequence[object]): Valores dos marcadores, em ordem.
+            table_prefixes (Sequence[str]): Prefixos opcionais para os grupos de
+                colunas de cada tabela, na ordem do resultado.
 
         Returns:
-            list[DbRow]: Rows keyed by exact column names or aliases; empty
-            when no rows match. Values retain the driver's Python types.
+            list[DbRow]: Linhas com chaves pelo nome exato da coluna ou do apelido;
+                vazia quando nada atende.
 
         Raises:
-            ValueError: If prefixed output groups do not match result metadata.
-            psycopg.Error: On execution or session failure.
+            ValueError: Se os grupos prefixados não corresponderem ao resultado.
+            psycopg.Error: Se a execução ou a sessão falhar.
         """
         with self._cursor("select") as cursor:
             if table_prefixes:
+
                 def prefixed_row(cursor: psycopg.Cursor[DbRow]) -> RowMaker[DbRow]:
-                    """Name contiguous table-star groups from result metadata.
+                    """Nomeia as colunas de cada tabela pelos metadados do resultado.
 
                     Args:
-                        cursor (psycopg.Cursor[DbRow]): Executed SELECT cursor.
+                        cursor (psycopg.Cursor[DbRow]): Cursor do SELECT executado.
+
                     Returns:
-                        RowMaker[DbRow]: Native values keyed by TABLE__COLUMN.
+                        RowMaker[DbRow]: Valores nativos com chaves TABELA__COLUNA.
+
                     Raises:
-                        ValueError: If the result differs from the requested groups.
+                        ValueError: Se o resultado não corresponder aos grupos pedidos.
                     """
                     if cursor.pgresult is None or cursor.description is None:
-                        raise ValueError("Prefixed reads require column metadata.")
+                        raise ValueError(
+                            "A leitura com prefixos exige os metadados das colunas."
+                        )
                     origins = [
                         cursor.pgresult.ftable(i)
                         for i in range(len(cursor.description))
@@ -1264,7 +1269,9 @@ class DbHandler:
                     prefixes = dict(zip(sources, table_prefixes, strict=True))
                     names = [
                         f"{prefixes[origin]}__{column.name}"
-                        for origin, column in zip(origins, cursor.description, strict=True)
+                        for origin, column in zip(
+                            origins, cursor.description, strict=True
+                        )
                     ]
                     return lambda values: dict(zip(names, values, strict=True))
 
@@ -1277,24 +1284,22 @@ class DbHandler:
         query: sql.SQL | sql.Composed,
         params: Sequence[object] = (),
     ) -> int:
-        """Run one developer-owned statement and report PostgreSQL's row count.
+        """Executa um comando e devolve a contagem de linhas do PostgreSQL.
 
-        Provide the execution path for structured writes and domain-specific SQL.
-        Identifier validation belongs to its builder or handler; values remain bound
-        through params. Outside an explicit transaction, the statement uses the
-        session's autocommit mode. Inside one, both success and failure leave
-        transaction completion to the caller.
+        É o caminho de execução das gravações estruturadas e do SQL específico dos
+        handlers. Os valores vão em params. Fora de uma transação explícita, o comando
+        usa o autocommit; dentro dela, sucesso e falha deixam a conclusão ao chamador.
 
         Args:
-            query (sql.SQL | sql.Composed): Developer-owned statement. Do not send
-                BEGIN/COMMIT/ROLLBACK or change session transaction settings here.
-            params (Sequence[object]): Placeholder values in order.
+            query (sql.SQL | sql.Composed): Comando composto. Não envie BEGIN, COMMIT
+                ou ROLLBACK nem altere a transação da sessão por aqui.
+            params (Sequence[object]): Valores dos marcadores, em ordem.
 
         Returns:
-            int: Driver rowcount, or -1 if the statement has no row count.
+            int: Contagem do driver, ou -1 se o comando não tiver contagem.
 
         Raises:
-            psycopg.Error: On execution or session failure.
+            psycopg.Error: Se a execução ou a sessão falhar.
         """
         with self._cursor("execute") as cursor:
             cursor.execute(query, params)
@@ -1307,29 +1312,27 @@ class DbHandler:
         *,
         batch_size: int = DEFAULT_BATCH_SIZE,
     ) -> int:
-        """Run parameter sets in bounded chunks with one transaction boundary.
+        """Executa conjuntos de parâmetros em partes, dentro de uma transação.
 
-        Create one transaction around all chunks when the caller owns none, so a
-        later failure rolls back earlier chunks. If a caller transaction is active,
-        use it directly without a separate commit, rollback, or savepoint. A failure
-        then propagates for the caller to resolve. batch_size controls transmission
-        chunks, not durability boundaries. Empty input performs no SQL.
+        Sem transação do chamador, abre uma para todas as partes, de modo que uma falha
+        desfaz as anteriores. Com transação do chamador, usa-a diretamente, e a falha é
+        propagada para ele resolver. batch_size controla o envio, não a durabilidade.
+        Sem valores, nada é executado.
 
         Args:
-            query (sql.SQL | sql.Composed): Trusted statement with ordered placeholders.
-            values (Sequence[Sequence[object]]): One parameter sequence per row.
-            batch_size (int): Positive number of parameter rows per executemany.
+            query (sql.SQL | sql.Composed): Comando confiável com marcadores em ordem.
+            values (Sequence[Sequence[object]]): Uma sequência de parâmetros por linha.
+            batch_size (int): Quantidade positiva de linhas por executemany.
 
         Returns:
-            int: Sum of affected rows; zero for an empty batch. A failed batch
-            returns no count and rolls back all batches only when self-owned.
+            int: Soma das linhas afetadas; zero sem valores.
 
         Raises:
-            ValueError: On invalid batch size.
-            psycopg.Error: On execution, session, or self-owned commit failure.
+            ValueError: Se o tamanho do lote for inválido.
+            psycopg.Error: Se a execução, a sessão ou o commit próprio falhar.
         """
         if batch_size < 1:
-            raise ValueError("Batch size must be a positive integer.")
+            raise ValueError("O tamanho do lote deve ser um inteiro positivo.")
         if not values:
             return 0
         with self._cursor("executemany") as cursor:
@@ -1345,59 +1348,61 @@ class DbHandler:
                     affected += cursor.rowcount
                 return affected
 
-    # Internal SQL construction and validation.
+    # --- Montagem e validação do SQL ---
 
     def _prepare_batch_values(
         self,
         rows: Sequence[Mapping[str, object]],
     ) -> list[tuple[object, ...]]:
-        """Align each record to the first record's INSERT placeholder order.
+        """Alinha cada registro à ordem de colunas do primeiro.
 
-        Check every record's column set before execution so differing dictionary
-        order cannot associate a value with the wrong column. Values are preserved
-        without conversion. Callers handle empty input before invoking this helper;
-        column structure is checked when the shared statement is built.
+        Confere o conjunto de colunas de todos os registros antes da execução, para que
+        uma ordem diferente de chaves nunca associe um valor à coluna errada. Os
+        valores não são convertidos.
 
         Args:
-            rows (Sequence[Mapping[str, object]]): Nonempty row sequence with
-                identical column sets and potentially different mapping order.
+            rows (Sequence[Mapping[str, object]]): Registros, não vazios, com o mesmo
+                conjunto de colunas.
 
         Returns:
-            list[tuple[object, ...]]: Parameter tuples aligned to the first row.
+            list[tuple[object, ...]]: Parâmetros alinhados ao primeiro registro.
 
         Raises:
-            ValueError: If any row has a different column set.
+            ValueError: Se algum registro tiver outro conjunto de colunas.
         """
         columns = tuple(rows[0])
         column_set = set(columns)
         if any(set(row) != column_set for row in rows):
-            raise ValueError("Batch rows must have identical column sets.")
+            raise ValueError("Os registros do lote devem ter as mesmas colunas.")
         return [tuple(row[name] for name in columns) for row in rows]
 
     def _table_identifier(self, table: str) -> sql.Identifier:
-        """Qualify a literal table name without duplicating the SQL schema.
+        """Qualifica o nome da tabela com o esquema.
 
         Args:
-            table (str): Unqualified table name. SCHEMA_<TABLE> overrides the
-                handler's default schema for cross-schema source reads.
+            table (str): Nome da tabela, sem esquema. Um atributo SCHEMA_<TABELA> no
+                handler substitui o esquema padrão, para leituras em outro esquema.
+
         Returns:
-            sql.Identifier: Quoted schema and table; PostgreSQL checks existence.
+            sql.Identifier: Esquema e tabela citados; o PostgreSQL confere a existência.
         """
         return sql.Identifier(getattr(self, f"SCHEMA_{table}", self.schema), table)
 
     @staticmethod
     def _validate_columns(columns: Sequence[str]) -> None:
-        """Require a nonempty column sequence without repeated assignments.
+        """Exige colunas não vazias e sem repetição.
 
         Args:
-            columns (Sequence[str]): Column names in SQL order.
+            columns (Sequence[str]): Nomes das colunas, na ordem do SQL.
+
         Returns:
             None.
+
         Raises:
-            ValueError: If the sequence or any name is empty, or names repeat.
+            ValueError: Se a sequência ou algum nome estiver vazio, ou houver repetição.
         """
         if not columns or not all(columns) or len(set(columns)) != len(columns):
-            raise ValueError("Columns must be nonempty and unique.")
+            raise ValueError("As colunas devem ser não vazias e únicas.")
 
     def _build_where_clause(
         self,
@@ -1406,33 +1411,31 @@ class DbHandler:
         alias: str | None = None,
         conjunction: bool = False,
     ) -> tuple[sql.Composed, tuple[object, ...]]:
-        """Translate supported filter mappings into SQL and aligned bound values.
+        """Converte filtros em um trecho WHERE com valores vinculados.
 
-        Share one interpretation of filters across SELECT, UPDATE, and DELETE.
-        Treat unsuffixed names as equality, combine predicates with AND, and keep
-        values out of the SQL text. Operator-specific operand checks are needed
-        because filter values are typed as object. The helper only builds a fragment;
-        it does not execute SQL or choose which rows a domain operation may affect.
+        Dá a mesma interpretação de filtros ao SELECT, ao UPDATE e ao DELETE. Nomes sem
+        sufixo significam igualdade, os predicados são combinados com AND e os valores
+        nunca entram no texto do SQL. Só monta o trecho, sem executar nada.
 
         Args:
-            where (Mapping[str, object]): Column or column__operator keys. Operators
-                are eq, ne, lt, gt, lte, gte, like, ilike, lower_eq, trim_ne,
-                between, in, and not_in. lower_eq compares LOWER on both sides, so
-                it can use a LOWER(column) index. trim_ne compares TRIM(column) to a non-null string;
-                ilike is PostgreSQL's case-insensitive pattern match. Plain
-                keys mean eq. None supports eq/ne; between takes two non-null
-                values; in/not_in take a list or tuple. Empty in is false and
-                empty not_in is true. SQL values cannot be expressions; every name is
-                quoted literally, without a legacy raw-SQL escape hatch.
-            alias (str | None): Optional literal table alias for qualified fields.
-            conjunction (bool): Prefix nonempty predicates with AND instead of WHERE.
+            where (Mapping[str, object]): Chaves `coluna` ou `coluna__operador`. Os
+                operadores são eq, ne, lt, gt, lte, gte, like, ilike, lower_eq, trim_ne,
+                between, in e not_in. lower_eq aplica LOWER dos dois lados e aproveita
+                um índice em LOWER(coluna); trim_ne compara TRIM(coluna) a um texto;
+                ilike é o LIKE sem distinção de maiúsculas. None só vale com eq e ne;
+                between recebe dois valores não nulos; in e not_in recebem lista ou
+                tupla, e vazias resultam em falso e verdadeiro. Valores nunca são
+                expressões SQL, e todo nome é citado literalmente.
+            alias (str | None): Apelido da tabela para qualificar as colunas.
+            conjunction (bool): Começa com AND, em vez de WHERE.
 
         Returns:
-            tuple[sql.Composed, tuple[object, ...]]: WHERE fragment (empty when no
-            filters) and bound values in placeholder order.
+            tuple[sql.Composed, tuple[object, ...]]: Trecho WHERE (vazio sem filtros) e
+                os valores na ordem dos marcadores.
 
         Raises:
-            ValueError: If a field, operator, or operand is invalid.
+            ValueError: Se uma coluna, um operador ou um operando for inválido.
+            TypeError: Se o operador receber um valor de tipo inadequado.
         """
         parts: list[sql.Composable] = []
         params: list[object] = []
@@ -1442,7 +1445,7 @@ class DbHandler:
                 operator = "eq"
             self._validate_columns((name,))
             if isinstance(value, sql.Composable):
-                raise ValueError("SQL fragments are not filter values.")
+                raise TypeError("Trechos de SQL não são valores de filtro.")
             field = sql.Identifier(alias, name) if alias else sql.Identifier(name)
             match operator:
                 case "eq" | "ne" if value is None:
@@ -1454,17 +1457,17 @@ class DbHandler:
                     parts.append(sql.SQL("{} {}").format(field, test))
                 case "lower_eq":
                     if not isinstance(value, str):
-                        raise ValueError("LOWER comparison requires a string.")
+                        raise TypeError("A comparação com LOWER exige um texto.")
                     parts.append(sql.SQL("lower({}) = lower(%s)").format(field))
                     params.append(value)
                 case "trim_ne":
                     if not isinstance(value, str):
-                        raise ValueError("TRIM comparison requires a string.")
+                        raise TypeError("A comparação com TRIM exige um texto.")
                     parts.append(sql.SQL("TRIM({}) <> %s").format(field))
                     params.append(value)
                 case "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "like" | "ilike":
                     if value is None:
-                        raise ValueError("None is only supported with eq or ne.")
+                        raise ValueError("None só é aceito com eq ou ne.")
                     symbols: dict[str, LiteralString] = {
                         "eq": "=",
                         "ne": "<>",
@@ -1480,14 +1483,14 @@ class DbHandler:
                     params.append(value)
                 case "between":
                     if not isinstance(value, (list, tuple)) or len(value) != 2:
-                        raise ValueError("BETWEEN requires two values.")
+                        raise TypeError("BETWEEN exige dois valores.")
                     if any(item is None for item in value):
-                        raise ValueError("BETWEEN bounds cannot be None.")
+                        raise ValueError("Os limites do BETWEEN não podem ser None.")
                     parts.append(sql.SQL("{} BETWEEN %s AND %s").format(field))
                     params.extend(value)
                 case "in" | "not_in":
                     if not isinstance(value, (list, tuple)):
-                        raise ValueError("IN requires a list or tuple.")
+                        raise TypeError("IN exige uma lista ou tupla.")
                     if not value:
                         parts.append(sql.SQL("FALSE" if operator == "in" else "TRUE"))
                         continue
@@ -1498,7 +1501,7 @@ class DbHandler:
                     )
                     params.extend(value)
                 case _:
-                    raise ValueError("Unsupported filter operator.")
+                    raise ValueError("Operador de filtro não suportado.")
         fragment = (
             sql.SQL(" AND " if conjunction else " WHERE ")
             + sql.SQL(" AND ").join(parts)
@@ -1513,24 +1516,24 @@ class DbHandler:
         *,
         alias: str | None = None,
     ) -> sql.Composed:
-        """Build explicit ordering from supported field and direction pairs.
+        """Monta o ORDER BY a partir de pares coluna/direção.
 
-        Preserve pair order as sort priority, accept ASC or DESC case insensitively,
-        with optional NULLS FIRST/LAST. Directions come from
-        this fixed vocabulary, while column names are quoted as identifiers.
-        An empty sequence leaves result ordering to PostgreSQL.
+        A ordem dos pares define a prioridade. As direções vêm de um vocabulário
+        fixo, e os nomes de coluna são citados. Uma sequência vazia deixa a ordem a
+        cargo do PostgreSQL.
 
         Args:
-            order_by (Sequence[tuple[str, str]]): Column/direction pairs in priority
-                order. Directions are ASC or DESC, optionally followed by NULLS
-                FIRST or NULLS LAST, case insensitive. Empty means no ORDER BY.
-            alias (str | None): Optional literal table alias for qualified fields.
+            order_by (Sequence[tuple[str, str]]): Pares coluna/direção, por prioridade.
+                Direção ASC ou DESC, seguida opcionalmente de NULLS FIRST ou NULLS
+                LAST, sem distinção de maiúsculas. Vazia não gera ORDER BY.
+            alias (str | None): Apelido da tabela para qualificar as colunas.
 
         Returns:
-            sql.Composed: ORDER BY fragment, or an empty fragment.
+            sql.Composed: Trecho ORDER BY, ou um trecho vazio.
 
         Raises:
-            ValueError: If ordering is malformed or a column/direction is invalid.
+            ValueError: Se a ordenação estiver malformada ou a coluna ou a direção for
+                inválida.
         """
         parts: list[sql.Composable] = []
         for name, direction in order_by:
@@ -1542,7 +1545,7 @@ class DbHandler:
                 "DESC NULLS FIRST",
                 "DESC NULLS LAST",
             ):
-                raise ValueError("Invalid ordering direction or NULL placement.")
+                raise ValueError("Direção de ordenação ou posição de NULL inválida.")
             self._validate_columns((name,))
             parts.append(
                 sql.SQL("{} {}").format(
@@ -1563,23 +1566,21 @@ class DbHandler:
         *,
         alias: str | None = None,
     ) -> sql.Composed:
-        """Construct the INSERT shared by individual, batch, and UPSERT writes.
+        """Monta o INSERT usado pelas gravações avulsas, em lote e UPSERT.
 
-        Quote each column and create one placeholder per field in the supplied
-        order. The calling operation has already resolved the qualified table and
-        validated the columns; this helper only composes SQL. Callers align bound
-        values to that order and add RETURNING or conflict handling as needed.
-        No values, cursors, connections, or transaction state are handled here.
+        Cita cada coluna e cria um marcador por campo, na ordem recebida. A tabela já
+        vem qualificada e as colunas, validadas; quem chama alinha os valores a essa
+        ordem e acrescenta RETURNING ou o tratamento de conflito.
 
         Args:
-            table (sql.Identifier): Already resolved schema-qualified table.
-            columns (Sequence[str]): Nonempty, distinct column names
-                in the order used for both placeholders and bound values.
-            alias (str | None): Optional target alias for conflict clauses.
+            table (sql.Identifier): Tabela já qualificada com o esquema.
+            columns (Sequence[str]): Colunas distintas, não vazias, na ordem dos
+                marcadores e dos valores.
+            alias (str | None): Apelido opcional do alvo, para as cláusulas de conflito.
 
         Returns:
-            sql.Composed: INSERT statement with quoted identifiers and placeholders,
-            without conflict/RETURNING clauses or embedded values.
+            sql.Composed: INSERT com identificadores citados e marcadores, sem valores
+                nem cláusulas de conflito ou RETURNING.
         """
         target = (
             sql.SQL("{} AS {}").format(table, sql.Identifier(alias)) if alias else table
@@ -1590,60 +1591,56 @@ class DbHandler:
             sql.SQL(", ").join(sql.Placeholder() for _ in columns),
         )
 
-    # Internal execution lifecycle and failure reporting.
+    # --- Execução e registro de falhas ---
 
     @contextmanager
-    def _cursor(self, operation: str) -> Generator[psycopg.Cursor[DbRow], None, None]:
-        """Manage one cursor scope without taking ownership of the caller's transaction.
+    def _cursor(self, operation: str) -> Generator[psycopg.Cursor[DbRow]]:
+        """Abre um cursor sem assumir a transação do chamador.
 
-        Use as `with self._cursor(operation) as cursor` inside persistence helpers.
-        Open or reuse the session, close the cursor on every exit, and report driver
-        failures through the shared logger before propagating them. Close an idle
-        session only when reuse is disabled; retain it while the caller owns a
-        transaction so the caller can still commit or roll back.
+        Use como `with self._cursor(operation) as cursor` dentro das operações. Abre ou
+        reaproveita a sessão, fecha o cursor em qualquer saída e registra as falhas do
+        driver no log antes de propagá-las. Fecha a sessão ociosa só quando não há
+        reaproveitamento, e a mantém enquanto houver transação do chamador.
 
         Args:
-            operation (str): Operation name for sanitized failure logging.
+            operation (str): Nome da operação, registrado no log em caso de falha.
 
         Returns:
-            Generator[psycopg.Cursor[DbRow], None, None]: Yields one dict-row
-            cursor to the with block, accepts no sent values, and returns None.
-            The decorator exposes this generator as a context manager.
+            Generator[psycopg.Cursor[DbRow]]: Contexto com um cursor de linhas como
+                dicionários.
 
         Raises:
-            psycopg.Error: Propagates session and SQL failures after logging.
+            psycopg.Error: Falhas da sessão e do SQL, depois de registradas.
         """
         connection = self.connect()
         try:
             with connection.cursor() as cursor:
                 yield cursor
         except psycopg.Error as error:
-            self._log_error(f"db_{operation}_failed", operation, error)
+            self._log_error(operation, error)
             raise
         finally:
             if not self.reuse_connection and not self.in_transaction:
                 self.close()
 
-    def _log_error(self, event: str, operation: str, error: psycopg.Error) -> None:
-        """Report database failure classification without exposing query contents.
+    def _log_error(self, operation: str, error: psycopg.Error) -> None:
+        """Registra a falha do banco sem expor a consulta.
 
-        Send the operation, handler class, exception class, and SQLSTATE through
-        the injected shared logger. Exclude SQL text, bound values, connection
-        settings, and exception messages, which may contain sensitive data.
-        Formatting and output destinations remain the logger's responsibility.
+        Registra a operação, a classe do handler, a classe da exceção e o SQLSTATE.
+        Não registra o SQL, os valores, os parâmetros de conexão nem a mensagem da
+        exceção, que podem conter dados sensíveis.
 
         Args:
-            event (str): Canonical database event name.
-            operation (str): Operation being attempted.
-            error (psycopg.Error): Driver exception; only type and SQLSTATE are used.
+            operation (str): Operação tentada, como "select" ou "commit".
+            error (psycopg.Error): Exceção do driver; só o tipo e o SQLSTATE são usados.
 
         Returns:
             None.
         """
-        self.log.error_event(
-            event,
-            db_handler=type(self).__name__,
-            operation=operation,
-            error=type(error).__name__,
-            sqlstate=error.sqlstate,
+        logger.error(
+            "Falha no banco: operation=%s handler=%s error=%s sqlstate=%s",
+            operation,
+            type(self).__name__,
+            type(error).__name__,
+            error.sqlstate,
         )

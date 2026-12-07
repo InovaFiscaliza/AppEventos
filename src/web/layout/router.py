@@ -1,21 +1,47 @@
-"""Ações do cabeçalho: seleção do evento de trabalho e do modo do usuário."""
+"""Rotas da moldura comum: página inicial, evento de trabalho e modo do cabeçalho."""
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from psycopg import Error
 from starlette.routing import Match, NoMatchFound
 
 from src.modules.events.event_access import EventAccess
 from src.modules.events.models import DEFAULT_ROLE
 from src.modules.session.user_session import UserSession
+from src.web.rendering import render_page
 
 router = APIRouter(dependencies=[Depends(UserSession().sync)])
 
 
+# --- Página inicial ---
+
+
+@router.get("/", response_class=HTMLResponse, name="index")
+def index(request: Request) -> HTMLResponse:
+    """Exibe a página inicial com o contexto da identidade do usuário.
+
+    O aviso do último cadastro é retirado da sessão para aparecer uma única vez.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+
+    Returns:
+        HTMLResponse: Página inicial com o cabeçalho de eventos e perfis.
+    """
+    return render_page(
+        request, "layout/index.html", {"notice": request.session.pop("notice", None)}
+    )
+
+
+# --- Cabeçalho: evento de trabalho e modo ---
+
 # Página para onde volta quem limpa o evento numa página que depende dele.
 _WITHOUT_EVENT = {"query_event_detail": "query_event"}
 # Registros de um evento: ao trocar o evento, volta à lista do novo evento.
-_EVENT_RECORDS = {"query_tagging_detail": "query_tagging", "save_query_tagging": "query_tagging"}
+_EVENT_RECORDS = {
+    "query_tagging_detail": "query_tagging",
+    "save_query_tagging": "query_tagging",
+}
 
 
 def _return_url(request: Request, name: str | None, event_id: int | None) -> str:
@@ -43,7 +69,9 @@ def _return_url(request: Request, name: str | None, event_id: int | None) -> str
         except NoMatchFound:
             continue
         scope = {"type": "http", "method": "GET", "path": path, "root_path": ""}
-        if any(route.matches(scope)[0] == Match.FULL for route in request.app.router.routes):
+        if any(
+            route.matches(scope)[0] == Match.FULL for route in request.app.router.routes
+        ):
             return str(request.url_for(name, **params))
         break
     return str(request.url_for("index"))
@@ -75,11 +103,15 @@ def select_context(
     if fiscal_id is None:
         raise HTTPException(401, "Entre para selecionar um perfil ou evento.")
 
-    requested_role = role if role is not None else request.session.get("active_role", DEFAULT_ROLE)
+    requested_role = (
+        role if role is not None else request.session.get("active_role", DEFAULT_ROLE)
+    )
     try:
         permissions = EventAccess().fetch(fiscal_id, requested_role)
     except Error as error:
-        raise HTTPException(503, "Não foi possível consultar o acesso aos eventos.") from error
+        raise HTTPException(
+            503, "Não foi possível consultar o acesso aos eventos."
+        ) from error
 
     if role is not None and role != permissions.role:
         raise HTTPException(403, "Perfil indisponível.")
@@ -93,5 +125,6 @@ def select_context(
     else:
         request.session.pop("event_id", None)
     return RedirectResponse(
-        _return_url(request, next_route, request.session.get("event_id")), status_code=303
+        _return_url(request, next_route, request.session.get("event_id")),
+        status_code=303,
     )

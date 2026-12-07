@@ -22,7 +22,9 @@ from urllib.request import (
 )
 
 _ACTIONS_URL = "https://appsnet.anatel.gov.br/eFiscaliza_API/rest/servico/acoes/"
-_CREDENTIAL_FILE = Path(__file__).resolve().parents[1] / ".secret" / ".secret_efiscaliza"
+_CREDENTIAL_FILE = (
+    Path(__file__).resolve().parents[1] / ".secret" / ".secret_efiscaliza"
+)
 _TIMEOUT = 15  # Segundos.
 _ACTION_NOT_FOUND = "Nenhuma ação de inspeção encontrada."
 
@@ -217,10 +219,14 @@ def _read_participants(action: dict, responsible: tuple[str, ...]) -> tuple[str,
     # No campo do responsável, value é o selecionado e possible_values, a equipe.
     responsible_field = action.get("noFiscalResponsavel")
     team = (
-        responsible_field.get("possible_values") if isinstance(responsible_field, dict) else None
+        responsible_field.get("possible_values")
+        if isinstance(responsible_field, dict)
+        else None
     )
     if team is None:
-        team = action.get("noFiscalParticipante") or action.get("noFiscaisParticipantes")
+        team = action.get("noFiscalParticipante") or action.get(
+            "noFiscaisParticipantes"
+        )
 
     excluded = {name.casefold() for name in responsible}
     names = dict.fromkeys(_selected_names(team))
@@ -265,7 +271,8 @@ def _parse_response(data: object) -> InspectionAction | None:
     result = data.get("resultado") if isinstance(data, dict) else None
     actions = data.get("acaoInspecao") if isinstance(data, dict) else None
     if not isinstance(result, dict) or not isinstance(actions, list):
-        raise ValueError("Resposta do eFiscaliza inválida.")
+        # A resposta veio do serviço, não do chamador: é valor inválido, não tipo.
+        raise ValueError("Resposta do eFiscaliza inválida.")  # noqa: TRY004
 
     success = result.get("sucesso")
     if success is False and not actions and result.get("mensagem") == _ACTION_NOT_FOUND:

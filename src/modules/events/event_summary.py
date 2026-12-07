@@ -84,21 +84,7 @@ class EventSummary:
         Returns:
             list[DbRow]: Eventos que atendem a todos os filtros, na mesma ordem.
         """
-        def matches(event: DbRow) -> bool:
-            if filters.state and event["state"] != filters.state:
-                return False
-            if not (filters.start_date or filters.end_date):
-                return True
-            start = event["start_date"] or event["end_date"]
-            end = event["end_date"] or event["start_date"]
-            if start is None:
-                return False
-            return not (
-                (filters.start_date and end < filters.start_date)
-                or (filters.end_date and start > filters.end_date)
-            )
-
-        return [event for event in summaries if matches(event)]
+        return [event for event in summaries if EventSummary._matches(event, filters)]
 
     @staticmethod
     def format_period(start: date | None, end: date | None) -> str:
@@ -134,3 +120,27 @@ class EventSummary:
         if end and today > end:
             return "encerrado"
         return "andamento" if start and end else ""
+
+    @staticmethod
+    def _matches(event: DbRow, filters: EventFilters) -> bool:
+        """Indica se um evento resumido atende aos filtros.
+
+        Args:
+            event (DbRow): Evento resumido por `summarize`.
+            filters (EventFilters): Filtros informados.
+
+        Returns:
+            bool: True quando o evento atende a todos os filtros.
+        """
+        if filters.state and event["state"] != filters.state:
+            return False
+        if not (filters.start_date or filters.end_date):
+            return True
+        start = event["start_date"] or event["end_date"]
+        end = event["end_date"] or event["start_date"]
+        if start is None:
+            return False
+        return not (
+            (filters.start_date and end < filters.start_date)
+            or (filters.end_date and start > filters.end_date)
+        )

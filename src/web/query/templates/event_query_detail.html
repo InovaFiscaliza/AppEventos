@@ -1,4 +1,4 @@
-{% extends "shared/query_layout.html" %}
+{% extends "query/layout.html" %}
 
 {% block query_content %}
 {% set mode = "consulta" %}
@@ -31,16 +31,16 @@
         {% endif %}
     </div>
 </div>
-{% include "shared/event_form.html" %}
+{% include "forms/event_form.html" %}
 {% if read_only and can_delete %}
 <dialog id="excluir-evento" class="wf-panel evento-confirmacao" aria-labelledby="excluir-evento-titulo" aria-describedby="excluir-evento-texto">
     <h2 id="excluir-evento-titulo" class="wf-panel-title">Excluir evento</h2>
-    <p id="excluir-evento-texto">O evento {{ name }} e a equipe vinculada serão excluídos. Esta ação não pode ser desfeita.</p>
+    <p id="excluir-evento-texto">O evento {{ name }} deixará de aparecer nas consultas e de receber registros, e sua ação de inspeção ficará livre para outro evento. Esta ação não pode ser desfeita.</p>
     <form method="post" action="{{ url_for('delete_event', event_id=event_id) }}" class="acoes-pagina evento-acoes">
         <button type="submit" formmethod="dialog" formnovalidate class="btn btn-secondary" autofocus>Cancelar</button>
         <button type="submit" class="btn btn-primary">Excluir evento</button>
     </form>
 </dialog>
 {% endif %}
-{% if notice %}{% include "shared/notice_dialog.html" %}{% endif %}
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
 {% endblock %}

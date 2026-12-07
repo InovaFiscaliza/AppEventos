@@ -1,6 +1,6 @@
 {# Detalhe de um teste do evento de trabalho, em leitura ou em edição. #}
-{# Recebe test_id, read_only e os dados do formulário compartilhado (shared/tagging_form.html). #}
-{% extends "shared/query_layout.html" %}
+{# Recebe test_id, read_only e os dados do formulário compartilhado (forms/tagging_form.html). #}
+{% extends "query/layout.html" %}
 
 {% block query_content %}
 {% set mode = "consulta" %}
@@ -24,7 +24,7 @@
 {% if form_unavailable %}
 <p class="form-erro" role="alert">Não foi possível carregar o teste. Tente novamente.</p>
 {% else %}
-{% include "shared/tagging_form.html" %}
+{% include "forms/tagging_form.html" %}
 {% endif %}
-{% if notice %}{% include "shared/notice_dialog.html" %}{% endif %}
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
 {% endblock %}

@@ -25,7 +25,13 @@ VALUES = ("Fiscal@example.test", "Fiscal Teste", None, "Cargo", "Local", None)
         ("changed", True, None, None, ["UPDATE"]),
         ("unchanged", False, True, None, ["UPDATE", "SELECT"]),
         ("new", False, False, True, ["UPDATE", "SELECT", "INSERT"]),
-        ("new_concurrent", False, False, False, ["UPDATE", "SELECT", "INSERT", "SELECT"]),
+        (
+            "new_concurrent",
+            False,
+            False,
+            False,
+            ["UPDATE", "SELECT", "INSERT", "SELECT"],
+        ),
     ],
 )
 def test_sync_returns_id_and_closes_transaction(
@@ -38,13 +44,17 @@ def test_sync_returns_id_and_closes_transaction(
     fiscal = {"ID_FISCAL": 42}
     # fetchone atende UPDATE e INSERT; fetchall atende as leituras por e-mail.
     cursor.fetchone.side_effect = [
-        fiscal if returned else None for returned in (updated, inserted) if returned is not None
+        fiscal if returned else None
+        for returned in (updated, inserted)
+        if returned is not None
     ]
     reads = [[fiscal] if existing else []]
     if scenario == "new_concurrent":
         reads.append([fiscal])
     cursor.fetchall.side_effect = reads
-    monkeypatch.setattr(db_handler.psycopg.Connection, "connect", MagicMock(return_value=connection))
+    monkeypatch.setattr(
+        db_handler.psycopg.Connection, "connect", MagicMock(return_value=connection)
+    )
     monkeypatch.setattr(events_db, "conninfo", lambda: "dbname=teste")
 
     assert FiscalHandler().sync_fiscal(PROFILE) == 42
@@ -73,22 +83,29 @@ def test_sync_returns_id_and_closes_transaction(
     connection.close.assert_called_once()
 
 
-def test_write_failure_is_logged_as_upsert(monkeypatch, capsys):
+def test_write_failure_is_logged_as_upsert(monkeypatch, caplog):
     """Verifica o rollback e a operação registrada no log quando a gravação falha."""
     connection = MagicMock(closed=False, broken=False)
     connection.info.transaction_status = TransactionStatus.IDLE
     cursor = connection.cursor.return_value.__enter__.return_value
     connection.cursor.return_value.__exit__.return_value = False
     cursor.execute.side_effect = OperationalError("falha simulada")
-    monkeypatch.setattr(db_handler.psycopg.Connection, "connect", MagicMock(return_value=connection))
+    monkeypatch.setattr(
+        db_handler.psycopg.Connection, "connect", MagicMock(return_value=connection)
+    )
     monkeypatch.setattr(events_db, "conninfo", lambda: "dbname=teste")
 
     with pytest.raises(OperationalError):
-        FiscalHandler().sync_fiscal({
-            "email": "fiscal@example.test", "name": "Fiscal Teste",
-            "department": None, "job_title": None, "location": None,
-        })
+        FiscalHandler().sync_fiscal(
+            {
+                "email": "fiscal@example.test",
+                "name": "Fiscal Teste",
+                "department": None,
+                "job_title": None,
+                "location": None,
+            }
+        )
 
-    assert "event=db_upsert_failed" in capsys.readouterr().out
+    assert "operation=upsert" in caplog.text and "falha simulada" not in caplog.text
     connection.rollback.assert_called_once()
     connection.commit.assert_not_called()

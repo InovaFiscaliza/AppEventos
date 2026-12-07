@@ -1,0 +1,789 @@
+/* Formulários compartilhados pelo Cadastro e pela Consulta: evento e teste e etiquetagem. */
+
+.evento-cadastro-form {
+    --evento-painel-espaco: 1rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--evento-painel-espaco);
+}
+
+.evento-cadastro-form > * {
+    grid-column: 1 / -1;
+}
+
+/* Os painéis deste grupo participam diretamente da grade do formulário. */
+.evento-cadastro-campos {
+    display: contents;
+}
+
+/* Grade interna dos painéis: campos curtos dividem a linha. */
+.evento-grade {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+.evento-grade > .form-field,
+.evento-equipe-selecao > .form-field {
+    margin: 0;
+}
+
+.evento-campo-largo {
+    grid-column: 1 / -1;
+}
+
+.evento-cadastro-form fieldset.wf-panel {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 1.25rem;
+}
+
+/* O float tira a legenda da borda e a transforma em título do painel. */
+.evento-cadastro-form fieldset.wf-panel > legend {
+    float: left;
+    width: 100%;
+    margin-bottom: 1rem;
+    padding: 0 0 0.5rem;
+    border-bottom: 1px solid var(--wf-border);
+    color: var(--wf-accent);
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.evento-cadastro-form fieldset.wf-panel > legend + * {
+    clear: both;
+}
+
+/* Campo somente leitura: preenchido pelo sistema. */
+.evento-cadastro-form .form-control[readonly] {
+    background: var(--wf-surface-soft);
+}
+
+#municipio-evento-status {
+    margin: 0;
+}
+
+#municipio-evento-status:not(:empty) {
+    margin-block-start: 0.375rem;
+}
+
+#mapa-evento {
+    height: clamp(12rem, 35vh, 22rem);
+    margin-bottom: 1rem;
+    border: 1px solid var(--wf-border);
+    border-radius: var(--border-radius-supersoft);
+}
+
+.evento-mapa-modal,
+.evento-confirmacao {
+    box-sizing: border-box;
+    width: min(42rem, calc(100% - 2rem));
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 1rem;
+    overflow: auto;
+}
+
+.evento-mapa-cabecalho,
+.evento-mapa-controles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.evento-mapa-cabecalho {
+    justify-content: space-between;
+}
+
+.evento-mapa-cabecalho h2 {
+    margin: 0;
+}
+
+.evento-mapa-controles label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.evento-mapa-controles input {
+    accent-color: var(--azul);
+}
+
+.evento-mapa-modal.evento-mapa-expandido[open] {
+    display: grid;
+    grid-template-rows: auto auto minmax(8rem, 1fr) auto;
+    width: calc(100% - 1rem);
+    height: calc(100dvh - 1rem);
+    max-width: none;
+    max-height: none;
+}
+
+.evento-mapa-expandido #mapa-evento {
+    height: auto;
+}
+
+.evento-confirmacao {
+    width: min(36rem, calc(100% - 2rem));
+    padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.evento-mapa-modal::backdrop,
+.evento-confirmacao::backdrop {
+    background: rgb(0 0 0 / 45%);
+}
+
+.evento-cadastro-form textarea.form-control {
+    display: block;
+    width: 100%;
+    min-height: 6rem;
+    resize: vertical;
+}
+
+.evento-equipe-colunas {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--evento-painel-espaco);
+}
+
+.evento-equipe-selecao {
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+    min-inline-size: 0;
+}
+
+.evento-equipe-painel {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 0;
+}
+
+.evento-equipe-painel > .evento-equipe-subtitulo {
+    display: block;
+    margin: 0 0 0.3rem;
+    font-size: 0.875rem;
+    font-weight: 700;
+    line-height: 1.5;
+    color: var(--azul);
+}
+
+#equipe-evento-vazia:not([hidden]),
+#fiscais-vazio:not([hidden]) {
+    display: flex;
+    align-items: center;
+    min-block-size: 45px;
+    margin: 0;
+}
+
+#equipe-fiscais-total {
+    margin-inline-start: 0.25rem;
+    color: var(--wf-text-muted);
+    font-weight: 400;
+}
+
+/* Uma única caixa para a equipe (do evento ou do teste). Equipes grandes rolam dentro dela. */
+#equipe-fiscais-evento:not(:empty),
+#fiscais-lista:not(:empty) {
+    align-content: start;
+    gap: 0;
+    max-height: 16rem;
+    margin-block-start: 0;
+    overflow-y: auto;
+    border: 1px solid var(--borda);
+    border-radius: 9px;
+}
+
+.evento-equipe-status {
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: 0.875rem;
+}
+
+.evento-equipe-status:not(:empty) {
+    margin-block-start: 0.375rem;
+}
+
+.evento-equipe-lista {
+    display: grid;
+    gap: 0.375rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+}
+
+.evento-equipe-lista:not(:empty) {
+    margin-block-start: 0.5rem;
+}
+
+/* Os resultados flutuam sobre a equipe, sem empurrar a tela enquanto se digita. */
+.evento-busca-fiscal {
+    position: relative;
+}
+
+#resultados-fiscais-evento:not(:empty) {
+    position: absolute;
+    z-index: 2;
+    inset: calc(100% + 0.25rem) 0 auto;
+    gap: 0;
+    max-block-size: 14rem;
+    margin: 0;
+    overflow: auto;
+    border: 1px solid var(--borda);
+    border-radius: 9px;
+    background: var(--wf-surface);
+    box-shadow: 0 8px 24px #12345424;
+}
+
+.evento-fiscal-linha {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    min-block-size: 40px;
+    padding: 0 0.5rem 0 0.85rem;
+    color: var(--texto);
+    font-size: 0.875rem;
+}
+
+.evento-fiscal-linha + .evento-fiscal-linha {
+    border-top: 1px solid var(--wf-border);
+}
+
+.evento-fiscal-linha:hover {
+    background: var(--wf-surface-soft);
+}
+
+.evento-mapa-controles > .btn {
+    min-block-size: 36px;
+    flex: none;
+    height: auto;
+    margin: 0;
+    padding: 0.375rem 0.625rem;
+    font-size: 0.875rem;
+    white-space: nowrap;
+}
+
+.evento-fiscal-linha > .btn {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    inline-size: 32px;
+    min-inline-size: 32px;
+    block-size: 32px;
+    min-block-size: 32px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+    color: var(--wf-accent);
+    font-size: 1.25rem;
+    line-height: 1;
+}
+
+.evento-fiscal-linha > .btn:hover,
+.evento-fiscal-linha > .btn:focus-visible {
+    background: #e8f2fb;
+    color: var(--wf-accent);
+}
+
+.evento-fiscal-linha > .evento-fiscal-remover:hover,
+.evento-fiscal-linha > .evento-fiscal-remover:focus-visible {
+    background: #fdeeed;
+    color: #b3261e;
+}
+
+.evento-fiscal-papel {
+    flex: none;
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--border-radius-intermediate);
+    background: #e8f2fb;
+    color: var(--azul);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.evento-resumo {
+    display: grid;
+    grid-template-columns: minmax(7rem, 1fr) minmax(0, 2fr);
+    gap: 0.5rem 1rem;
+    margin-block: 1rem 0;
+}
+
+.evento-resumo dt {
+    font-weight: 600;
+}
+
+.evento-resumo dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+    .evento-cadastro-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 650px) {
+    .evento-equipe-colunas {
+        grid-template-columns: 1fr;
+    }
+}
+
+.evento-campo-com-icone {
+    position: relative;
+}
+
+.evento-campo-com-icone > .form-control {
+    padding-inline-end: 3rem;
+}
+
+.evento-campo-acao {
+    position: absolute;
+    inset-block: 1px;
+    inset-inline-end: 1px;
+    display: grid;
+    place-items: center;
+    inline-size: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--border-radius-intermediate);
+    background: transparent;
+    color: var(--azul);
+    cursor: pointer;
+}
+
+.evento-campo-acao:hover:enabled {
+    background: var(--wf-surface-soft);
+}
+
+.evento-campo-acao:focus-visible {
+    outline: 2px solid var(--wf-accent);
+    outline-offset: -2px;
+}
+
+.evento-acao-consultar > span::before {
+    content: "\f002";
+    font: 1rem/1 FontAwesome;
+}
+
+.evento-mapa-acao > span {
+    position: relative;
+    inline-size: 18px;
+    block-size: 20px;
+}
+
+.evento-mapa-acao > span::before,
+.evento-mapa-acao > span::after {
+    position: absolute;
+    box-sizing: border-box;
+    content: "";
+}
+
+.evento-mapa-acao > span::before {
+    inset: 2px 2px auto;
+    block-size: 14px;
+    border: 1.5px solid currentColor;
+    border-radius: 50% 50% 0 50%;
+    transform: rotate(45deg);
+}
+
+.evento-mapa-acao > span::after {
+    inset: 7px 7px auto;
+    block-size: 4px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+}
+
+/* Situação da verificação da ação: verde, âmbar ou vermelho, com ícone e texto. */
+#campo-acao-evento[data-estado="verificada"],
+.evento-acao-status[data-estado="verificada"] {
+    --cor-acao: #1b7a3d;
+    --fundo-acao: #edf8f0;
+    --icone-acao: "\f058";
+}
+
+#campo-acao-evento:is([data-estado="pendente"], [data-estado="alterada"]),
+.evento-acao-status:is([data-estado="pendente"], [data-estado="alterada"]) {
+    --cor-acao: #8a5a00;
+    --fundo-acao: #fff6e0;
+    --icone-acao: "\f071";
+}
+
+#campo-acao-evento[data-estado="erro"],
+.evento-acao-status[data-estado="erro"] {
+    --cor-acao: #b3261e;
+    --fundo-acao: #fdeeed;
+    --icone-acao: "\f057";
+}
+
+#campo-acao-evento:is(
+    [data-estado="verificada"], [data-estado="pendente"], [data-estado="alterada"], [data-estado="erro"]
+) > .form-control {
+    border-color: var(--cor-acao);
+    background-color: var(--fundo-acao);
+}
+
+.evento-acao-status:is(
+    [data-estado="verificada"], [data-estado="pendente"], [data-estado="alterada"], [data-estado="erro"]
+) {
+    color: var(--cor-acao);
+    font-weight: 600;
+}
+
+.evento-acao-status:is(
+    [data-estado="verificada"], [data-estado="pendente"], [data-estado="alterada"], [data-estado="erro"]
+)::before {
+    margin-inline-end: 0.375rem;
+    content: var(--icone-acao);
+    font: 1rem/1 FontAwesome;
+}
+
+@media (max-width: 30rem) {
+    .evento-grade {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Monitores largos: a equipe ocupa a terceira coluna, e as observações, o espaço sob as outras duas. */
+@media (min-width: 1200px) {
+    .evento-cadastro-form {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .evento-cadastro-form > .evento-equipe {
+        position: relative;
+        grid-column: auto;
+        grid-row: span 2;
+        min-height: 28rem;
+    }
+
+    .evento-cadastro-form > .evento-observacoes,
+    .teste-form > .teste-equipamento {
+        grid-column: span 2;
+    }
+
+    /* Fora do fluxo, a equipe não altera a altura da coluna: a lista ocupa o que sobra. */
+    .evento-equipe-colunas {
+        position: absolute;
+        inset: 4.25rem 1.25rem 1.25rem; /* Começa abaixo do título do painel. */
+        grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    }
+
+    #equipe-fiscais-evento:not(:empty),
+    #fiscais-lista:not(:empty) {
+        flex: 1;
+        max-height: none;
+    }
+}
+
+/* Consulta: os fieldsets desabilitados bloqueiam os campos, e estas regras mantêm a leitura confortável. */
+.evento-somente-leitura .form-control:disabled {
+    background: var(--wf-surface-soft);
+    color: var(--texto);
+    opacity: 1;
+    -webkit-text-fill-color: var(--texto);
+    cursor: default;
+}
+
+.evento-somente-leitura .form-control:disabled::placeholder {
+    -webkit-text-fill-color: transparent;
+}
+
+.evento-somente-leitura :is(.evento-campo-acao, .evento-busca-fiscal, .evento-fiscal-remover),
+.evento-somente-leitura .select-shell::after {
+    display: none;
+}
+
+/* ===== Teste e etiquetagem ===== */
+
+/* Grade de três colunas; cai para duas e depois uma em telas estreitas. */
+.teste-grade {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+.teste-grade > .form-field {
+    margin: 0;
+}
+
+.teste-campo-duplo {
+    grid-column: span 2;
+}
+
+.teste-campo-largo {
+    grid-column: 1 / -1;
+}
+
+/* Grupo de rádios ou caixas de seleção lado a lado. */
+.teste-form .teste-opcoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.teste-form .teste-opcoes > legend {
+    width: 100%;
+    margin-bottom: 0.3rem;
+    padding: 0;
+    color: var(--azul);
+    font-size: 0.875rem;
+    font-weight: 700;
+}
+
+.teste-form .teste-opcao {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    color: var(--texto);
+    font-size: 0.875rem;
+    font-weight: 400;
+    cursor: pointer;
+}
+
+/* O tema zera a aparência de todo input (appearance: none) e some com rádios e
+   caixas de seleção; aqui eles voltam ao desenho nativo, na cor do sistema. */
+.teste-form .teste-opcao input {
+    -webkit-appearance: auto;
+    appearance: auto;
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+}
+
+/* Seletores empilhados dentro de uma coluna da grade. */
+.teste-form .teste-opcoes-coluna {
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+/* Botão "+" dentro do campo, no padrão de .evento-campo-acao. */
+.teste-acao-adicionar > span::before {
+    content: "\f067";
+    font: 1rem/1 FontAwesome;
+}
+
+.teste-linha-direita > .btn {
+    min-height: 38px;
+    flex: none;
+}
+
+.teste-linha-direita {
+    display: flex;
+    justify-content: flex-end;
+    gap: 1rem;
+}
+
+.teste-erro {
+    margin: 0 auto 0 0;
+    color: #b3261e;
+    font-size: 0.8125rem;
+}
+
+.form-field > .teste-erro:not(:empty) {
+    margin-top: 0.35rem;
+}
+
+/* Etiquetas adicionadas: chips com botão de remover. */
+.teste-etiquetas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.teste-etiquetas > li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem 0.3rem 0.2rem 0.7rem;
+    border-radius: 999px;
+    background: #e8f2fb;
+    color: var(--azul);
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.teste-remover {
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.teste-remover:hover,
+.teste-remover:focus-visible {
+    background: #fdeeed;
+    color: #b3261e;
+}
+
+/* Tabela de emissões de RF. */
+.teste-contagem {
+    margin-left: 0.5rem;
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+
+.teste-emissoes {
+    width: 100%;
+    margin-top: 1rem;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.teste-emissoes th,
+.teste-emissoes td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--wf-border);
+    text-align: left;
+}
+
+.teste-emissoes th {
+    background: var(--wf-surface-soft);
+    color: var(--azul);
+    font-weight: 600;
+}
+
+.teste-emissoes td:last-child {
+    width: 3rem;
+    text-align: right;
+}
+
+.teste-emissoes-vazio td,
+.teste-vazio {
+    color: var(--wf-text-muted);
+}
+
+.teste-vazio {
+    margin: 0;
+}
+
+@media (max-width: 900px) {
+    .teste-grade {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .teste-grade {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .teste-campo-duplo {
+        grid-column: auto;
+    }
+}
+
+/* Resultados da busca de entidade: flutuam sobre os campos, como a busca de fiscais. */
+.teste-resultados:not(:empty) {
+    position: absolute;
+    z-index: 2;
+    inset: calc(100% + 0.25rem) 0 auto;
+    gap: 0;
+    max-block-size: 16rem;
+    margin: 0;
+    overflow: auto;
+    border: 1px solid var(--borda);
+    border-radius: 9px;
+    background: var(--wf-surface);
+    box-shadow: 0 8px 24px #12345424;
+}
+
+/* Faixa "Usando a entidade já cadastrada" com o botão de trocar. */
+.teste-entidade-escolhida:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 9px;
+    background: #e8f2fb;
+    color: var(--azul);
+    font-size: 0.875rem;
+}
+
+.teste-entidade-escolhida > .btn {
+    min-height: 36px;
+}
+
+/* Campos de entidade reaproveitada: só leitura, em cinza. */
+.teste-entidade-campos .form-control:disabled {
+    background: var(--wf-surface-soft);
+    color: var(--wf-text-muted);
+}
+
+/* Etiquetas a menos ou a mais que a quantidade de equipamentos. */
+.teste-contagem.teste-contagem-alerta {
+    color: #b3261e;
+    font-weight: 600;
+}
+
+/* Teste em leitura: some o que só serve para editar. */
+.evento-somente-leitura :is(.teste-remover, .teste-linha-direita, #entidade-escolhida > .btn) {
+    display: none;
+}
+
+/* Em leitura também somem os campos que só servem para incluir itens (busca de fiscal,
+   número da etiqueta, dados da nova emissão): o que foi cadastrado fica nas listas. */
+.evento-somente-leitura .teste-entrada {
+    display: none;
+}
+
+/* Sem a busca, a lista de fiscais ocupa o painel inteiro. */
+.evento-somente-leitura.teste-form .evento-equipe-colunas {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+/* A tabela pode vir logo após a legenda flutuante quando os campos de entrada somem. */
+.teste-emissoes {
+    clear: both;
+}
+
+.evento-somente-leitura .teste-emissoes {
+    margin-top: 0;
+}
+
+/* Etiquetas em leitura: dentro de uma caixa com aparência de campo, como o Tipo. */
+.evento-somente-leitura #etiquetas-lista {
+    align-items: center;
+    min-block-size: 45px;
+    margin: 0;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--wf-border-strong);
+    border-radius: 8px;
+    background: var(--wf-surface-soft);
+}
+
+.evento-somente-leitura #etiquetas-lista > li {
+    padding-right: 0.7rem;
+}
