@@ -70,6 +70,10 @@ const actionStatus = document.getElementById("status-acao-evento");
 const actionTextInput = document.getElementById("texto-acao-evento");
 /** Campo oculto com o comprovante assinado da verificação, conferido pelo servidor. */
 const actionReceiptInput = document.getElementById("comprovante-acao-evento");
+// Ação já cadastrada em outro evento
+const registeredActionDialog = document.getElementById("acao-cadastrada-evento");
+const registeredActionMessage = document.getElementById("mensagem-acao-cadastrada-evento");
+const registeredActionLink = document.getElementById("consultar-acao-cadastrada-evento");
 
 // Confirmação
 const confirmationDialog = document.getElementById("confirmacao-evento");
@@ -269,7 +273,7 @@ const addedFiscais = new Set(
  */
 function createFiscalRow(name, { text, label, className, onClick }) {
     const item = document.createElement("li");
-    item.className = "evento-fiscal-linha";
+    item.className = "fiscal-linha";
     const action = document.createElement("button");
     action.type = "button";
     action.className = `btn btn-secondary ${className}`;
@@ -295,7 +299,7 @@ function renderSearchResults() {
         searchResults.append(createFiscalRow(fiscal.name, {
             text: "+",
             label: `Adicionar ${fiscal.name}`,
-            className: "evento-fiscal-adicionar",
+            className: "fiscal-adicionar",
             onClick: () => addFiscal(id),
         }));
     }
@@ -350,9 +354,9 @@ function updateTeam() {
         const { name } = fiscaisById.get(id);
         if (id === responsible) {
             const item = document.createElement("li");
-            item.className = "evento-fiscal-linha";
+            item.className = "fiscal-linha";
             const role = document.createElement("span");
-            role.className = "evento-fiscal-papel";
+            role.className = "fiscal-papel";
             role.textContent = "Responsável";
             item.append(name, role);
             teamList.append(item);
@@ -360,7 +364,7 @@ function updateTeam() {
             teamList.append(createFiscalRow(name, {
                 text: "×",
                 label: `Remover ${name}`,
-                className: "evento-fiscal-remover",
+                className: "fiscal-remover",
                 onClick: () => removeFiscal(id),
             }));
         }
@@ -539,9 +543,20 @@ function changeActionCode() {
 }
 
 /**
+ * Avisa que a ação já pertence a outro evento e oferece abrir a consulta dele.
+ * @param {string} message Frase do servidor que identifica o evento.
+ * @param {URL} queryUrl Endereço da consulta do evento.
+ */
+function showRegisteredAction(message, queryUrl) {
+    registeredActionMessage.textContent = message;
+    registeredActionLink.href = queryUrl;
+    registeredActionDialog.showModal();
+}
+
+/**
  * Verifica o código no backend, que confere o eFiscaliza e se a ação já tem evento.
  * Respostas: 200 com a ação, 404 sem ação, 409 com a ação já cadastrada (detail
- * traz a mensagem) e outras falhas como indisponibilidade.
+ * traz a mensagem e query_url) e outras falhas como indisponibilidade.
  * @returns {Promise<void>}
  */
 async function verifyAction() {
@@ -574,7 +589,10 @@ async function verifyAction() {
         if (response.status === 409) {
             const { detail } = await response.json().catch(() => ({}));
             if (lookup.signal.aborted) return;
-            showActionState("erro", detail || "Esta ação já está cadastrada em outro evento.");
+            const message = detail?.message || "Esta ação já está cadastrada em outro evento.";
+            showActionState("erro", message);
+            // query_url é relativo à verificação, não à página: o proxy define o prefixo.
+            if (detail?.query_url) showRegisteredAction(message, new URL(detail.query_url, response.url));
             return;
         }
         if (!response.ok) throw new Error("Falha na consulta");

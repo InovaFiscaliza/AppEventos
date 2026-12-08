@@ -1,20 +1,20 @@
 {# Evento em que o registro será feito. Recebe work_event, work_events e return_route. #}
-<section class="wf-panel cadastro-evento-trabalho" aria-labelledby="cadastro-evento-trabalho-titulo">
+<section class="wf-panel evento-trabalho" aria-labelledby="evento-trabalho-titulo">
     {% if work_event %}
-    <p id="cadastro-evento-trabalho-titulo">
+    <p id="evento-trabalho-titulo">
         {{ "Consultando o" if query_type is defined and query_type else "Registrando no" }} evento <strong>{{ work_event.NO_EVENTO }}</strong>.
         Para trocar, use o seletor de evento no topo da página.
     </p>
     {% elif events_unavailable %}
-    <p id="cadastro-evento-trabalho-titulo">Não foi possível consultar seus eventos. Tente novamente.</p>
+    <p id="evento-trabalho-titulo">Não foi possível consultar seus eventos. Tente novamente.</p>
     {% elif not work_events %}
-    <p id="cadastro-evento-trabalho-titulo">
+    <p id="evento-trabalho-titulo">
         Este registro é feito dentro de um evento, e você não integra a equipe de nenhum.
         Peça ao coordenador do evento para incluí-lo na equipe.
     </p>
     {% else %}
-    <h2 id="cadastro-evento-trabalho-titulo" class="wf-panel-title">Em qual evento você vai registrar?</h2>
-    <form method="post" action="{{ url_for('select_context') }}" class="cadastro-evento-trabalho-form evento-acoes">
+    <h2 id="evento-trabalho-titulo" class="wf-panel-title">Em qual evento você vai registrar?</h2>
+    <form method="post" action="{{ url_for('select_context') }}" class="evento-trabalho-form acoes">
         <input type="hidden" name="next_route" value="{{ return_route }}">
         <label for="evento-trabalho">Evento</label>
 

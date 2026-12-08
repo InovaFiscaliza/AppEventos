@@ -14,14 +14,14 @@ MAX_DOCUMENT_LENGTH = 20  # CO_CPF_CNPJ
 MAX_PHONE_LENGTH = 30  # CO_TELEFONE
 MAX_EMAIL_LENGTH = 254  # ED_EMAIL
 MAX_LABEL_LENGTH = 30  # CO_ETIQUETA
-MAX_DESCRIPTION_LENGTH = 100  # DE_TIPO_EQUIPAMENTO e DE_CLASSIFICACAO
+MAX_DESCRIPTION_LENGTH = 100  # DE_TIPO_EQUIPAMENTO
 
 
 class TaggingFormData(BaseModel):
     """Agrupa os valores recebidos do formulário de teste e etiquetagem.
 
     Os nomes dos campos são os atributos `name` do formulário. As listas de
-    emissões (`frequencies`, `bandwidths`, `classifications`) andam juntas:
+    emissões (`frequencies`, `bandwidth_ids`, `application_type_ids`) andam juntas:
     o item N de cada uma forma a emissão N.
 
     Args:
@@ -42,8 +42,8 @@ class TaggingFormData(BaseModel):
         permission (str): Código da permissão da etiqueta.
         labels (list[str]): Números das etiquetas afixadas.
         frequencies (list[str]): Frequências em MHz.
-        bandwidths (list[str]): Larguras de banda em kHz.
-        classifications (list[str]): Descrições das classificações.
+        bandwidth_ids (list[str]): Larguras de banda (ID_BW).
+        application_type_ids (list[str]): Tipos de aplicação (ID_TIPO_APLICACAO).
         notes (str): Observações.
 
     Returns:
@@ -67,8 +67,8 @@ class TaggingFormData(BaseModel):
     permission: str = ""
     labels: list[str] = []
     frequencies: list[str] = []
-    bandwidths: list[str] = []
-    classifications: list[str] = []
+    bandwidth_ids: list[str] = []
+    application_type_ids: list[str] = []
     notes: str = ""
 
 
@@ -200,8 +200,8 @@ class TaggingFrequency:
 
     Args:
         frequency (Decimal): VR_FREQUENCIA_MHZ.
-        bandwidth (Decimal): VR_LARGURA_KHZ.
-        classification (str): Descrição da classificação; o handler resolve o código.
+        bandwidth_id (int): ID_BW, uma largura de TB_BW.
+        application_type_id (int): ID_TIPO_APLICACAO, um tipo de TB_TIPO_APLICACAO.
 
     Returns:
         TaggingFrequency: Emissão validada.
@@ -210,15 +210,14 @@ class TaggingFrequency:
     TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM_FREQUENCIA"
 
     frequency: Decimal
-    bandwidth: Decimal
-    classification: str
+    bandwidth_id: int
+    application_type_id: int
 
-    def columns(self, test_id: int, classification_code: str) -> dict[str, object]:
+    def columns(self, test_id: int) -> dict[str, object]:
         """Monta as colunas de TB_TESTE_ETIQUETAGEM_FREQUENCIA.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
-            classification_code (str): CO_CLASSIFICACAO resolvido.
 
         Returns:
             dict[str, object]: Colunas e valores.
@@ -226,8 +225,8 @@ class TaggingFrequency:
         return {
             "ID_TESTE_ETIQUETAGEM": test_id,
             "VR_FREQUENCIA_MHZ": self.frequency,
-            "VR_LARGURA_KHZ": self.bandwidth,
-            "CO_CLASSIFICACAO": classification_code,
+            "ID_BW": self.bandwidth_id,
+            "ID_TIPO_APLICACAO": self.application_type_id,
         }
 
 

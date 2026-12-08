@@ -44,7 +44,14 @@ def tagging_form_data(
         with closing(EventHandler()) as events:
             event = events.get_event(event_id)
         with closing(TaggingHandler()) as tagging:
-            options = tagging.list_options()
+            options = {
+                "profiles": tagging.list_profiles(),
+                "licenses": tagging.list_licenses(),
+                "permissions": tagging.list_permissions(),
+                "equipment_types": tagging.list_equipment_types(),
+                "application_types": tagging.list_application_types(),
+                "bandwidths": tagging.list_bandwidths(),
+            }
             team = tagging.list_team(event_id)
             entity = None
             if data is not None and data.entity_id.isdigit():
@@ -102,8 +109,8 @@ def tagging_form_values(test: DbRow) -> TaggingFormData:
         permission=test["CO_PERMISSAO"],
         labels=list(test["ETIQUETAS"]),
         frequencies=[_as_number(row["VR_FREQUENCIA_MHZ"]) for row in frequencies],
-        bandwidths=[_as_number(row["VR_LARGURA_KHZ"]) for row in frequencies],
-        classifications=[row["DE_CLASSIFICACAO"] for row in frequencies],
+        bandwidth_ids=[str(row["ID_BW"]) for row in frequencies],
+        application_type_ids=[str(row["ID_TIPO_APLICACAO"]) for row in frequencies],
         notes=test["TX_OBSERVACAO"] or "",
     )
 

@@ -64,7 +64,8 @@ class TaggingRegistration:
             data (TaggingFormData): Valores recebidos do formulário.
             event_id (int): Evento de trabalho.
             team (Collection[int]): IDs da equipe do evento.
-            options (Mapping[str, list[DbRow]]): Listas de TaggingHandler.list_options.
+            options (Mapping[str, list[DbRow]]): Listas do formulário, lidas
+                pelo TaggingHandler.
 
         Returns:
             tuple[int, int]: ID_TESTE_ETIQUETAGEM gravado e ID_ENTIDADE usada.
@@ -91,7 +92,8 @@ class TaggingRegistration:
             data (TaggingFormData): Valores recebidos do formulário.
             event_id (int): Evento do teste.
             team (Collection[int]): IDs da equipe do evento.
-            options (Mapping[str, list[DbRow]]): Listas de TaggingHandler.list_options.
+            options (Mapping[str, list[DbRow]]): Listas do formulário, lidas
+                pelo TaggingHandler.
 
         Returns:
             None.
@@ -171,11 +173,13 @@ class TaggingRegistration:
                 )
             ),
             license=self._choice(
-                data.license, self._codes(options, "licenses"), "Escolha a licença."
+                data.license,
+                self._values(options["licenses"], "CO_LICENCA"),
+                "Escolha a licença.",
             ),
             permission=self._choice(
                 data.permission,
-                self._codes(options, "permissions"),
+                self._values(options["permissions"], "CO_PERMISSAO"),
                 "Escolha a permissão da etiqueta.",
             ),
             notes=data.notes.strip() or None,
@@ -192,7 +196,7 @@ class TaggingRegistration:
             test=test,
             entity_id=entity_id,
             entity=entity,
-            frequencies=self._validate_frequencies(data),
+            frequencies=self._validate_frequencies(data, options),
             labels=tuple(TaggingLabel(code) for code in labels),
             fiscais=tuple(TaggingFiscal(fiscal) for fiscal in fiscal_ids),
         )
@@ -259,17 +263,17 @@ class TaggingRegistration:
         return value
 
     @staticmethod
-    def _codes(options: Mapping[str, list[DbRow]], key: str) -> set[str]:
-        """Lista os códigos válidos de uma dimensão.
+    def _values(rows: list[DbRow], column: str) -> set[str]:
+        """Lista os valores válidos de uma lista do formulário.
 
         Args:
-            options (Mapping[str, list[DbRow]]): Listas do formulário.
-            key (str): Nome da lista.
+            rows (list[DbRow]): Linhas lidas pelo TaggingHandler.
+            column (str): Coluna enviada pelo formulário, como `CO_LICENCA`.
 
         Returns:
-            set[str]: Códigos cadastrados.
+            set[str]: Valores como texto, para comparar com o formulário.
         """
-        return {str(row["code"]) for row in options.get(key, [])}
+        return {str(row[column]) for row in rows}
 
     @staticmethod
     def _validate_fiscais(values: list[str], team: Collection[int]) -> tuple[int, ...]:
@@ -336,7 +340,7 @@ class TaggingRegistration:
 
         profile = self._choice(
             data.entity_profile,
-            self._codes(options, "profiles"),
+            self._values(options["profiles"], "CO_PERFIL"),
             "Escolha o perfil da entidade.",
         )
         name = self._required(
@@ -466,12 +470,13 @@ class TaggingRegistration:
         return tuple(labels)
 
     def _validate_frequencies(
-        self, data: TaggingFormData
+        self, data: TaggingFormData, options: Mapping[str, list[DbRow]]
     ) -> tuple[TaggingFrequency, ...]:
         """Confere as emissões de RF, montadas a partir das três listas.
 
         Args:
             data (TaggingFormData): Valores recebidos.
+            options (Mapping[str, list[DbRow]]): Larguras e tipos de aplicação.
 
         Returns:
             tuple[TaggingFrequency, ...]: Emissões sem repetição de frequência e
@@ -480,25 +485,37 @@ class TaggingRegistration:
         Raises:
             TaggingError: Se as listas não andarem juntas ou um valor for inválido.
         """
-        rows = (data.frequencies, data.bandwidths, data.classifications)
+        rows = (data.frequencies, data.bandwidth_ids, data.application_type_ids)
         if len({len(values) for values in rows}) != 1:
             raise TaggingError(
                 "As emissões de RF chegaram incompletas. Adicione-as novamente."
             )
+        bandwidths = self._values(options["bandwidths"], "ID_BW")
+        application_types = self._values(
+            options["application_types"], "ID_TIPO_APLICACAO"
+        )
         frequencies: list[TaggingFrequency] = []
-        for frequency, bandwidth, classification in zip(*rows):
+        for frequency, bandwidth_id, application_type_id in zip(*rows):
             emission = TaggingFrequency(
-                frequency=self._parse_measure(frequency, "a frequência"),
-                bandwidth=self._parse_measure(bandwidth, "a largura de banda"),
-                classification=self._required(
-                    classification,
-                    "Informe a classificação de cada emissão.",
-                    MAX_DESCRIPTION_LENGTH,
+                frequency=self._parse_frequency(frequency),
+                bandwidth_id=int(
+                    self._choice(
+                        bandwidth_id,
+                        bandwidths,
+                        "Escolha a largura de banda de cada emissão.",
+                    )
+                ),
+                application_type_id=int(
+                    self._choice(
+                        application_type_id,
+                        application_types,
+                        "Escolha o tipo de aplicação de cada emissão.",
+                    )
                 ),
             )
             if any(
-                (item.frequency, item.bandwidth)
-                == (emission.frequency, emission.bandwidth)
+                (item.frequency, item.bandwidth_id)
+                == (emission.frequency, emission.bandwidth_id)
                 for item in frequencies
             ):
                 raise TaggingError(
@@ -508,12 +525,11 @@ class TaggingRegistration:
         return tuple(frequencies)
 
     @staticmethod
-    def _parse_measure(value: str, label: str) -> Decimal:
-        """Converte uma medida positiva com até 3 casas decimais.
+    def _parse_frequency(value: str) -> Decimal:
+        """Converte uma frequência positiva em MHz com até 3 casas decimais.
 
         Args:
             value (str): Valor recebido, com ponto ou vírgula decimal.
-            label (str): Nome da medida na mensagem.
 
         Returns:
             Decimal: Valor dentro do limite de NUMERIC(12, 3).
@@ -521,7 +537,7 @@ class TaggingRegistration:
         Raises:
             TaggingError: Se o valor for inválido.
         """
-        message = f"Informe {label} maior que zero, com até 3 casas decimais."
+        message = "Informe a frequência maior que zero, com até 3 casas decimais."
         try:
             number = Decimal(value.strip().replace(",", "."))
         except InvalidOperation as error:

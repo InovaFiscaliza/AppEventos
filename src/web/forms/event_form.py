@@ -1,12 +1,10 @@
-"""Renderiza o formulário de evento usado no cadastro e na consulta."""
+"""Dados do formulário de evento, comuns ao cadastro e à consulta."""
 
 from contextlib import closing
 from decimal import Decimal
 from posixpath import dirname, relpath
-from typing import Literal
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
@@ -14,45 +12,28 @@ from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import EventFormData
 from src.modules.fiscais.fiscal_handler import FiscalHandler
-from src.web.rendering import render_page
-
-# Tela que inclui o formulário e variáveis que marcam o módulo no menu.
-_FORM_PAGES = {
-    # No cadastro, o seletor do cabeçalho fica travado: o evento ainda não existe.
-    "registration": (
-        "registration/event_reg.html",
-        {"registration_type": "evento", "event_selector_label": "Novo evento"},
-    ),
-    "query": ("query/event_query_detail.html", {"query_type": "evento"}),
-}
 
 
-def render_event_form(
-    request: Request,
-    context: dict | None = None,
-    *,
-    page: Literal["registration", "query"] = "registration",
-    status_code: int = 200,
-) -> HTMLResponse:
-    """Renderiza a tela de cadastro ou de consulta com o formulário de evento.
+def event_form_data(request: Request, *, db_unavailable: bool = False) -> dict:
+    """Lê os fiscais e monta os endereços que o formulário de evento consulta.
 
     Args:
-        request (Request): Requisição usada para renderizar o template.
-        context (dict | None): Valores dos campos e opções da tela.
-        page (Literal["registration", "query"]): Tela que inclui o formulário.
-        status_code (int): Código HTTP da resposta.
+        request (Request): Requisição da rota que exibe o formulário.
+        db_unavailable (bool): A resposta já relata falha do banco (503); se a
+            lista de fiscais também falhar, segue com a lista vazia.
 
     Returns:
-        HTMLResponse: Tela com os fiscais cadastrados.
+        dict: `fiscais` (para responsável e equipe), `municipality_lookup_url`
+            e `action_lookup_url`.
 
     Raises:
-        psycopg.Error: Se a lista de fiscais falhar em uma resposta diferente de 503.
+        psycopg.Error: Se a lista de fiscais falhar sem `db_unavailable`.
     """
     try:
         with closing(FiscalHandler()) as handler:
             fiscais = handler.list_fiscais_for_event()
     except Error:
-        if status_code != 503:
+        if not db_unavailable:
             raise
         fiscais = []
 
@@ -60,23 +41,15 @@ def render_event_form(
     # o prefixo público antes de encaminhar a requisição ao FastAPI.
     origin = dirname(request.scope["route"].path)
     url_path_for = request.app.url_path_for
-    template, page_context = _FORM_PAGES[page]
-    return render_page(
-        request,
-        template,
-        {
-            **page_context,
-            "fiscais": fiscais,
-            "municipality_lookup_url": relpath(
-                url_path_for("lookup_municipality"), start=origin
-            ),
-            "action_lookup_url": relpath(
-                url_path_for("lookup_inspection_action"), start=origin
-            ),
-            **(context or {}),
-        },
-        status_code=status_code,
-    )
+    return {
+        "fiscais": fiscais,
+        "municipality_lookup_url": relpath(
+            url_path_for("lookup_municipality"), start=origin
+        ),
+        "action_lookup_url": relpath(
+            url_path_for("lookup_inspection_action"), start=origin
+        ),
+    }
 
 
 def event_form_fields(event: DbRow, fiscal_id: int) -> dict[str, object]:

@@ -71,7 +71,7 @@ def free_action(monkeypatch: pytest.MonkeyPatch) -> Mock:
     Returns:
         Mock: Busca simulada, que pode receber outra resposta no teste.
     """
-    lookup = Mock(return_value=None)
+    lookup = Mock(return_value=(None, None))
     monkeypatch.setattr(EventRegistration, "describe_registered_action", lookup)
     return lookup
 
@@ -132,15 +132,17 @@ def test_registration_module_navigates_between_options(client: TestClient) -> No
     assert home.status_code == 200
     assert 'aria-label="Início"' in home.text
     assert 'id="formulario-evento"' not in home.text
-    links = [f'href="http://testserver/cadastro/{option}"' for option in options]
-    positions = [home.text.index(link) for link in links]
+    icons = [f"icone-{option}" for option in options]
+    positions = [home.text.index(icon) for icon in icons]
     assert positions == sorted(positions)
 
-    for option, link in zip(options, links):
+    for option in options:
         page = client.get(f"/cadastro/{option}")
         assert page.status_code == 200
-        assert f'{link} aria-current="page"' in " ".join(page.text.split())
         assert ('id="name"' in page.text) == (option == "evento")
+    # Sem evento selecionado no topo, só Evento é link; os demais ficam bloqueados.
+    page = " ".join(client.get("/cadastro/evento").text.split())
+    assert 'href="http://testserver/cadastro/evento" aria-current="page"' in page
 
     assert client.get("/cadastro/desconhecido").status_code == 404
 
@@ -680,7 +682,7 @@ def test_success_notice_appears_only_once(
     Returns:
         None.
     """
-    assert "aviso-cadastro" not in client.get("/").text
+    assert 'id="aviso"' not in client.get("/").text
 
     page = client.post("/cadastro/evento", data={"name": " Festa <b> ", **action})
 
@@ -688,16 +690,16 @@ def test_success_notice_appears_only_once(
     assert "aviso-sucesso" in page.text
     assert "Festa &lt;b&gt; foi cadastrado com sucesso." in page.text
     # Um único botão de ação, que limpa o evento de trabalho, e o X no canto.
-    assert 'class="aviso-cadastro-fechar" aria-label="Fechar"' in page.text
+    assert 'class="aviso-fechar" aria-label="Fechar"' in page.text
     assert re.search(
         r'<form method="post" action="http://testserver/contexto" '
-        r'class="aviso-cadastro-acoes evento-acoes">\s*'
+        r'class="aviso-acoes acoes">\s*'
         r'<input type="hidden" name="event_id" value="">\s*'
         r'<input type="hidden" name="next_route" value="registration_event">',
         page.text,
     )
     assert page.text.count('class="btn ') == 1
-    assert "aviso-cadastro" not in client.get("/").text
+    assert 'id="aviso"' not in client.get("/").text
 
 
 def test_failure_notice_comes_with_the_form(
@@ -712,14 +714,14 @@ def test_failure_notice_comes_with_the_form(
     Returns:
         None.
     """
-    assert "aviso-cadastro" not in client.get("/cadastro/evento").text
+    assert 'id="aviso"' not in client.get("/cadastro/evento").text
 
     page = client.post("/cadastro/evento", data={"name": " "})
 
     assert page.status_code == 400
     assert "aviso-falha" in page.text
-    assert '<p id="aviso-cadastro-texto">Informe o nome do evento.</p>' in page.text
-    assert "aviso-cadastro" not in client.get("/").text
+    assert '<p id="aviso-texto">Informe o nome do evento.</p>' in page.text
+    assert 'id="aviso"' not in client.get("/").text
 
 
 @pytest.mark.parametrize("failure", ["municipality", "missing_id"])
@@ -805,7 +807,8 @@ def test_action_from_other_event_is_rejected_on_lookup(
     fetch_action = Mock()
     monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", fetch_action)
     free_action.return_value = (
-        'Esta ação já está cadastrada no evento "São João" (nº 5).'
+        'Esta ação já está cadastrada no evento "São João" (nº 5).',
+        5,
     )
 
     response = client.get(
@@ -813,7 +816,12 @@ def test_action_from_other_event_is_rejected_on_lookup(
     )
 
     assert response.status_code == 409
-    assert response.json() == {"detail": free_action.return_value}
+    assert response.json() == {
+        "detail": {
+            "message": free_action.return_value[0],
+            "query_url": "../consulta/evento/5",
+        }
+    }
     free_action.assert_called_once_with(248368, 9)
     fetch_action.assert_not_called()
 
@@ -833,7 +841,8 @@ def test_action_from_other_event_blocks_save(
         None.
     """
     free_action.return_value = (
-        'Esta ação já está cadastrada no evento "São João" (nº 5).'
+        'Esta ação já está cadastrada no evento "São João" (nº 5).',
+        5,
     )
 
     response = client.post("/cadastro/evento", data={"name": "Evento", **action})
@@ -899,10 +908,12 @@ def test_describe_registered_action(
     cursor = connection.cursor.return_value.__enter__.return_value
     cursor.fetchall.return_value = [{"ID_EVENTO": 5, "NO_EVENTO": "São João"}]
 
-    message = EventRegistration().describe_registered_action(248368, event_id)
+    result = EventRegistration().describe_registered_action(248368, event_id)
 
-    assert message == (
-        None if is_free else 'Esta ação já está cadastrada no evento "São João" (nº 5).'
+    assert result == (
+        (None, None)
+        if is_free
+        else ('Esta ação já está cadastrada no evento "São João" (nº 5).', 5)
     )
     query, params = cursor.execute.call_args.args
     assert 'WHERE "IC_ATIVO" = %s AND "CO_ACAO_INSPECAO" = %s' in query.as_string()

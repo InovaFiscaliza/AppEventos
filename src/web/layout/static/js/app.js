@@ -73,7 +73,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // O servidor só inclui o aviso na página quando há um resultado de cadastro a exibir.
-    document.querySelector("#aviso-cadastro")?.showModal();
+    document.querySelector("#aviso")?.showModal();
 
     // showModal() prende o foco no menu, fecha com Esc e bloqueia o fundo.
     const menuButton = document.querySelector("#botao-menu");

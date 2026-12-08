@@ -15,24 +15,8 @@ from src.modules.tagging.models import (
     TaggingTest,
 )
 
-# Tabela, coluna de código e coluna de descrição de cada lista do formulário.
-_DIMENSIONS = {
-    "profiles": ("TB_PERFIL_ENTIDADE", "CO_PERFIL", "DE_PERFIL"),
-    "licenses": ("TB_LICENCA", "CO_LICENCA", "DE_LICENCA"),
-    "permissions": ("TB_PERMISSAO_ETIQUETA", "CO_PERMISSAO", "DE_PERMISSAO"),
-    "equipment_types": (
-        "TB_TIPO_EQUIPAMENTO",
-        "CO_TIPO_EQUIPAMENTO",
-        "DE_TIPO_EQUIPAMENTO",
-    ),
-    "classifications": (
-        "TB_CLASSIFICACAO_TESTE",
-        "CO_CLASSIFICACAO",
-        "DE_CLASSIFICACAO",
-    ),
-}
-# Tamanho das colunas de código das dimensões que crescem com o uso.
-_CODE_LENGTHS = {"equipment_types": 20, "classifications": 30}
+# Tamanho de CO_TIPO_EQUIPAMENTO, o código gerado para um tipo novo.
+_EQUIPMENT_TYPE_CODE_LENGTH = 20
 
 # Tabelas anexas, que devem ser apagadas antes do teste no contexto de deletar um teste
 _CHILD_TABLES = (TaggingFrequency.TABLE, TaggingLabel.TABLE, TaggingFiscal.TABLE)
@@ -58,31 +42,121 @@ class TaggingHandler(EventsDb):
         TaggingHandler: Handler configurado para abrir a sessão sob demanda.
     """
 
-    # --- Dados de apoio ao formulário ---
+    # --- Listas do formulário ---
 
-    def list_options(self) -> dict[str, list[DbRow]]:
-        """Lista os valores já cadastrados de cada dimensão do formulário.
+    def list_profiles(self) -> list[DbRow]:
+        """Lista os perfis de entidade (pessoa física, jurídica, estrangeira...).
 
         Args:
             None.
 
         Returns:
-            dict[str, list[DbRow]]: Para cada lista (`profiles`, `licenses`,
-                `permissions`, `equipment_types`, `classifications`), linhas
-                com `code` e `label` em ordem de descrição. Uma lista pode ser vazia.
+            list[DbRow]: `CO_PERFIL` e `DE_PERFIL` em ordem de descrição.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
-        with self._unit_of_work():
-            return {
-                key: self._select_batch(
-                    table,
-                    columns={"code": (table, code), "label": (table, label)},
-                    order_by=((label, "ASC"),),
-                )
-                for key, (table, code, label) in _DIMENSIONS.items()
-            }
+        return self._select_batch(
+            "TB_PERFIL_ENTIDADE",
+            columns=("CO_PERFIL", "DE_PERFIL"),
+            order_by=(("DE_PERFIL", "ASC"),),
+        )
+
+    def list_licenses(self) -> list[DbRow]:
+        """Lista as situações de licença do equipamento.
+
+        Args:
+            None.
+
+        Returns:
+            list[DbRow]: `CO_LICENCA` e `DE_LICENCA` em ordem de descrição.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        return self._select_batch(
+            "TB_LICENCA",
+            columns=("CO_LICENCA", "DE_LICENCA"),
+            order_by=(("DE_LICENCA", "ASC"),),
+        )
+
+    def list_permissions(self) -> list[DbRow]:
+        """Lista as permissões de uso indicadas na etiqueta.
+
+        Args:
+            None.
+
+        Returns:
+            list[DbRow]: `CO_PERMISSAO` e `DE_PERMISSAO` em ordem de descrição.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        return self._select_batch(
+            "TB_PERMISSAO_ETIQUETA",
+            columns=("CO_PERMISSAO", "DE_PERMISSAO"),
+            order_by=(("DE_PERMISSAO", "ASC"),),
+        )
+
+    def list_equipment_types(self) -> list[DbRow]:
+        """Lista os tipos de equipamento já usados em testes.
+
+        Args:
+            None.
+
+        Returns:
+            list[DbRow]: `CO_TIPO_EQUIPAMENTO` e `DE_TIPO_EQUIPAMENTO` em ordem
+                de descrição.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        return self._select_batch(
+            "TB_TIPO_EQUIPAMENTO",
+            columns=("CO_TIPO_EQUIPAMENTO", "DE_TIPO_EQUIPAMENTO"),
+            order_by=(("DE_TIPO_EQUIPAMENTO", "ASC"),),
+        )
+
+    def list_application_types(self) -> list[DbRow]:
+        """Lista os tipos de aplicação de uma emissão, com a faixa quando houver.
+
+        Args:
+            None.
+
+        Returns:
+            list[DbRow]: `ID_TIPO_APLICACAO`, `DE_TIPO_APLICACAO`,
+                `VR_FREQ_INICIAL_MHZ` e `VR_FREQ_FINAL_MHZ` (ambas None sem
+                faixa) em ordem de descrição.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        return self._select_batch(
+            "TB_TIPO_APLICACAO",
+            columns=(
+                "ID_TIPO_APLICACAO",
+                "DE_TIPO_APLICACAO",
+                "VR_FREQ_INICIAL_MHZ",
+                "VR_FREQ_FINAL_MHZ",
+            ),
+            order_by=(("DE_TIPO_APLICACAO", "ASC"),),
+        )
+
+    def list_bandwidths(self) -> list[DbRow]:
+        """Lista as larguras de banda que uma emissão pode ter.
+
+        Args:
+            None.
+
+        Returns:
+            list[DbRow]: `ID_BW` e `VR_BW_KHZ` da menor para a maior largura.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        return self._select_batch(
+            "TB_BW", columns=("ID_BW", "VR_BW_KHZ"), order_by=(("VR_BW_KHZ", "ASC"),)
+        )
 
     def list_team(self, event_id: int) -> list[DbRow]:
         """Lista os fiscais da equipe do evento, que podem participar do teste.
@@ -220,7 +294,8 @@ class TaggingHandler(EventsDb):
 
         Returns:
             DbRow | None: Colunas do teste, `ENTIDADE` (linha da entidade),
-                `DE_TIPO_EQUIPAMENTO`, `FREQUENCIAS` (com `DE_CLASSIFICACAO`),
+                `DE_TIPO_EQUIPAMENTO`, `FREQUENCIAS` (`VR_FREQUENCIA_MHZ`,
+                `ID_BW` e `ID_TIPO_APLICACAO`),
                 `ETIQUETAS` (códigos) e `FISCAIS` (IDs). None se não existir.
 
         Raises:
@@ -239,24 +314,9 @@ class TaggingHandler(EventsDb):
                 columns=("DE_TIPO_EQUIPAMENTO",),
             )
             frequencies = self._select_batch(
-                "TB_TESTE_ETIQUETAGEM_FREQUENCIA",
+                TaggingFrequency.TABLE,
                 where,
-                columns={
-                    "VR_FREQUENCIA_MHZ": (
-                        "TB_TESTE_ETIQUETAGEM_FREQUENCIA",
-                        "VR_FREQUENCIA_MHZ",
-                    ),
-                    "VR_LARGURA_KHZ": (
-                        "TB_TESTE_ETIQUETAGEM_FREQUENCIA",
-                        "VR_LARGURA_KHZ",
-                    ),
-                    "CO_CLASSIFICACAO": (
-                        "TB_TESTE_ETIQUETAGEM_FREQUENCIA",
-                        "CO_CLASSIFICACAO",
-                    ),
-                    "DE_CLASSIFICACAO": ("TB_CLASSIFICACAO_TESTE", "DE_CLASSIFICACAO"),
-                },
-                join=("TB_CLASSIFICACAO_TESTE", "CO_CLASSIFICACAO", "CO_CLASSIFICACAO"),
+                columns=("VR_FREQUENCIA_MHZ", "ID_BW", "ID_TIPO_APLICACAO"),
                 order_by=(("VR_FREQUENCIA_MHZ", "ASC"),),
             )
             labels = self._select_batch(
@@ -354,7 +414,7 @@ class TaggingHandler(EventsDb):
         with self._unit_of_work():
             for table in _CHILD_TABLES:
                 self._delete_batch(table, where)
-            return bool(self._delete_row("TB_TESTE_ETIQUETAGEM", where))
+            return bool(self._delete_row(TaggingTest.TABLE, where))
 
     # --- Códigos de dimensão ---
 
@@ -389,7 +449,7 @@ class TaggingHandler(EventsDb):
         """
         return record.test.columns(
             self._resolve_entity(record),
-            self._resolve_code("equipment_types", record.test.equipment_type),
+            self._resolve_equipment_type(record.test.equipment_type),
         )
 
     def _resolve_entity(self, record: TaggingRecord) -> int:
@@ -416,27 +476,26 @@ class TaggingHandler(EventsDb):
             raise RuntimeError("A inserção da entidade não retornou seu identificador.")
         return cast(int, row["ID_ENTIDADE"])
 
-    def _resolve_code(self, dimension: str, label: str) -> str:
-        """Devolve o código de uma descrição, criando-a se ainda não existir.
+    def _resolve_equipment_type(self, label: str) -> str:
+        """Devolve o código de um tipo de equipamento, criando-o se ainda não existir.
 
         Descrições iguais sem diferença de maiúsculas reaproveitam o mesmo código.
         O código novo vem do texto ("Rádio portátil" → "RADIO_PORTATIL") e
         ganha sufixo numérico se já estiver em uso.
 
         Args:
-            dimension (str): `equipment_types` ou `classifications`.
-            label (str): Descrição validada.
+            label (str): Descrição validada do tipo.
 
         Returns:
-            str: Código existente ou recém-criado.
+            str: CO_TIPO_EQUIPAMENTO existente ou recém-criado.
         """
-        table, code_column, label_column = _DIMENSIONS[dimension]
+        table, code_column = "TB_TIPO_EQUIPAMENTO", "CO_TIPO_EQUIPAMENTO"
         found = self._select_row(
-            table, {f"{label_column}__lower_eq": label}, columns=(code_column,)
+            table, {"DE_TIPO_EQUIPAMENTO__lower_eq": label}, columns=(code_column,)
         )
         if found is not None:
             return cast(str, found[code_column])
-        code = self.make_code(label, _CODE_LENGTHS[dimension])
+        code = self.make_code(label, _EQUIPMENT_TYPE_CODE_LENGTH)
         candidate, suffix = code, 1
         while (
             self._select_row(table, {code_column: candidate}, columns=(code_column,))
@@ -444,8 +503,8 @@ class TaggingHandler(EventsDb):
         ):
             suffix += 1
             tail = f"_{suffix}"
-            candidate = code[: _CODE_LENGTHS[dimension] - len(tail)] + tail
-        self._insert_row(table, {code_column: candidate, label_column: label})
+            candidate = code[: _EQUIPMENT_TYPE_CODE_LENGTH - len(tail)] + tail
+        self._insert_row(table, {code_column: candidate, "DE_TIPO_EQUIPAMENTO": label})
         return candidate
 
     def _insert_children(self, test_id: int, record: TaggingRecord) -> None:
@@ -458,13 +517,10 @@ class TaggingHandler(EventsDb):
         Returns:
             None.
         """
-        frequencies = [
-            item.columns(
-                test_id, self._resolve_code("classifications", item.classification)
-            )
-            for item in record.frequencies
-        ]
-        self._insert_batch(TaggingFrequency.TABLE, frequencies)
+        self._insert_batch(
+            TaggingFrequency.TABLE,
+            [item.columns(test_id) for item in record.frequencies],
+        )
         self._insert_batch(
             TaggingLabel.TABLE, [item.columns(test_id) for item in record.labels]
         )

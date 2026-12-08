@@ -75,7 +75,6 @@ def test_template_static_files_are_served(client: TestClient) -> None:
     assert [urlsplit(url).path for url in page.stylesheets] == [
         "/static/layout/css/tema_anatel.css",
         "/static/layout/css/tema_desempenho.css",
-        "/static/layout/css/appeventos_base.css",
         "/static/layout/css/layout.css",
     ]
     assert len(page.scripts) == 1

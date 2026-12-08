@@ -2,7 +2,7 @@
  * Formulário de teste e etiquetagem: fiscais, entidade, etiquetas e emissões de RF.
  *
  * Cada item das listas leva inputs hidden com os nomes que o servidor lê
- * (fiscal_ids, labels, frequencies, bandwidths, classifications). O servidor
+ * (fiscal_ids, labels, frequencies, bandwidth_ids, application_type_ids). O servidor
  * desenha os itens já enviados quando o formulário volta com erro; por isso a
  * remoção usa delegação de eventos. Os textos entram por textContent, nunca como HTML.
  */
@@ -145,12 +145,12 @@
             }
             fiscalError.textContent = "";
             const item = document.createElement("li");
-            item.className = "evento-fiscal-linha";
+            item.className = "fiscal-linha";
             item.dataset.nome = option.value;
             const name = document.createElement("span");
             name.textContent = option.value;
             const remove = removeButton("Remover " + option.value);
-            remove.classList.add("btn", "btn-secondary", "evento-fiscal-remover");
+            remove.classList.add("btn", "btn-secondary", "fiscal-remover");
             item.append(name, hiddenInput("fiscal_ids", option.dataset.id), remove);
             fiscalList.append(item);
             option.remove();
@@ -229,12 +229,12 @@
         entityStatus.textContent = entities.length ? "" : "Nenhuma entidade encontrada. Preencha os dados abaixo.";
         entities.forEach(function (entity) {
             const item = document.createElement("li");
-            item.className = "evento-fiscal-linha";
+            item.className = "fiscal-linha";
             const text = document.createElement("span");
             text.textContent = entity.name + (entity.document ? " — " + entity.document : "");
             const use = document.createElement("button");
             use.type = "button";
-            use.className = "btn btn-secondary evento-fiscal-adicionar";
+            use.className = "btn btn-secondary fiscal-adicionar";
             use.textContent = "+";
             use.setAttribute("aria-label", "Usar " + entity.name);
             use.title = "Usar " + entity.name;
@@ -365,7 +365,7 @@
     // --- Emissões de RF ---
     const frequency = document.getElementById("emissao-frequencia");
     const bandwidth = document.getElementById("emissao-largura");
-    const classification = document.getElementById("emissao-classificacao");
+    const applicationType = document.getElementById("emissao-tipo-aplicacao");
     const emissionList = document.getElementById("emissoes-lista");
     const emptyRow = emissionList.querySelector(".teste-emissoes-vazio");
     const counter = document.getElementById("emissoes-contagem");
@@ -391,25 +391,35 @@
         return "";
     }
 
+    /**
+     * Texto da opção escolhida num select.
+     * @param {HTMLSelectElement} select Campo da emissão.
+     * @returns {string} Texto exibido na tabela.
+     */
+    function selectedText(select) {
+        return select.options[select.selectedIndex].text;
+    }
+
     function addEmission() {
         const error = numberError(frequency, "a frequência")
-            || numberError(bandwidth, "a largura de banda")
-            || (classification.value.trim() ? "" : "Informe a classificação.");
+            || (bandwidth.value ? "" : "Selecione a largura de banda.")
+            || (applicationType.value ? "" : "Selecione o tipo de aplicação.");
         emissionError.textContent = error;
         if (error) {
             return;
         }
-        const values = [
-            ["frequencies", frequency.value],
-            ["bandwidths", bandwidth.value],
-            ["classifications", classification.value.trim()],
+        // Cada célula: texto exibido, nome do input hidden e valor enviado.
+        const cells = [
+            [frequency.value, "frequencies", frequency.value],
+            [selectedText(bandwidth), "bandwidth_ids", bandwidth.value],
+            [selectedText(applicationType), "application_type_ids", applicationType.value],
         ];
         const row = document.createElement("tr");
         row.dataset.emissao = "";
-        values.forEach(function (pair) {
+        cells.forEach(function (values) {
             const cell = document.createElement("td");
-            cell.textContent = pair[1];
-            cell.append(hiddenInput(pair[0], pair[1]));
+            cell.textContent = values[0];
+            cell.append(hiddenInput(values[1], values[2]));
             row.append(cell);
         });
         const actions = document.createElement("td");
@@ -418,14 +428,14 @@
         emissionList.append(row);
         refreshEmissions();
 
-        // A classificação costuma se repetir; frequência e largura mudam a cada linha.
+        // O tipo de aplicação costuma se repetir; frequência e largura mudam a cada linha.
         frequency.value = "";
         bandwidth.value = "";
         frequency.focus();
     }
 
     document.getElementById("emissao-adicionar").addEventListener("click", addEmission);
-    addOnEnter([frequency, bandwidth, classification], addEmission);
+    addOnEnter([frequency, bandwidth, applicationType], addEmission);
     onRemoveClick(emissionList, "tr", refreshEmissions);
     refreshEmissions();
 })();

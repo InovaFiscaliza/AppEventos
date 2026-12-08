@@ -11,9 +11,9 @@
         <button id="menu-lateral-fechar" class="menu-lateral-fechar" type="button" aria-label="Fechar menu"></button>
     </div>
     <nav class="menu-lateral-links" aria-label="Módulos do sistema">
-        <a class="menu-icone-inicio" href="{{ url_for('index') }}"{% if not in_registration and not in_query %} aria-current="page"{% endif %}>Início</a>
-        <a class="menu-icone-cadastro" href="{{ url_for('registration') }}"{% if in_registration %} aria-current="page"{% endif %}>Cadastro</a>
-        <a class="menu-icone-consulta" href="{{ url_for('index') }}consulta"{% if in_query %} aria-current="page"{% endif %}>Consulta</a>
-        <span class="menu-icone-tickets">Tickets</span>
+        <a class="icone-inicio" href="{{ url_for('index') }}"{% if not in_registration and not in_query %} aria-current="page"{% endif %}>Início</a>
+        <a class="icone-cadastro" href="{{ url_for('registration') }}"{% if in_registration %} aria-current="page"{% endif %}>Cadastro</a>
+        <a class="icone-consulta" href="{{ url_for('index') }}consulta"{% if in_query %} aria-current="page"{% endif %}>Consulta</a>
+        <span class="icone-tickets">Tickets</span>
     </nav>
 </dialog>

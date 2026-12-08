@@ -1,6 +1,17 @@
-/* Menu Consulta: listas, filtros e barra de ferramentas dos registros consultados. */
+/* Menu Consulta: listas, filtros e barra de ferramentas dos registros consultados.
+   Tudo aqui é exclusivo da Consulta (prefixo consulta-); o que ela divide com o
+   Cadastro está em layout.css e forms.css.
 
-/* Barra acima do evento consultado */
+   Seções:
+   1. Barra do registro consultado
+   2. Selos
+   3. Lista de cartões
+   4. Pesquisa e filtros
+   5. Botões de ícone */
+
+/* ===== 1. Barra do registro consultado ===== */
+
+/* Voltar à esquerda; modo e botões de ícone à direita. */
 .consulta-barra {
     display: flex;
     flex-wrap: wrap;
@@ -44,6 +55,16 @@
     font-size: 0.875rem;
 }
 
+.consulta-leitura::before {
+    margin-inline-end: 0.375rem;
+    font: 0.875rem/1 FontAwesome;
+    content: "\f023";
+}
+
+/* ===== 2. Selos ===== */
+
+/* Modo da tela (edição) e situação do registro. O âmbar vale para o modo; cada
+   situação tem a sua cor, e as variantes vêm depois para vencer com o mesmo peso. */
 .consulta-modo,
 .consulta-situacao {
     padding: 0.25rem 0.625rem;
@@ -54,7 +75,13 @@
     font-weight: 600;
 }
 
-/* Cartões da lista de eventos */
+/* Situações do evento (as chaves de status_labels) e do teste. */
+.consulta-previsto { background: #e8f2fb; color: #1c4f82; }
+.consulta-andamento { background: #edf8f0; color: #1b7a3d; }
+.consulta-encerrado { background: #eef0f3; color: #56606c; }
+.consulta-homologado { background: #edf8f0; color: #1b7a3d; }
+
+/* ===== 3. Lista de cartões ===== */
 .consulta-titulo {
     margin: 0 0 0.75rem;
     color: var(--wf-accent);
@@ -112,6 +139,8 @@
 .consulta-local::before { content: "\f041"; }
 .consulta-periodo::before { content: "\f073"; }
 .consulta-coordenador::before { content: "\f007"; }
+
+/* ===== 4. Pesquisa e filtros ===== */
 
 /* Título da lista com a contagem e, à direita, a pesquisa. */
 .consulta-lista-topo {
@@ -263,6 +292,8 @@
     background: #c9e0f5;
 }
 
+/* ===== 5. Botões de ícone ===== */
+
 /* Barra da consulta: modo à esquerda dos botões de ícone (editar, excluir). */
 .consulta-ferramentas {
     display: flex;
@@ -351,10 +382,4 @@
 .consulta-icone:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 2px;
-}
-
-.consulta-leitura::before {
-    margin-inline-end: 0.375rem;
-    font: 0.875rem/1 FontAwesome;
-    content: "\f023";
 }

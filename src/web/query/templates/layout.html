@@ -8,44 +8,44 @@
 } %}
 
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('forms_static', path='css/forms.css') }}?v=1">
-<link rel="stylesheet" href="{{ url_for('query_static', path='css/query.css') }}?v=1">
+<link rel="stylesheet" href="{{ url_for('forms_static', path='css/forms.css') }}?v=2">
+<link rel="stylesheet" href="{{ url_for('query_static', path='css/query.css') }}?v=2">
 {% endblock %}
 
 {% block title %}{% if query_type %}{{ query_types[query_type][0] }} - {% endif %}Consulta - AppEventos{% endblock %}
 
 {% block content %}
-<div class="cadastro-modulo">
-    <nav class="breadcrumb cadastro-caminho" aria-label="Caminho de navegação">
+<div class="modulo">
+    <nav class="modulo-caminho" aria-label="Caminho de navegação">
         <a href="{{ url_for('index') }}" aria-label="Início">
-            <span class="cadastro-icone cadastro-icone-inicio" aria-hidden="true"></span>
+            <span class="icone icone-inicio" aria-hidden="true"></span>
         </a>
-        <span class="breadcrumb-separator" aria-hidden="true">›</span>
+        <span class="modulo-caminho-separador" aria-hidden="true">›</span>
         {% if query_type %}
         <a href="{{ url_for('query') }}">Consulta</a>
-        <span class="breadcrumb-separator" aria-hidden="true">›</span>
+        <span class="modulo-caminho-separador" aria-hidden="true">›</span>
         <span aria-current="page">{{ query_types[query_type][0] }}</span>
         {% else %}
         <span aria-current="page">Consulta</span>
         {% endif %}
     </nav>
 
-    <section class="cadastro-tipos wf-panel" aria-labelledby="cadastro-tipos-titulo">
-        <h1 id="cadastro-tipos-titulo" class="wf-panel-title">Selecione o tipo de consulta</h1>
-        <nav class="cadastro-opcoes" aria-label="Tipos de consulta">
+    <section class="modulo-tipos wf-panel" aria-labelledby="modulo-tipos-titulo">
+        <h1 id="modulo-tipos-titulo" class="wf-panel-title">Selecione o tipo de consulta</h1>
+        <nav class="modulo-opcoes" aria-label="Tipos de consulta">
             {% set has_event = active_event_id is defined and active_event_id is not none %}
             {% for key, (label, route) in query_types.items() %}
             {# Os registros de um evento só são consultados com um evento selecionado no topo. #}
             {% if key != "evento" and not has_event %}
-            <span class="cadastro-opcao cadastro-opcao-bloqueada" aria-disabled="true"
+            <span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"
                   title="Selecione um evento no seletor do topo da página para consultar.">
-                <span class="cadastro-icone cadastro-icone-{{ key }}" aria-hidden="true"></span>
+                <span class="icone icone-{{ key }}" aria-hidden="true"></span>
                 {{ label }}
             </span>
             {% else %}
-            <a class="cadastro-opcao" href="{{ url_for(route) }}"
+            <a class="modulo-opcao" href="{{ url_for(route) }}"
                {% if key == query_type %}aria-current="page"{% endif %}>
-                <span class="cadastro-icone cadastro-icone-{{ key }}" aria-hidden="true"></span>
+                <span class="icone icone-{{ key }}" aria-hidden="true"></span>
                 {{ label }}
             </a>
             {% endif %}
@@ -55,7 +55,7 @@
 
     {% block query_content %}
     {% if query_type %}
-    <p class="cadastro-disponibilidade">A consulta deste tipo de registro ainda está em preparação.</p>
+    <p class="modulo-em-preparacao">A consulta deste tipo de registro ainda está em preparação.</p>
     {% endif %}
     {% endblock %}
 </div>

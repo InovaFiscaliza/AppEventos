@@ -14,19 +14,43 @@ from src.modules.events.event_access import EventAccess
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.models import EventPermissions
 from src.modules.fiscais.fiscal_handler import FiscalHandler
-from src.modules.tagging.models import Entity, TaggingFiscal, TaggingLabel
+from src.modules.tagging.models import (
+    Entity,
+    TaggingFiscal,
+    TaggingFrequency,
+    TaggingLabel,
+)
 from src.modules.tagging.tagging_handler import TaggingHandler
 
 FISCAL_ID = 42
+# Linhas devolvidas por cada método list_* do TaggingHandler.
 OPTIONS = {
-    "profiles": [
-        {"code": "PJ", "label": "Pessoa Jurídica"},
-        {"code": "PF", "label": "Pessoa Física"},
+    "list_profiles": [
+        {"CO_PERFIL": "PJ", "DE_PERFIL": "Pessoa Jurídica"},
+        {"CO_PERFIL": "PF", "DE_PERFIL": "Pessoa Física"},
     ],
-    "licenses": [{"code": "OUTORGADO", "label": "Outorgado"}],
-    "permissions": [{"code": "TODOS", "label": "Permitido em todos"}],
-    "equipment_types": [{"code": "RADIO", "label": "Rádio <portátil>"}],
-    "classifications": [{"code": "UHF", "label": "UHF"}],
+    "list_licenses": [{"CO_LICENCA": "OUTORGADO", "DE_LICENCA": "Outorgado"}],
+    "list_permissions": [
+        {"CO_PERMISSAO": "TODOS", "DE_PERMISSAO": "Permitido em todos"}
+    ],
+    "list_equipment_types": [
+        {"CO_TIPO_EQUIPAMENTO": "RADIO", "DE_TIPO_EQUIPAMENTO": "Rádio <portátil>"}
+    ],
+    "list_application_types": [
+        {
+            "ID_TIPO_APLICACAO": 1,
+            "DE_TIPO_APLICACAO": "SLP / UHF",
+            "VR_FREQ_INICIAL_MHZ": Decimal("360.000"),
+            "VR_FREQ_FINAL_MHZ": Decimal("470.000"),
+        },
+        {
+            "ID_TIPO_APLICACAO": 2,
+            "DE_TIPO_APLICACAO": "Radiação Restrita",
+            "VR_FREQ_INICIAL_MHZ": None,
+            "VR_FREQ_FINAL_MHZ": None,
+        },
+    ],
+    "list_bandwidths": [{"ID_BW": 3, "VR_BW_KHZ": 25}],
 }
 
 
@@ -58,7 +82,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             "VR_LONGITUDE": Decimal("-38.510239"),
         },
     )
-    monkeypatch.setattr(TaggingHandler, "list_options", lambda self: OPTIONS)
+    for method, rows in OPTIONS.items():
+        monkeypatch.setattr(TaggingHandler, method, lambda self, rows=rows: rows)
     monkeypatch.setattr(
         TaggingHandler,
         "list_team",
@@ -98,6 +123,10 @@ def test_form_shows_event_place_and_options(client: TestClient) -> None:
     )
     # O texto do banco é escapado no HTML.
     assert '<option value="Rádio &lt;portátil&gt;">' in page
+    # O tipo de aplicação mostra a faixa só quando a tem.
+    assert '<option value="1">SLP / UHF (360-470 MHz)</option>' in page
+    assert '<option value="2">Radiação Restrita</option>' in page
+    assert '<option value="3">25</option>' in page
     assert "js/tagging.js" in page
 
 
@@ -120,7 +149,7 @@ def test_form_reports_database_failure(
     def fail(self):
         raise OperationalError("indisponível")
 
-    monkeypatch.setattr(TaggingHandler, "list_options", fail)
+    monkeypatch.setattr(TaggingHandler, "list_licenses", fail)
     select_event(client)
     page = client.get("/cadastro/teste-e-etiquetagem").text
 
@@ -143,8 +172,8 @@ VALID_FORM = {
     "permission": "TODOS",
     "labels": ["E1", "E1", "E2"],
     "frequencies": ["433.925"],
-    "bandwidths": ["12,5"],
-    "classifications": ["UHF"],
+    "bandwidth_ids": ["3"],
+    "application_type_ids": ["1"],
 }
 
 
@@ -204,7 +233,7 @@ def test_save_builds_record_and_keeps_entity(client: TestClient, saved: list) ->
         profile="PJ", name="Rádio Teste Ltda", document="11222333000181"
     )
     assert record.labels == (TaggingLabel("E1"), TaggingLabel("E2"))
-    assert record.frequencies[0].bandwidth == Decimal("12.5")
+    assert record.frequencies == (TaggingFrequency(Decimal("433.925"), 3, 1),)
     assert (record.test.quantity, record.test.type_approved) == (2, 1)
 
     # O redirecionamento é relativo ao endereço do POST.
@@ -237,7 +266,9 @@ def test_save_reuses_chosen_entity(client: TestClient, saved: list) -> None:
         ({"fiscal_ids": ["7", "99"]}, "Só fiscais da equipe"),
         ({"fiscal_ids": []}, "ao menos um fiscal"),
         ({"license": "INVENTADA"}, "Escolha a licença"),
-        ({"bandwidths": []}, "chegaram incompletas"),
+        ({"bandwidth_ids": []}, "chegaram incompletas"),
+        ({"bandwidth_ids": ["99"]}, "Escolha a largura de banda"),
+        ({"application_type_ids": ["99"]}, "Escolha o tipo de aplicação"),
         ({"frequencies": ["0"]}, "frequência maior que zero"),
         ({"entity_id": "8"}, "não existe mais"),
         (
@@ -359,9 +390,8 @@ STORED_TEST = {
     "FREQUENCIAS": [
         {
             "VR_FREQUENCIA_MHZ": Decimal("433.925"),
-            "VR_LARGURA_KHZ": Decimal("12.500"),
-            "CO_CLASSIFICACAO": "UHF",
-            "DE_CLASSIFICACAO": "UHF",
+            "ID_BW": 3,
+            "ID_TIPO_APLICACAO": 1,
         }
     ],
 }
@@ -403,7 +433,18 @@ def test_query_menu_blocks_records_without_event(client: TestClient) -> None:
 
     assert 'href="http://testserver/consulta/evento"' in menu
     assert 'href="http://testserver/consulta/teste-e-etiquetagem"' not in menu
-    assert menu.count("cadastro-opcao-bloqueada") == 3
+    assert menu.count("modulo-opcao-bloqueada") == 3
+
+
+def test_registration_menu_blocks_records_without_event(client: TestClient) -> None:
+    """Sem evento selecionado, só o cadastro de evento fica disponível."""
+    menu = " ".join(client.get("/cadastro").text.split())
+
+    assert 'href="http://testserver/cadastro/evento"' in menu
+    assert 'href="http://testserver/cadastro/teste-e-etiquetagem"' not in menu
+    assert 'href="http://testserver/cadastro/incidente"' not in menu
+    assert 'href="http://testserver/cadastro/emissao-suspeita"' not in menu
+    assert menu.count("modulo-opcao-bloqueada") == 3
 
 
 def test_query_lists_tests_of_work_event(client: TestClient, stored: list) -> None:
@@ -423,12 +464,18 @@ def test_query_detail_is_read_only_then_editable(
     """O detalhe abre em leitura; ?edit=1 libera os campos e o salvar."""
     select_event(client)
     page = client.get("/consulta/teste-e-etiquetagem/99").text
-    assert "evento-somente-leitura" in page
+    assert "form-somente-leitura" in page
     assert 'class="consulta-icone consulta-editar"' in page
-    assert 'value="12.5"' in page and 'value="Cabine 01"' in page
+    assert 'value="Cabine 01"' in page
+    # A emissão gravada mostra os textos da largura e do tipo e envia os IDs.
+    assert '<td>25<input type="hidden" name="bandwidth_ids" value="3"></td>' in page
+    assert (
+        "<td>SLP / UHF (360-470 MHz)"
+        '<input type="hidden" name="application_type_ids" value="1"></td>'
+    ) in page
 
     page = client.get("/consulta/teste-e-etiquetagem/99?edit=1").text
-    assert "evento-somente-leitura" not in page
+    assert "form-somente-leitura" not in page
     assert 'form="formulario-teste" class="consulta-icone consulta-salvar"' in page
     assert 'action="http://testserver/consulta/teste-e-etiquetagem/99"' in page
 

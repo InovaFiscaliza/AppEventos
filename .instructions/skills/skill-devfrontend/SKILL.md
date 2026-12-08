@@ -13,7 +13,7 @@ Cada área de `src/web/` guarda seus templates e estáticos:
 
 | Área | Templates (nome usado no código) | Estáticos (`url_for`) |
 |---|---|---|
-| `layout/` | `layout/base.html`, `index`, `header`, `side_menu`, `user_menu`, `event_select`, `notice_dialog`, `work_event_picker` | `layout_static`: temas, `appeventos_base.css`, `layout.css`, `app.js`, fontes e imagens |
+| `layout/` | `layout/base.html`, `index`, `header`, `side_menu`, `user_menu`, `event_select`, `notice_dialog`, `work_event_picker` | `layout_static`: temas, `layout.css`, `app.js`, fontes e imagens |
 | `registration/` | `registration/layout.html` (menu Cadastro) e uma tela por tipo, `<tipo>_reg.html` | só cria `static/` quando houver CSS ou JS exclusivo |
 | `query/` | `query/layout.html` (menu Consulta), `<tipo>_query.html` e `<tipo>_query_detail.html` | `query_static`: `query.css` |
 | `forms/` | `forms/<funcionalidade>_form.html` | `forms_static`: `forms.css` e `<funcionalidade>.js` |
@@ -31,17 +31,18 @@ Um componente usado por várias áreas vai para `layout/` se pertencer à moldur
 
 ## 3. CSS
 
-Ordem de carga: os temas, `appeventos_base.css` e `layout.css` vêm de `layout/base.html`. Depois, o `{% block styles %}` do layout de cada área acrescenta `forms.css` e o CSS da área (`query.css`).
+Ordem de carga: os temas e `layout.css` vêm de `layout/base.html`. Depois, o `{% block styles %}` do layout de cada área acrescenta `forms.css` e o CSS da área (`query.css`).
 
 | Arquivo | Conteúdo | Alterar? |
 |---|---|---|
-| `tema_anatel.css`, `tema_desempenho.css` | Tema institucional exportado do OutSystems (tokens `--color-*`). | Não. Sobrescreva no CSS da área. |
-| `appeventos_base.css` | Tokens `--wf-*` e a estrutura geral da página. | Só tokens ou estrutura global. |
-| `layout/static/css/layout.css` | Fontes, cabeçalho, menus, menu de tipos (`cadastro-*`), avisos, diálogos e utilitários (`.sr-only`). | Sim |
-| `forms/static/css/forms.css` | Formulário de evento (`evento-*`) e de teste e etiquetagem (`teste-*`). | Sim |
-| `query/static/css/query.css` | Listas, filtros e barra de ferramentas da consulta (`consulta-*`). | Sim |
+| `tema_anatel.css`, `tema_desempenho.css` | Tema institucional exportado do OutSystems (tokens `--color-*`). | Não. Sobrescreva no `layout.css`. |
+| `layout/static/css/layout.css` | Tudo o que é compartilhado entre as páginas, em seções numeradas: fontes, tokens (`--wf-*`, `--azul`), página, cabeçalho, menus, ícones (`icone-*`), moldura dos menus Cadastro e Consulta (`modulo-*`), evento de trabalho, painéis, campos, botões (`.acoes`), diálogos, aviso (`aviso-*`) e utilitários (`.sr-only`). | Sim |
+| `forms/static/css/forms.css` | Formulários de registro. Comum aos formulários: `form-*`, `equipe-*`, `fiscal-*`; só de um: `evento-*` ou `teste-*`. | Sim |
+| `query/static/css/query.css` | O que só existe na Consulta: listas, selos, filtros e botões de ícone (`consulta-*`). | Sim |
 
-- A regra vai para o arquivo da área do componente. Um seletor não aparece em dois arquivos.
+- O nome da classe diz a quem ela pertence. Um componente usado por mais de um menu (Cadastro e Consulta) ou por mais de um formulário leva um nome neutro (`modulo-opcao`, `acoes`, `equipe-lista`), nunca o de um deles (`cadastro-*`, `evento-*`).
+- O compartilhado entre páginas vai para o `layout.css`; o exclusivo de uma área, para o CSS dela. Um seletor não aparece em dois arquivos.
+- Quando um componente passa a ser usado em outra área, mova a regra para o `layout.css` e renomeie a classe; não reaproveite a classe de outra área.
 - Agrupe as regras por componente, na ordem em que ele aparece na tela. Coloque as `@media` logo após as regras do componente.
 - Abra cada funcionalidade com `/* ===== Nome ===== */`. Explique em uma linha as regras que só existem para vencer o tema.
 
@@ -67,7 +68,7 @@ A aplicação segue o tema institucional da Anatel, herdado do OutSystems/RF.Fus
 - **Espaçamento:** `--wf-content-gutter` e `--wf-content-block-space`.
 - **Responsividade:** projete primeiro para o celular e reutilize os pontos de quebra do componente. Tabelas largas rolam na horizontal, e listas longas rolam dentro da própria caixa.
 - **Formulários:** organize em `fieldset` com a legenda como título do painel. Campos preenchidos pelo sistema ficam somente leitura. Erros aparecem no topo com `role="alert"`, e o resultado da gravação aparece no `notice_dialog`.
-- **Reutilização:** antes de criar um componente, procure um equivalente, como os cartões da consulta, os chips de etiquetas, os botões de ícone da consulta ou `.evento-acoes`.
+- **Reutilização:** antes de criar um componente, procure um equivalente, como os cartões da consulta, os chips de etiquetas, os botões de ícone da consulta ou `.acoes`.
 
 ## 7. Antes de concluir
 

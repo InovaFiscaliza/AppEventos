@@ -47,7 +47,7 @@ A funcionalidade de teste e etiquetagem é a referência: `modules/tagging/`, `w
 
 - **Módulos Python:** docstring de uma frase; imports em três grupos (biblioteca padrão, externos e `src.`, sempre absolutos); constantes privadas, com comentário quando o valor vier de um limite externo; a classe pública.
 - **Classes:** métodos públicos agrupados por `# --- Assunto ---`, na ordem `list_`/`get_`/`find_` → `insert_`/`register` → `update` → `delete`. Os privados ficam no fim, na ordem em que são chamados.
-- **Roteadores:** `router = APIRouter(...)`; a rota do menu; uma seção por funcionalidade, na ordem do menu, com GET da página, POST e endpoints JSON (`lookup_*`). As funções privadas da seção (`_render_*`) ficam no fim da própria seção.
+- **Roteadores:** `router = APIRouter(...)`; a rota do menu; uma seção por funcionalidade, na ordem do menu, com GET da página, POST e endpoints JSON (`lookup_*`). Cada rota que devolve HTML chama `render_page` ela mesma; uma função privada pode montar o contexto (`_<assunto>_context`, como `_tagging_registration_context`), mas não renderiza. Não crie wrappers `_render_*`. As funções privadas da seção ficam no fim da própria seção.
 - **Dividir arquivos:** divida quando o arquivo misturar operações independentes, ou proponha a divisão quando passar de cerca de 500 linhas. Não crie `helpers.py`, `common.py` ou `utils.py` genéricos. Código de duas funcionalidades fica com a dona do dado; código só técnico vai para `src/infra/`.
 - **Mover código:** atualize imports, os alvos de `monkeypatch` nos testes, os nomes de templates e o README.
 

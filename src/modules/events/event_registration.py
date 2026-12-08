@@ -73,18 +73,18 @@ class EventRegistration:
         with closing(EventHandler()) as handler:
             return handler.find_municipality(codes)
 
-    def describe_registered_action(
+    def find_registered_action(
         self, code: int, event_id: int | None = None
-    ) -> str | None:
-        """Indica se a ação de inspeção já pertence a outro evento.
+    ) -> DbRow | None:
+        """Procura outro evento ativo que já use a ação de inspeção.
 
         Args:
             code (int): Código numérico da ação de inspeção.
             event_id (int | None): Evento em edição, que pode manter a própria ação.
 
         Returns:
-            str | None: Mensagem que identifica o evento que usa a ação, ou None
-                se a ação estiver livre ou for a do próprio evento.
+            DbRow | None: `ID_EVENTO` e `NO_EVENTO` do evento que usa a ação, ou
+                None se a ação estiver livre ou for a do próprio evento.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
@@ -93,9 +93,32 @@ class EventRegistration:
             event = handler.get_event_by_action(code)
         if event is None or event["ID_EVENTO"] == event_id:
             return None
+        return event
+
+    def describe_registered_action(
+        self, code: int, event_id: int | None = None
+    ) -> tuple[str | None, int | None]:
+        """Indica se a ação de inspeção já pertence a outro evento.
+
+        Args:
+            code (int): Código numérico da ação de inspeção.
+            event_id (int | None): Evento em edição, que pode manter a própria ação.
+
+        Returns:
+            tuple[str | None, int | None]: Mensagem que identifica o evento que
+                usa a ação e o ID desse evento, ou (None, None) se a ação estiver
+                livre ou for a do próprio evento.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        event = self.find_registered_action(code, event_id)
+        if event is None:
+            return None, None
         return (
             f'Esta ação já está cadastrada no evento "{event["NO_EVENTO"]}"'
-            f" (nº {event['ID_EVENTO']})."
+            f" (nº {event['ID_EVENTO']}).",
+            event["ID_EVENTO"],
         )
 
     @staticmethod
@@ -493,7 +516,7 @@ class EventRegistration:
                 municipality,
             )
         # O banco já responde sem depender do eFiscaliza.
-        duplicate = self.describe_registered_action(action_code, event_id)
+        duplicate, _ = self.describe_registered_action(action_code, event_id)
         if duplicate:
             raise RegistrationError(duplicate, municipality)
 

@@ -1,15 +1,15 @@
 {# Resultado de uma operação. Recebe notice com kind ("sucesso" ou "falha", que compõe a classe CSS), title, text e, opcionalmente, offer_new. app.js o abre. #}
-<dialog id="aviso-cadastro" class="wf-panel aviso-cadastro aviso-{{ notice.kind }}"
-        aria-labelledby="aviso-cadastro-titulo" aria-describedby="aviso-cadastro-texto">
+<dialog id="aviso" class="wf-panel aviso aviso-{{ notice.kind }}"
+        aria-labelledby="aviso-titulo" aria-describedby="aviso-texto">
     <form method="dialog">
-        <button class="aviso-cadastro-fechar" aria-label="Fechar" title="Fechar"{% if not notice.offer_new %} autofocus{% endif %}></button>
+        <button class="aviso-fechar" aria-label="Fechar" title="Fechar"{% if not notice.offer_new %} autofocus{% endif %}></button>
     </form>
-    <span class="aviso-cadastro-icone" aria-hidden="true"></span>
-    <h2 id="aviso-cadastro-titulo">{{ notice.title }}</h2>
-    <p id="aviso-cadastro-texto">{{ notice.text }}</p>
+    <span class="aviso-icone" aria-hidden="true"></span>
+    <h2 id="aviso-titulo">{{ notice.title }}</h2>
+    <p id="aviso-texto">{{ notice.text }}</p>
     {% if notice.kind == "sucesso" and notice.offer_new %}
     {# O evento criado vira o de trabalho; cadastrar outro exige limpar a seleção. #}
-    <form method="post" action="{{ url_for('select_context') }}" class="aviso-cadastro-acoes evento-acoes">
+    <form method="post" action="{{ url_for('select_context') }}" class="aviso-acoes acoes">
         <input type="hidden" name="event_id" value="">
         <input type="hidden" name="next_route" value="registration_event">
         <button type="submit" class="btn btn-primary" autofocus>Cadastrar outro evento</button>

@@ -1,7 +1,7 @@
 """Renderiza as páginas da aplicação com o ambiente Jinja2 compartilhado.
 
-Todas as rotas que devolvem HTML usam `render_page`, direta ou indiretamente
-(como `render_event_form`). Assim o contexto do cabeçalho, o status e o
+Todas as rotas que devolvem HTML chamam `render_page` elas mesmas; funções
+auxiliares só montam o contexto. Assim o contexto do cabeçalho, o status e o
 controle de cache são aplicados da mesma forma em todas as telas.
 """
 

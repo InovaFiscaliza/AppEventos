@@ -353,7 +353,7 @@ def test_save_shows_notice_once(login, db) -> None:
 
     assert "As alterações de Novo nome foram salvas." in page.text
     assert "Cadastrar outro evento" not in page.text
-    assert "aviso-cadastro" not in client.get(URL).text
+    assert 'id="aviso"' not in client.get(URL).text
     assert db.events[5]["NO_EVENTO"] == "Novo nome"
     assert db.events[5]["TX_OBSERVACAO"] == "Obs"
 
@@ -579,9 +579,9 @@ def test_coordinator_cannot_delete_event(login, db) -> None:
 
 def test_deactivated_event_frees_its_action(db) -> None:
     """A ação de um evento excluído pode ser usada em um novo cadastro."""
-    assert EventRegistration().describe_registered_action(248368) is not None
+    assert EventRegistration().find_registered_action(248368) is not None
     db.events[5]["IC_ATIVO"] = 0
-    assert EventRegistration().describe_registered_action(248368) is None
+    assert EventRegistration().find_registered_action(248368) is None
 
 
 def test_event_list_and_active_event(login, db) -> None:
@@ -757,8 +757,7 @@ def test_work_event_blocks_new_event(login) -> None:
 
     menu = client.get("/cadastro").text
     assert (
-        '<span class="cadastro-opcao cadastro-opcao-bloqueada" aria-disabled="true"'
-        in menu
+        '<span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"' in menu
     )
     assert 'href="http://testserver/cadastro/evento"' not in menu
     page = client.get("/cadastro/evento").text
@@ -810,22 +809,17 @@ def test_switching_event_in_query_stays_in_query(
     assert response.headers["location"] == location
 
 
-def test_edit_actions_are_toolbar_icons(login) -> None:
-    """Na edição, Cancelar e Salvar ficam na barra, como Editar e Excluir, com dica."""
+def test_edit_actions_match_registration(login) -> None:
+    """Na edição, Cancelar e Salvar são os botões do cadastro, no fim do formulário."""
     page = login("coordinator").get(URL, params={"edit": 1}).text
 
-    assert re.search(
-        r'<button type="submit" form="formulario-evento" '
-        r'class="consulta-icone consulta-salvar"\s*'
-        r'aria-label="Salvar alterações" data-dica="Salvar alterações">',
-        page,
-    )
     assert (
-        'class="consulta-icone consulta-cancelar" '
-        'href="http://testserver/consulta/evento/5"' in page
+        '<a class="btn btn-secondary" href="http://testserver/consulta/evento/5">'
+        "Cancelar</a>" in page
     )
+    assert '<button type="submit" class="btn btn-primary">Salvar alterações' in page
+    assert "consulta-salvar" not in page and "consulta-cancelar" not in page
     assert "consulta-editar" not in page and "consulta-excluir" not in page
-    assert 'class="btn btn-primary">Salvar alterações' not in page
 
     page = login("admin").get(URL).text
     assert 'data-dica="Editar evento"' in page and 'data-dica="Excluir evento"' in page

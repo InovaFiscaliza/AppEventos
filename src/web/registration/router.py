@@ -3,6 +3,7 @@
 import logging
 from contextlib import closing
 from datetime import datetime
+from posixpath import dirname, relpath
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -25,7 +26,7 @@ from src.modules.tagging.models import TaggingError, TaggingFormData
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.modules.tagging.tagging_registration import TaggingRegistration
 from src.utils import efiscaliza_api
-from src.web.forms.event_form import recover_action, render_event_form
+from src.web.forms.event_form import event_form_data, recover_action
 from src.web.forms.tagging_form import TIMEZONE, entity_json, tagging_form_data
 from src.web.layout.work_event import work_event_context
 from src.web.rendering import render_page
@@ -63,7 +64,8 @@ def new_event(request: Request) -> HTMLResponse:
     Returns:
         HTMLResponse: Formulário com os fiscais cadastrados.
     """
-    return render_event_form(request)
+    context = _event_registration_context(request, {})
+    return render_page(request, "registration/event_reg.html", context)
 
 
 @router.get("/eventos/municipio", name="lookup_municipality")
@@ -110,17 +112,31 @@ def lookup_inspection_action(
 
     Raises:
         HTTPException: Com status 409 se a ação já pertencer a outro evento,
+            com `message` e `query_url` (consulta desse evento) em `detail`;
             404 se ela não existir ou 503 se a integração ou o banco falhar.
     """
     try:
         # A ação já cadastrada é recusada sem depender do eFiscaliza.
-        duplicate = EventRegistration().describe_registered_action(code, event_id)
+        duplicate, duplicate_id = EventRegistration().describe_registered_action(
+            code, event_id
+        )
     except Error as error:
         raise HTTPException(
-            503, "Não foi possível consultar a ação no eFiscaliza."
+            503, "Não foi possível consultar a ação no banco de dados."
         ) from error
     if duplicate:
-        raise HTTPException(409, duplicate)
+        raise HTTPException(
+            409,
+            {
+                "message": duplicate,
+                "query_url": relpath(
+                    request.app.url_path_for(
+                        "query_event_detail", event_id=duplicate_id
+                    ),
+                    start=dirname(request.scope["route"].path),
+                ),
+            },
+        )
     try:
         action = efiscaliza_api.fetch_action(code)
         if action is None:
@@ -172,29 +188,41 @@ def save_event(
     """
     fiscal_id = request.session.get("fiscal_id")
     if fiscal_id is None:
-        context = {**data.model_dump(), "error": "Sua identidade não foi reconhecida."}
-        return render_event_form(request, context, status_code=401)
+        values = {**data.model_dump(), "error": "Sua identidade não foi reconhecida."}
+        context = _event_registration_context(request, values)
+        return render_page(
+            request, "registration/event_reg.html", context, status_code=401
+        )
     try:
         event_id = EventRegistration().register(data, fiscal_id)
     except RegistrationError as error:
-        context = {
+        values = {
             **data.model_dump(),
             **recover_action(data, fiscal_id),
             "name": data.name.strip(),
             "municipality": error.municipality,
             "error": str(error),
         }
-        return render_event_form(
-            request, context, status_code=503 if error.unavailable else 400
+        context = _event_registration_context(
+            request, values, db_unavailable=error.unavailable
+        )
+        return render_page(
+            request,
+            "registration/event_reg.html",
+            context,
+            status_code=503 if error.unavailable else 400,
         )
     except (Error, RuntimeError):
         logger.exception("Falha inesperada no cadastro de evento.")
-        context = {
+        values = {
             **data.model_dump(),
             **recover_action(data, fiscal_id),
             "error": "Não foi possível concluir o cadastro. Tente novamente.",
         }
-        return render_event_form(request, context, status_code=503)
+        context = _event_registration_context(request, values, db_unavailable=True)
+        return render_page(
+            request, "registration/event_reg.html", context, status_code=503
+        )
 
     _select_new_event(request, fiscal_id, event_id)
     request.session["notice"] = {
@@ -205,6 +233,28 @@ def save_event(
     }
     # Os dois endpoints de gravação ficam um nível abaixo da raiz pública.
     return RedirectResponse(url="../", status_code=303)
+
+
+def _event_registration_context(
+    request: Request, values: dict, *, db_unavailable: bool = False
+) -> dict:
+    """Monta o contexto da página de cadastro de evento, sem renderizá-la.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal.
+        values (dict): Valores dos campos e `error`; vazio num formulário novo.
+        db_unavailable (bool): A resposta relata falha do banco (503).
+
+    Returns:
+        dict: Contexto de registration/event_reg.html.
+    """
+    return {
+        "registration_type": "evento",  # marca a opção ativa no menu
+        # O seletor do cabeçalho fica travado: o evento ainda não existe.
+        "event_selector_label": "Novo evento",
+        **event_form_data(request, db_unavailable=db_unavailable),
+        **values,
+    }
 
 
 def _select_new_event(request: Request, fiscal_id: int, event_id: int) -> None:
@@ -255,7 +305,8 @@ def show_tagging_form(
         HTMLResponse: Menu de cadastro com o formulário ou a escolha do evento.
     """
     data = TaggingFormData(entity_id=str(entity_id or ""))
-    return _render_tagging_form(request, data)
+    context = _tagging_registration_context(request, data)
+    return render_page(request, "registration/tagging_reg.html", context)
 
 
 @router.post("/cadastro/teste-e-etiquetagem", response_model=None, name="save_tagging")
@@ -266,6 +317,8 @@ def save_tagging(
 
     Só quem pode registrar no evento (equipe, coordenador ou modo admin)
     chega até aqui com um evento de trabalho; os demais voltam à escolha do evento.
+    A mesma leitura do banco serve para validar e, se houver erro, para
+    reapresentar o formulário.
 
     Args:
         request (Request): Requisição com a sessão fiscal.
@@ -276,23 +329,28 @@ def save_tagging(
             redirecionamento a um formulário novo, já com a mesma entidade,
             e o aviso de sucesso.
     """
-    context = work_event_context(request)
+    context = _tagging_registration_context(request, data)
     if request.session.get("fiscal_id") is None or not context["work_event"]:
-        return _render_tagging_form(
-            request, data, "Escolha o evento de trabalho para registrar.", 403
+        context["error"] = "Escolha o evento de trabalho para registrar."
+        return render_page(
+            request, "registration/tagging_reg.html", context, status_code=403
         )
-    event_id = context["work_event"]["ID_EVENTO"]
-    form = tagging_form_data(request, event_id)
-    if form.get("form_unavailable"):
-        return _render_tagging_form(request, data, status_code=503)
-    team = [fiscal["ID_FISCAL"] for fiscal in form["team"]]
+    if context.get("form_unavailable"):
+        return render_page(
+            request, "registration/tagging_reg.html", context, status_code=503
+        )
+    team = [fiscal["ID_FISCAL"] for fiscal in context["team"]]
     try:
         _, entity_id = TaggingRegistration().register(
-            data, event_id, team, form["options"]
+            data, context["work_event"]["ID_EVENTO"], team, context["options"]
         )
     except TaggingError as error:
-        return _render_tagging_form(
-            request, data, str(error), 503 if error.unavailable else 400
+        context["error"] = str(error)
+        return render_page(
+            request,
+            "registration/tagging_reg.html",
+            context,
+            status_code=503 if error.unavailable else 400,
         )
 
     request.session["notice"] = {
@@ -335,22 +393,19 @@ def lookup_entities(request: Request, q: str = Query("", max_length=200)) -> lis
     return [entity_json(row) for row in rows]
 
 
-def _render_tagging_form(
-    request: Request,
-    data: TaggingFormData,
-    error: str | None = None,
-    status_code: int = 200,
-) -> HTMLResponse:
-    """Monta a página do teste com os valores do formulário.
+def _tagging_registration_context(request: Request, data: TaggingFormData) -> dict:
+    """Monta o contexto da página de cadastro do teste, sem renderizá-la.
+
+    Com evento de trabalho, inclui o que tagging_form_data lê do banco
+    (`event`, `team`, `options`, `chosen_fiscais` e `entity`), ou
+    `form_unavailable` se o banco falhar. A rota acrescenta `error` se precisar.
 
     Args:
         request (Request): Requisição com a sessão fiscal.
         data (TaggingFormData): Valores a reapresentar (vazios num formulário novo).
-        error (str | None): Mensagem de erro, se houver.
-        status_code (int): Status HTTP da resposta.
 
     Returns:
-        HTMLResponse: Página do cadastro.
+        dict: Contexto de registration/tagging_reg.html.
     """
     opened_at = datetime.now(TIMEZONE)
     if data.opened_at:
@@ -365,7 +420,7 @@ def _render_tagging_form(
         "return_route": "registration_tagging",  # para onde voltar ao escolher o evento
         **work_event_context(request),  # work_event e work_events
         "form": data,
-        "error": error,
+        "error": None,
         "opened_at": opened_at,
         "notice": request.session.pop("notice", None),
     }
@@ -373,9 +428,7 @@ def _render_tagging_form(
         context.update(
             tagging_form_data(request, context["work_event"]["ID_EVENTO"], data)
         )
-    return render_page(
-        request, "registration/tagging_reg.html", context, status_code=status_code
-    )
+    return context
 
 
 # --- Incidente ---

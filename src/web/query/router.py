@@ -27,9 +27,9 @@ from src.modules.tagging.models import TaggingError, TaggingFormData
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.modules.tagging.tagging_registration import TaggingRegistration
 from src.web.forms.event_form import (
+    event_form_data,
     event_form_fields,
     recover_action,
-    render_event_form,
     saved_action,
 )
 from src.web.forms.tagging_form import TIMEZONE, tagging_form_data, tagging_form_values
@@ -132,17 +132,15 @@ def show_event(request: Request, event_id: EventId, edit: bool = False) -> HTMLR
     permissions = _fetch_permissions(request)
     event = _load_event(event_id)
     can_edit = permissions.can_edit(event_id)
-    return render_event_form(
-        request,
-        {
-            **event_form_fields(event, request.session["fiscal_id"]),
-            "can_edit": can_edit,
-            "can_delete": permissions.can_delete(event_id),
-            "read_only": not (edit and can_edit),
-            "notice": request.session.pop("notice", None),
-        },
-        page="query",
-    )
+    values = {
+        **event_form_fields(event, request.session["fiscal_id"]),
+        "can_edit": can_edit,
+        "can_delete": permissions.can_delete(event_id),
+        "read_only": not (edit and can_edit),
+        "notice": request.session.pop("notice", None),
+    }
+    context = _event_query_context(request, values)
+    return render_page(request, "query/event_query_detail.html", context)
 
 
 @router.post(
@@ -192,7 +190,7 @@ def save_event(
             action = saved_action(event, fiscal_id)
         else:
             action = recover_action(data, fiscal_id)
-        context = {
+        values = {
             **data.model_dump(),
             **action,
             "event_id": event_id,
@@ -201,8 +199,12 @@ def save_event(
             "can_edit": True,
             "can_delete": permissions.can_delete(event_id),
         }
-        return render_event_form(
-            request, context, page="query", status_code=503 if unavailable else 400
+        context = _event_query_context(request, values, db_unavailable=unavailable)
+        return render_page(
+            request,
+            "query/event_query_detail.html",
+            context,
+            status_code=503 if unavailable else 400,
         )
 
     request.session["notice"] = {
@@ -372,6 +374,26 @@ def _filter_chips(filters: EventFilters) -> list[dict[str, str]]:
     ]
 
 
+def _event_query_context(
+    request: Request, values: dict, *, db_unavailable: bool = False
+) -> dict:
+    """Monta o contexto da página de detalhe do evento, sem renderizá-la.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal.
+        values (dict): Valores dos campos, permissões e, se houver, `error`.
+        db_unavailable (bool): A resposta relata falha do banco (503).
+
+    Returns:
+        dict: Contexto de query/event_query_detail.html.
+    """
+    return {
+        "query_type": "evento",  # marca a opção ativa no menu
+        **event_form_data(request, db_unavailable=db_unavailable),
+        **values,
+    }
+
+
 # --- Teste e etiquetagem ---
 
 TestId = Annotated[int, Path(ge=1, le=2_147_483_647)]
@@ -397,8 +419,8 @@ def show_tagging_query(request: Request) -> HTMLResponse:
             with closing(TaggingHandler()) as handler:
                 tests = handler.list_tests(context["work_event"]["ID_EVENTO"])
                 kinds = {
-                    row["code"]: row["label"]
-                    for row in handler.list_options()["equipment_types"]
+                    row["CO_TIPO_EQUIPAMENTO"]: row["DE_TIPO_EQUIPAMENTO"]
+                    for row in handler.list_equipment_types()
                 }
         except Error:
             logger.exception("Falha ao listar os testes de etiquetagem.")
@@ -445,9 +467,12 @@ def show_tagging_test(
     if not context["work_event"]:
         return render_page(request, "query/tagging_query.html", context)
     test = _load_tagging_test(test_id, context["work_event"]["ID_EVENTO"])
-    return _render_tagging_test(
-        request, context, test, tagging_form_values(test), read_only=not edit
+    context.update(
+        _tagging_test_context(
+            request, test, tagging_form_values(test), read_only=not edit
+        )
     )
+    return render_page(request, "query/tagging_query_detail.html", context)
 
 
 @router.post(
@@ -478,17 +503,20 @@ def save_tagging_test(
         raise HTTPException(403, "Escolha o evento de trabalho para editar o teste.")
     event_id = context["work_event"]["ID_EVENTO"]
     test = _load_tagging_test(test_id, event_id)
-    form = tagging_form_data(request, event_id, data)
-    if form.get("form_unavailable"):
+    # A mesma leitura do banco serve para validar e para reapresentar com erro.
+    context.update(_tagging_test_context(request, test, data, read_only=False))
+    if context.get("form_unavailable"):
         raise HTTPException(503, "Não foi possível carregar o formulário.")
-    team = [fiscal["ID_FISCAL"] for fiscal in form["team"]]
+    team = [fiscal["ID_FISCAL"] for fiscal in context["team"]]
     try:
-        TaggingRegistration().update(test_id, data, event_id, team, form["options"])
+        TaggingRegistration().update(test_id, data, event_id, team, context["options"])
     except TaggingError as error:
         context["error"] = str(error)
-        status_code = 503 if error.unavailable else 400
-        return _render_tagging_test(
-            request, context, test, data, read_only=False, status_code=status_code
+        return render_page(
+            request,
+            "query/tagging_query_detail.html",
+            context,
+            status_code=503 if error.unavailable else 400,
         )
     request.session["notice"] = {
         "kind": "sucesso",
@@ -541,41 +569,30 @@ def _load_tagging_test(test_id: int, event_id: int) -> DbRow:
     return test
 
 
-def _render_tagging_test(
-    request: Request,
-    context: dict,
-    test: DbRow,
-    data: TaggingFormData,
-    *,
-    read_only: bool,
-    status_code: int = 200,
-) -> HTMLResponse:
-    """Monta a página de detalhe do teste com o formulário compartilhado.
+def _tagging_test_context(
+    request: Request, test: DbRow, data: TaggingFormData, *, read_only: bool
+) -> dict:
+    """Monta a parte do contexto que mostra um teste gravado, sem renderizá-la.
+
+    Completa o contexto de _tagging_query_context com os valores do formulário e
+    o que tagging_form_data lê do banco, ou `form_unavailable` se ele falhar.
 
     Args:
         request (Request): Requisição com a sessão fiscal.
-        context (dict): Contexto de _tagging_query_context, talvez com `error`.
-        test (DbRow): Teste gravado, para o ID e o DH_CRIACAO.
-        data (TaggingFormData): Valores a exibir.
+        test (DbRow): Teste gravado, para o ID, o evento e o DH_CRIACAO.
+        data (TaggingFormData): Valores a exibir: os gravados ou os enviados.
         read_only (bool): Mostra os campos desabilitados.
-        status_code (int): Status HTTP da resposta.
 
     Returns:
-        HTMLResponse: Página de detalhe.
+        dict: Chaves a juntar ao contexto de query/tagging_query_detail.html.
     """
-    test_id = test["ID_TESTE_ETIQUETAGEM"]
-    context.update(
-        {
-            "test_id": test_id,
-            "form": data,
-            "read_only": read_only,
-            "opened_at": test["DH_CRIACAO"].astimezone(TIMEZONE),
-            **tagging_form_data(request, test["ID_EVENTO"], data),
-        }
-    )
-    return render_page(
-        request, "query/tagging_query_detail.html", context, status_code=status_code
-    )
+    return {
+        "test_id": test["ID_TESTE_ETIQUETAGEM"],
+        "form": data,
+        "read_only": read_only,
+        "opened_at": test["DH_CRIACAO"].astimezone(TIMEZONE),
+        **tagging_form_data(request, test["ID_EVENTO"], data),
+    }
 
 
 # --- Incidente ---

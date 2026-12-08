@@ -12,31 +12,27 @@
     <div class="consulta-ferramentas">
         {% if not read_only %}
         <span class="consulta-modo">Editando</span>
-        <a class="consulta-icone consulta-cancelar" href="{{ url_for('query_event_detail', event_id=event_id) }}"
-           aria-label="Cancelar edição" data-dica="Cancelar edição"></a>
-        {# Fora do formulário: o atributo form o associa, e event.js mostra o resumo antes de enviar. #}
-        <button type="submit" form="formulario-evento" class="consulta-icone consulta-salvar"
-                aria-label="Salvar alterações" data-dica="Salvar alterações"></button>
         {% elif not can_edit %}
         <span class="consulta-leitura" tabindex="0"
               data-dica="A edição exige ser coordenador deste evento ou usar o modo Administrador ou Desenvolvedor.">Somente leitura</span>
-        {% endif %}
-        {% if read_only and can_edit %}
-        <a class="consulta-icone consulta-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1"
-           aria-label="Editar evento" data-dica="Editar evento"></a>
         {% endif %}
         {% if read_only and can_delete %}
         <button type="button" class="consulta-icone consulta-excluir" data-abre-dialogo="excluir-evento" data-sem-confirmacao
                 aria-label="Excluir evento" data-dica="Excluir evento"></button>
         {% endif %}
+        {% if read_only and can_edit %}
+        <a class="consulta-icone consulta-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1"
+           aria-label="Editar evento" data-dica="Editar evento"></a>
+        {% endif %}
+        
     </div>
 </div>
 {% include "forms/event_form.html" %}
 {% if read_only and can_delete %}
-<dialog id="excluir-evento" class="wf-panel evento-confirmacao" aria-labelledby="excluir-evento-titulo" aria-describedby="excluir-evento-texto">
+<dialog id="excluir-evento" class="wf-panel dialogo-confirmacao" aria-labelledby="excluir-evento-titulo" aria-describedby="excluir-evento-texto">
     <h2 id="excluir-evento-titulo" class="wf-panel-title">Excluir evento</h2>
     <p id="excluir-evento-texto">O evento {{ name }} deixará de aparecer nas consultas e de receber registros, e sua ação de inspeção ficará livre para outro evento. Esta ação não pode ser desfeita.</p>
-    <form method="post" action="{{ url_for('delete_event', event_id=event_id) }}" class="acoes-pagina evento-acoes">
+    <form method="post" action="{{ url_for('delete_event', event_id=event_id) }}" class="acoes-pagina acoes">
         <button type="submit" formmethod="dialog" formnovalidate class="btn btn-secondary" autofocus>Cancelar</button>
         <button type="submit" class="btn btn-primary">Excluir evento</button>
     </form>

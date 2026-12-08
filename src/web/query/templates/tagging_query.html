@@ -28,7 +28,7 @@
         <li>
             <a class="wf-panel consulta-cartao" href="{{ url_for('query_tagging_detail', test_id=test.ID_TESTE_ETIQUETAGEM) }}">
                 {% if test.IC_EQUIPAMENTO_HOMOLOGADO == 1 %}
-                <span class="consulta-situacao consulta-encerrado">Homologado</span>
+                <span class="consulta-situacao consulta-homologado">Homologado</span>
                 {% endif %}
                 <strong>{{ test.NO_ENTIDADE }}</strong>
                 <span class="consulta-dado teste-cartao-equipamento">{{ test.equipment_type }} × {{ test.QT_EQUIPAMENTO }}</span>

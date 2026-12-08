@@ -2,30 +2,30 @@
 {# Quem inclui define mode ("cadastro" ou "consulta"), form_action, failure_title, confirmation_title e confirmation_label. #}
 <form id="formulario-evento" method="post" data-modo="{{ mode }}"
       {%- if event_id %} data-id-evento="{{ event_id }}"{% endif %}
-      class="evento-cadastro-form{% if read_only %} evento-somente-leitura{% endif %}"
+      class="form-registro{% if read_only %} form-somente-leitura{% endif %}"
       action="{{ form_action }}">
     {% if error %}
     <p id="evento-form-erro" class="form-erro" role="alert" tabindex="-1">{{ error }}</p>
     {% endif %}
 
-    <div class="evento-cadastro-campos">
+    <div class="form-campos">
         <fieldset class="wf-panel"{% if read_only %} disabled{% endif %}>
             <legend>Dados do evento</legend>
-            <div class="evento-grade">
+            <div class="form-grade">
                 <div class="form-field">
                     <label for="codigo-acao-evento">Código da ação de fiscalização</label>
                     {# data-estado é controlado por evento.js e define a cor e o ícone da verificação. #}
-                    <div id="campo-acao-evento" class="evento-campo-com-icone">
+                    <div id="campo-acao-evento" class="form-campo-com-icone">
                         <input id="codigo-acao-evento" name="action_code" class="form-control" type="text"
                                inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" required
                                value="{{ action_code or '' }}" data-acao-url="{{ action_lookup_url }}"
                                aria-describedby="status-acao-evento">
-                        <button type="button" id="consultar-acao-evento" class="evento-campo-acao evento-acao-consultar"
+                        <button type="button" id="consultar-acao-evento" class="form-campo-acao evento-acao-consultar"
                                 aria-label="Verificar ação de fiscalização" title="Verificar ação de fiscalização">
                             <span aria-hidden="true"></span>
                         </button>
                     </div>
-                    <p id="status-acao-evento" class="evento-equipe-status evento-acao-status" role="status"></p>
+                    <p id="status-acao-evento" class="equipe-status evento-acao-status" role="status"></p>
                     <input id="comprovante-acao-evento" name="action_receipt" type="hidden"
                            value="{{ action_receipt or '' }}">
                 </div>
@@ -37,13 +37,13 @@
                            placeholder="Verifique o código da ação" value="{{ action_text or '' }}">
                 </div>
 
-                <div class="form-field evento-campo-largo">
+                <div class="form-field form-campo-largo">
                     <label for="name">Nome do evento</label>
                     <input id="name" name="name" class="form-control" type="text"
                            maxlength="200" value="{{ name or '' }}" required>
                 </div>
 
-                <div class="form-field evento-campo-largo">
+                <div class="form-field form-campo-largo">
                     <label for="labeling_test">Possui teste de etiquetagem?</label>
                     <div class="select-shell">
                         <select class="form-control" id="labeling_test" name="labeling_test">
@@ -57,7 +57,7 @@
 
         <fieldset class="wf-panel"{% if read_only %} disabled{% endif %}>
             <legend>Período e local</legend>
-            <div class="evento-grade">
+            <div class="form-grade">
                 <div class="form-field">
                     <label for="start_date">Data de início</label>
                     <input id="start_date" name="start_date" class="form-control"
@@ -82,14 +82,14 @@
                            min="-180" max="180" step="0.000001" value="{{ longitude or '' }}">
                 </div>
 
-                <div class="form-field evento-campo-largo">
+                <div class="form-field form-campo-largo">
                     <label for="municipio-evento">Município</label>
-                    <div class="evento-campo-com-icone">
+                    <div class="form-campo-com-icone">
                         <input id="municipio-evento" class="form-control" type="text" readonly
                                placeholder="Informe as coordenadas" value="{{ municipality or '' }}"
                                aria-describedby="municipio-evento-status"
                                data-consulta-url="{{ municipality_lookup_url }}">
-                        <button type="button" id="abrir-mapa-evento" class="evento-campo-acao evento-mapa-acao"
+                        <button type="button" id="abrir-mapa-evento" class="form-campo-acao evento-mapa-acao"
                                 aria-haspopup="dialog" aria-label="Selecionar no mapa" title="Selecionar no mapa">
                             <span aria-hidden="true"></span>
                         </button>
@@ -100,11 +100,11 @@
         </fieldset>
     </div>
 
-    <fieldset class="wf-panel evento-equipe"{% if read_only %} disabled{% endif %}>
+    <fieldset class="wf-panel equipe"{% if read_only %} disabled{% endif %}>
         <legend>Equipe envolvida</legend>
 
-        <div class="evento-equipe-colunas">
-            <div class="evento-equipe-selecao">
+        <div class="equipe-colunas">
+            <div class="equipe-selecao">
                 <div class="form-field">
                     <label for="responsible_fiscal_id">Fiscal responsável</label>
                     <div class="select-shell">
@@ -119,26 +119,26 @@
                     </div>
                 </div>
 
-                <div class="form-field evento-busca-fiscal">
-                    <label class="evento-equipe-subtitulo" for="buscar-fiscal-evento">Buscar fiscal</label>
+                <div class="form-field equipe-busca">
+                    <label class="equipe-subtitulo" for="buscar-fiscal-evento">Buscar fiscal</label>
                     <input id="buscar-fiscal-evento" class="form-control" type="search"
                            autocomplete="off" placeholder="Digite o nome para adicionar"
                            aria-controls="resultados-fiscais-evento">
-                    <p id="status-busca-fiscais" class="evento-equipe-status" role="status"></p>
-                    <ul id="resultados-fiscais-evento" class="evento-equipe-lista" aria-label="Resultados da busca"></ul>
+                    <p id="status-busca-fiscais" class="equipe-status" role="status"></p>
+                    <ul id="resultados-fiscais-evento" class="equipe-lista" aria-label="Resultados da busca"></ul>
                 </div>
             </div>
 
-            <div class="evento-equipe-painel">
-                <h2 class="evento-equipe-subtitulo">Fiscais na equipe<span id="equipe-fiscais-total"></span></h2>
-                <p id="equipe-evento-vazia" class="evento-equipe-status">Nenhum fiscal adicionado.</p>
-                <ul id="equipe-fiscais-evento" class="evento-equipe-lista" aria-label="Fiscais na equipe"></ul>
+            <div class="equipe-painel">
+                <h2 class="equipe-subtitulo">Fiscais na equipe<span id="equipe-fiscais-total"></span></h2>
+                <p id="equipe-evento-vazia" class="equipe-status">Nenhum fiscal adicionado.</p>
+                <ul id="equipe-fiscais-evento" class="equipe-lista" aria-label="Fiscais na equipe"></ul>
                 <div id="equipe-fiscais-valores">
                     {% for fiscal in fiscais if (fiscal.ID_FISCAL | string) in (fiscal_ids or []) %}
                     <input type="hidden" name="fiscal_ids" value="{{ fiscal.ID_FISCAL }}">
                     {% endfor %}
                 </div>
-                <p id="status-equipe-evento" class="evento-equipe-status" role="status"></p>
+                <p id="status-equipe-evento" class="equipe-status" role="status"></p>
             </div>
         </div>
     </fieldset>
@@ -149,15 +149,20 @@
                   rows="3">{{ notes or '' }}</textarea>
     </fieldset>
 
-    {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
+    {# O cadastro e a edição na consulta terminam com Cancelar e Salvar. #}
     {% if mode == "cadastro" %}
     {% set identified = request.session.get("fiscal_id") is not none %}
     {% if not identified %}
     <p class="form-erro" role="note">Sua identidade não foi reconhecida. Não é possível cadastrar eventos.</p>
     {% endif %}
-    <div class="acoes-pagina evento-acoes">
+    <div class="acoes-pagina acoes">
         <a class="btn btn-secondary" href="{{ url_for('index') }}">Cancelar</a>
         <button type="submit" class="btn btn-primary"{% if not identified %} disabled{% endif %}>Salvar evento</button>
+    </div>
+    {% elif not read_only %}
+    <div class="acoes-pagina acoes">
+        <a class="btn btn-secondary" href="{{ url_for('query_event_detail', event_id=event_id) }}">Cancelar</a>
+        <button type="submit" class="btn btn-primary">Salvar alterações</button>
     </div>
     {% endif %}
 </form>
@@ -167,7 +172,25 @@
 {% include "layout/notice_dialog.html" %}
 {% endif %}
 
-<dialog id="confirmacao-evento" class="wf-panel evento-confirmacao"
+{# Aberto por event.js quando a ação verificada já pertence a outro evento ativo. #}
+<dialog id="acao-cadastrada-evento" class="wf-panel aviso aviso-alerta"
+        aria-labelledby="titulo-acao-cadastrada-evento" aria-describedby="texto-acao-cadastrada-evento">
+    <form method="dialog">
+        <button class="aviso-fechar" aria-label="Fechar" title="Fechar"></button>
+    </form>
+    <span class="aviso-icone" aria-hidden="true"></span>
+    <h2 id="titulo-acao-cadastrada-evento">Ação já cadastrada</h2>
+    <p id="texto-acao-cadastrada-evento">
+        <span id="mensagem-acao-cadastrada-evento"></span>
+        Deseja abrir a consulta desse evento?
+    </p>
+    <form method="dialog" class="aviso-acoes">
+        <button class="btn btn-secondary">Voltar</button>
+        <a id="consultar-acao-cadastrada-evento" class="btn btn-primary" href="" autofocus>Consultar evento</a>
+    </form>
+</dialog>
+
+<dialog id="confirmacao-evento" class="wf-panel dialogo-confirmacao"
         aria-labelledby="titulo-confirmacao-evento" aria-describedby="descricao-confirmacao-evento">
     <h2 id="titulo-confirmacao-evento" class="wf-panel-title">{{ confirmation_title }}</h2>
     <p id="descricao-confirmacao-evento">Confira os dados e a equipe antes de confirmar.</p>
@@ -184,7 +207,7 @@
         <dt>Observações</dt><dd id="resumo-observacao-evento"></dd>
     </dl>
 
-    <div class="acoes-pagina evento-acoes">
+    <div class="acoes-pagina acoes">
         <button type="button" class="btn btn-secondary" id="voltar-revisao-evento" autofocus>
             Voltar e editar
         </button>
@@ -211,7 +234,7 @@
 
     <div id="mapa-evento" role="region" aria-label="Mapa do local do evento"></div>
 
-    <div class="acoes-pagina evento-acoes">
+    <div class="acoes-pagina acoes">
         <button type="button" class="btn btn-secondary" id="cancelar-mapa-evento" autofocus>
             Cancelar
         </button>
@@ -230,4 +253,4 @@
         src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin="anonymous"></script>
-<script defer src="{{ url_for('forms_static', path='js/event.js') }}?v=12"></script>
+<script defer src="{{ url_for('forms_static', path='js/event.js') }}?v=15"></script>

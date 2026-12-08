@@ -5,11 +5,11 @@
 
 {% block registration_form %}
 {% if blocked %}
-<section class="wf-panel cadastro-evento-trabalho" aria-labelledby="cadastro-evento-bloqueado">
+<section class="wf-panel evento-trabalho" aria-labelledby="cadastro-evento-bloqueado">
     <p id="cadastro-evento-bloqueado">
         Há um evento de trabalho selecionado. Para cadastrar um novo evento, deixe a seleção vazia.
     </p>
-    <form method="post" action="{{ url_for('select_context') }}" class="cadastro-evento-trabalho-form">
+    <form method="post" action="{{ url_for('select_context') }}" class="evento-trabalho-form">
         <input type="hidden" name="event_id" value="">
         <input type="hidden" name="next_route" value="registration_event">
         <button type="submit" class="btn btn-primary">Limpar seleção e cadastrar novo evento</button>
