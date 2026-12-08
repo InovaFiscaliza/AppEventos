@@ -37,12 +37,12 @@ VALUES = ("Fiscal@example.test", "Fiscal Teste", None, "Cargo", "Local", None)
 def test_sync_returns_id_and_closes_transaction(
     monkeypatch, scenario, updated, existing, inserted, queries
 ):
-    """Só um e-mail novo chega ao INSERT, que consome um valor da sequência."""
+    """Só um nome novo chega ao INSERT, que consome um valor da sequência."""
     connection = MagicMock(closed=False, broken=False)
     connection.info.transaction_status = TransactionStatus.IDLE
     cursor = connection.cursor.return_value.__enter__.return_value
     fiscal = {"ID_FISCAL": 42}
-    # fetchone atende UPDATE e INSERT; fetchall atende as leituras por e-mail.
+    # fetchone atende UPDATE e INSERT; fetchall atende as leituras por nome.
     cursor.fetchone.side_effect = [
         fiscal if returned else None
         for returned in (updated, inserted)
@@ -65,19 +65,19 @@ def test_sync_returns_id_and_closes_transaction(
     update_sql, params = calls[0]
     text = update_sql.as_string()
     assert 'UPDATE "SC_EVENTOS"."TB_FISCAL"' in text
-    assert 'WHERE lower("NA_FISCAL_EMAIL") = lower(%s)' in text
+    assert 'WHERE lower("NO_FISCAL") = lower(%s)' in text
     assert '"DT_UPDATED_AT" = CURRENT_TIMESTAMP' in text
     assert "IS DISTINCT FROM" in text
-    assert params == (*VALUES, "Fiscal@example.test", *VALUES)
+    assert params == (*VALUES, "Fiscal Teste", *VALUES)
 
     for lookup_sql, params in calls[1:]:
         text = lookup_sql.as_string()
         if text.startswith("SELECT"):
-            assert 'WHERE lower("NA_FISCAL_EMAIL") = lower(%s)' in text
-            assert params == ("Fiscal@example.test", 1)
+            assert 'WHERE lower("NO_FISCAL") = lower(%s)' in text
+            assert params == ("Fiscal Teste", 1)
         else:
             assert 'INSERT INTO "SC_EVENTOS"."TB_FISCAL"' in text
-            assert 'ON CONFLICT (lower("NA_FISCAL_EMAIL"))' in text
+            assert 'ON CONFLICT (lower("NO_FISCAL"))' in text
             assert params == VALUES
     connection.commit.assert_called_once()
     connection.close.assert_called_once()

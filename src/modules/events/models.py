@@ -1,7 +1,8 @@
 """Tipos de dados e constantes compartilhados pelas classes de eventos."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
@@ -16,6 +17,134 @@ MAX_NAME_LENGTH = 200
 DEFAULT_ROLE = "fiscal"
 GLOBAL_ROLES = {"admin": "Administrador", "developer": "Desenvolvedor"}
 ROLES = {DEFAULT_ROLE: "Fiscal", **GLOBAL_ROLES}
+# Situação e período dos eventos são calculados no horário de Brasília.
+_TIMEZONE = ZoneInfo("America/Sao_Paulo")
+
+
+@dataclass(frozen=True)
+class Event:
+    """Evento gravado, com o município e o coordenador já resolvidos.
+
+    É o que a lista de consulta exibe. Período e situação não são gravados:
+    vêm das datas, a cada leitura.
+
+    Args:
+        id (int): ID_EVENTO.
+        name (str): NO_EVENTO.
+        start_date (date | None): DT_INICIO.
+        end_date (date | None): DT_FIM.
+        municipality (str | None): Município e UF para exibição, como
+            "Salvador (BA)"; None sem local.
+        state (str | None): SG_UF do município.
+        coordinator (str | None): Nome do fiscal responsável.
+        is_active (bool): False quando o evento foi excluído (IC_ATIVO = 0).
+
+    Returns:
+        Event: Evento pronto para exibir e filtrar.
+    """
+
+    id: int
+    name: str
+    start_date: date | None
+    end_date: date | None
+    municipality: str | None
+    state: str | None
+    coordinator: str | None
+    is_active: bool
+
+    @classmethod
+    def from_row(cls, row: DbRow) -> "Event":
+        """Converte uma linha de EventHandler.list_summaries.
+
+        Args:
+            row (DbRow): Colunas de TB_EVENTO com `MUNICIPIO`, `SG_UF` e
+                `COORDENADOR`.
+
+        Returns:
+            Event: Evento tipado.
+        """
+        return cls(
+            id=row["ID_EVENTO"],
+            name=row["NO_EVENTO"],
+            start_date=row["DT_INICIO"],
+            end_date=row["DT_FIM"],
+            municipality=row["MUNICIPIO"],
+            state=row["SG_UF"],
+            coordinator=row["COORDENADOR"],
+            is_active=row["IC_ATIVO"] == 1,
+        )
+
+    @property
+    def period(self) -> str:
+        """Descreve o período do evento.
+
+        Args:
+            None.
+
+        Returns:
+            str: Uma data, um intervalo ou "Período não informado".
+        """
+        dates = [f"{day:%d/%m/%Y}" for day in (self.start_date, self.end_date) if day]
+        # dict.fromkeys evita repetir a data de um evento de um dia.
+        return " a ".join(dict.fromkeys(dates)) or "Período não informado"
+
+    @property
+    def status(self) -> str:
+        """Situa o evento em relação à data de hoje, em Brasília.
+
+        Args:
+            None.
+
+        Returns:
+            str: O mesmo que status_on para a data de hoje.
+        """
+        return self.status_on(datetime.now(_TIMEZONE).date())
+
+    def status_on(self, today: date) -> str:
+        """Situa o evento em relação a uma data; os dias de início e fim contam.
+
+        Os valores também compõem classes CSS da lista (`consulta-<situação>`).
+
+        Args:
+            today (date): Data de referência.
+
+        Returns:
+            str: "previsto", "andamento", "encerrado" ou vazio quando faltam datas.
+        """
+        if self.start_date and today < self.start_date:
+            return "previsto"
+        if self.end_date and today > self.end_date:
+            return "encerrado"
+        return "andamento" if self.start_date and self.end_date else ""
+
+
+@dataclass(frozen=True)
+class SuggestedTeam:
+    """Equipe da ação do eFiscaliza, separada entre cadastrados e novos.
+
+    Os fiscais novos ainda não existem em TB_FISCAL: só têm o nome, que será
+    gravado quando o evento for salvo.
+
+    Args:
+        responsible_id (int | None): ID do responsável cadastrado.
+        new_responsible (str | None): Nome do responsável ainda não cadastrado.
+            No máximo um entre responsible_id e new_responsible é preenchido.
+        participant_ids (tuple[int, ...]): IDs dos participantes cadastrados, sem
+            o responsável.
+        new_participants (tuple[str, ...]): Nomes dos participantes ainda não
+            cadastrados, sem o responsável.
+        is_incomplete (bool): True quando algum fiscal da ação ficou de fora, por
+            haver vários responsáveis ou homônimos locais.
+
+    Returns:
+        SuggestedTeam: Responsável e participantes sugeridos.
+    """
+
+    responsible_id: int | None
+    new_responsible: str | None
+    participant_ids: tuple[int, ...]
+    new_participants: tuple[str, ...]
+    is_incomplete: bool
 
 
 class EventFormData(BaseModel):
@@ -33,6 +162,10 @@ class EventFormData(BaseModel):
         labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
         notes (str): Texto livre sobre o evento.
         fiscal_ids (list[str]): IDs dos fiscais selecionados.
+        new_responsible_name (str): Nome do responsável ainda não cadastrado, vindo
+            da ação, ou texto vazio. Exclui responsible_fiscal_id.
+        new_fiscal_names (list[str]): Nomes dos demais fiscais da ação ainda não
+            cadastrados, gravados em TB_FISCAL junto com o evento.
         action_code (str): Código numérico da ação de inspeção.
         action_receipt (str): Comprovante emitido na consulta da ação.
 
@@ -49,6 +182,8 @@ class EventFormData(BaseModel):
     labeling_test: str = "0"
     notes: str = ""
     fiscal_ids: list[str] = []
+    new_responsible_name: str = ""
+    new_fiscal_names: list[str] = []
     action_code: str = ""
     action_receipt: str = ""
 
@@ -76,36 +211,6 @@ class RegistrationError(ValueError):
         super().__init__(message)
         self.municipality = municipality
         self.unavailable = unavailable
-
-
-@dataclass(frozen=True)
-class EventFilters:
-    """Filtros da lista de eventos da consulta.
-
-    Args:
-        state (str | None): Sigla da UF do município do evento.
-        start_date (date | None): Início do período procurado.
-        end_date (date | None): Fim do período procurado.
-
-    Returns:
-        EventFilters: Filtros; os campos None não restringem a lista.
-    """
-
-    state: str | None = None
-    start_date: date | None = None
-    end_date: date | None = None
-
-    @property
-    def is_active(self) -> bool:
-        """Indica se algum filtro foi informado.
-
-        Args:
-            None.
-
-        Returns:
-            bool: True quando há ao menos um filtro.
-        """
-        return any((self.state, self.start_date, self.end_date))
 
 
 @dataclass

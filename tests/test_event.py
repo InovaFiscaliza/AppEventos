@@ -21,6 +21,15 @@ from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.web.registration import router as registration
 
 FISCAL_ID = 42
+# Campos obrigatórios do formulário: período, local e responsável.
+REQUIRED = {
+    "start_date": "2027-02-06",
+    "end_date": "2027-02-10",
+    "latitude": "-15.7939",
+    "longitude": "-47.8828",
+    "responsible_fiscal_id": "7",
+}
+MUNICIPALITY = {"code": 5300108, "name": "Brasília", "state": "DF"}
 
 
 @pytest.fixture
@@ -59,6 +68,21 @@ def connection(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     cursor.rowcount = 2
     monkeypatch.setattr(Connection, "connect", Mock(return_value=session))
     return session
+
+
+@pytest.fixture(autouse=True)
+def municipality(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Identifica Brasília em qualquer ponto, salvo nos testes que mudam a resposta.
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): Substitui a consulta geográfica.
+
+    Returns:
+        Mock: Consulta simulada.
+    """
+    identify = Mock(return_value=MUNICIPALITY)
+    monkeypatch.setattr(EventRegistration, "identify_municipality", identify)
+    return identify
 
 
 @pytest.fixture(autouse=True)
@@ -116,6 +140,9 @@ def test_new_event_form(client: TestClient) -> None:
     assert 'action="http://testserver/cadastro/evento"' in response.text
     assert 'id="buscar-fiscal-evento"' in response.text
     assert 'id="confirmacao-evento"' in response.text
+    assert '<p id="equipe-novos-aviso" class="equipe-novos-aviso" hidden>' in (
+        response.text
+    )
 
 
 def test_registration_module_navigates_between_options(client: TestClient) -> None:
@@ -155,9 +182,10 @@ def test_save_event_writes_and_redirects(
     response = client.post(
         path,
         data={
+            **REQUIRED,
             "name": "  Carnaval 2027 ",
             "start_date": "2027-02-06",
-            "end_date": "",
+            "end_date": "2027-02-08",
             **action,
         },
         follow_redirects=False,
@@ -173,7 +201,7 @@ def test_save_event_writes_and_redirects(
     assert query.as_string().endswith('RETURNING "ID_EVENTO"')
     assert params[0] == "Carnaval 2027"
     assert str(params[1]) == "2027-02-06"
-    assert params[2] is None
+    assert str(params[2]) == "2027-02-08"
     connection.commit.assert_called_once_with()
 
 
@@ -203,7 +231,7 @@ def test_new_event_becomes_work_event_for_its_team(
     )
     monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
 
-    client.post("/cadastro/evento", data={"name": "Evento novo", **action})
+    client.post("/cadastro/evento", data={**REQUIRED, "name": "Evento novo", **action})
 
     assert ('value="42" selected' in client.get("/").text) == in_team
 
@@ -231,6 +259,7 @@ def test_save_event_links_municipality_and_fiscal(
     response = client.post(
         "/eventos/novo",
         data={
+            **REQUIRED,
             "name": "Evento de teste",
             "latitude": "-15.7939",
             "longitude": "-47.8828",
@@ -263,28 +292,48 @@ def test_save_event_links_municipality_and_fiscal(
     connection.commit.assert_called_once_with()
 
 
-def test_save_event_with_team_and_no_responsible(
-    client: TestClient, connection: MagicMock, action: dict
+@pytest.mark.parametrize(
+    ("missing", "message"),
+    [
+        ({"start_date": ""}, "Informe as datas de início e de fim."),
+        ({"end_date": ""}, "Informe as datas de início e de fim."),
+        ({"latitude": "", "longitude": ""}, "Informe a latitude e a longitude."),
+        ({"longitude": ""}, "Informe a latitude e a longitude."),
+        ({"responsible_fiscal_id": ""}, "Selecione o fiscal responsável."),
+    ],
+)
+def test_incomplete_event_is_not_saved(
+    client: TestClient,
+    connection: MagicMock,
+    municipality: Mock,
+    action: dict,
+    missing: dict,
+    message: str,
 ) -> None:
-    """Verifica que fiscais podem integrar a equipe sem assumir coordenação.
+    """Recusa o evento sem período, local ou responsável, antes de consultas e
+    gravações.
 
     Args:
         client (TestClient): Cliente HTTP da aplicação.
-        connection (MagicMock): Sessão simulada que registra as inserções.
+        connection (MagicMock): Sessão simulada que registra tentativas de gravação.
+        municipality (Mock): Consulta geográfica simulada.
         action (dict): Código e comprovante válidos.
+        missing (dict): Campos enviados vazios.
+        message (str): Erro esperado.
 
     Returns:
         None.
     """
     response = client.post(
         "/cadastro/evento",
-        data={"name": "Evento de teste", "fiscal_ids": ["7", "8"], **action},
-        follow_redirects=False,
+        data={**REQUIRED, "name": "Evento", "fiscal_ids": ["8"], **missing, **action},
     )
 
-    assert response.status_code == 303
-    cursor = connection.cursor.return_value.__enter__.return_value
-    assert cursor.executemany.call_args.args[1] == [(42, 7, 0), (42, 8, 0)]
+    assert response.status_code == 400
+    assert message in response.text
+    assert 'name="fiscal_ids" value="8"' in response.text
+    municipality.assert_not_called()
+    connection.cursor.assert_not_called()
 
 
 def test_event_with_coordinates_but_no_municipality_is_not_saved(
@@ -307,6 +356,7 @@ def test_event_with_coordinates_but_no_municipality_is_not_saved(
     response = client.post(
         "/eventos/novo",
         data={
+            **REQUIRED,
             "name": "Evento de teste",
             "latitude": "0",
             "longitude": "0",
@@ -362,7 +412,8 @@ def test_link_failure_rolls_back_event(
     cursor.executemany.side_effect = error
 
     response = client.post(
-        "/cadastro/evento", data={"name": "Evento", "fiscal_ids": "7", **action}
+        "/cadastro/evento",
+        data={**REQUIRED, "name": "Evento", "fiscal_ids": "7", **action},
     )
 
     assert response.status_code == 400
@@ -442,12 +493,15 @@ def test_lookup_and_save_validated_action(
         "end_date": None,
         "responsible": 7,
         "participants": [8],
+        "new_responsible": None,
+        "new_participants": [],
         "incomplete_team": False,
     }
 
     response = client.post(
         "/cadastro/evento",
         data={
+            **REQUIRED,
             "name": "Evento com ação",
             "action_code": "248368",
             "action_receipt": response.json()["receipt"],
@@ -463,6 +517,126 @@ def test_lookup_and_save_validated_action(
     cursor = connection.cursor.return_value.__enter__.return_value
     assert cursor.execute.call_args.args[1][-2:] == (248368, "ACAO_2026_00162")
     assert cursor.executemany.call_args.args[1] == [(42, 7, 1), (42, 8, 0)]
+
+
+@pytest.fixture
+def team_action(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """Fornece uma ação verificada cuja equipe tem fiscais sem cadastro local.
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): Substitui a integração externa.
+
+    Returns:
+        dict[str, str]: Código e comprovante para o formulário.
+    """
+    found = registration.efiscaliza_api.InspectionAction(
+        "ACAO_2026_00001", ("Novo Responsável",), ("Fiscal da equipe", "Fiscal Novo")
+    )
+    monkeypatch.setattr(
+        registration.efiscaliza_api, "fetch_action", Mock(return_value=found)
+    )
+    return {
+        "action_code": "1",
+        "action_receipt": ActionReceipt().issue(1, "ACAO_2026_00001", FISCAL_ID),
+    }
+
+
+def test_save_inserts_new_fiscais_from_action(
+    client: TestClient,
+    connection: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    team_action: dict[str, str],
+) -> None:
+    """Grava os fiscais novos da ação e os inclui no evento, inclusive o
+    responsável.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        connection (MagicMock): Sessão simulada que captura a gravação.
+        monkeypatch (pytest.MonkeyPatch): Substitui a gravação dos fiscais.
+        team_action (dict[str, str]): Ação verificada com fiscais novos.
+
+    Returns:
+        None.
+    """
+    insert = Mock(return_value=[50, 51])
+    monkeypatch.setattr(FiscalHandler, "insert_minimal_fiscal", insert)
+
+    response = client.post(
+        "/cadastro/evento",
+        data={
+            **REQUIRED,
+            "name": "Evento com fiscais novos",
+            "responsible_fiscal_id": "",
+            "new_responsible_name": " novo  responsável ",
+            "fiscal_ids": ["8"],
+            "new_fiscal_names": ["Fiscal Novo", "FISCAL NOVO", "Novo Responsável"],
+            **team_action,
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    insert.assert_called_once_with(["novo responsável", "Fiscal Novo"])
+    cursor = connection.cursor.return_value.__enter__.return_value
+    assert cursor.executemany.call_args.args[1] == [
+        (42, 8, 0),
+        (42, 50, 1),
+        (42, 51, 0),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        (
+            {"new_fiscal_names": ["Fiscal Novo", "Fora da Ação"]},
+            "Os fiscais ainda não cadastrados devem pertencer à equipe da ação.",
+        ),
+        (
+            {"responsible_fiscal_id": "7", "new_responsible_name": "Fiscal Novo"},
+            "Selecione um só fiscal responsável.",
+        ),
+    ],
+)
+def test_invalid_new_fiscais_block_save(
+    client: TestClient,
+    connection: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    team_action: dict[str, str],
+    fields: dict,
+    message: str,
+) -> None:
+    """Recusa fiscais novos fora da ação ou um segundo responsável, sem gravar.
+
+    O formulário devolvido conserva os fiscais novos.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        connection (MagicMock): Sessão simulada que registra tentativas de gravação.
+        monkeypatch (pytest.MonkeyPatch): Substitui a gravação dos fiscais.
+        team_action (dict[str, str]): Ação verificada com fiscais novos.
+        fields (dict): Campos da equipe enviados.
+        message (str): Erro esperado.
+
+    Returns:
+        None.
+    """
+    insert = Mock()
+    monkeypatch.setattr(FiscalHandler, "insert_minimal_fiscal", insert)
+
+    response = client.post(
+        "/cadastro/evento", data={**REQUIRED, "name": "Evento", **fields, **team_action}
+    )
+
+    assert response.status_code == 400
+    assert message in response.text
+    for name in fields.get("new_fiscal_names", []):
+        assert f'name="new_fiscal_names" value="{name}"' in response.text
+    if "new_responsible_name" in fields:
+        assert 'value="novo:Fiscal Novo" data-novo selected' in response.text
+    insert.assert_not_called()
+    connection.cursor.assert_not_called()
 
 
 def test_unknown_action_blocks_save(
@@ -489,6 +663,7 @@ def test_unknown_action_blocks_save(
     response = client.post(
         "/cadastro/evento",
         data={
+            **REQUIRED,
             "name": "Evento de teste",
             "action_code": "999",
             "action_receipt": ActionReceipt().issue(999, "ACAO_REMOVIDA", FISCAL_ID),
@@ -539,6 +714,7 @@ def test_code_different_from_looked_up_action_blocks_save(
     response = client.post(
         "/cadastro/evento",
         data={
+            **REQUIRED,
             "name": "Evento",
             "action_code": "222",
             "action_receipt": receipt,
@@ -572,6 +748,7 @@ def test_error_in_other_field_keeps_looked_up_action(
     response = client.post(
         "/cadastro/evento",
         data={
+            **REQUIRED,
             "name": " ",
             "action_code": "222",
             "action_receipt": receipt,
@@ -606,6 +783,108 @@ def test_suggested_name_respects_field_limit(
     response = client.get("/eventos/acao-fiscalizacao", params={"code": 222})
 
     assert response.json()["name"] == "x" * 200
+
+
+def test_action_team_separates_new_fiscais(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Separa os fiscais da ação entre cadastrados e novos, sem repeti-los.
+
+    Nomes sem fiscal local voltam como novos, com os espaços extras removidos.
+    Acentos, caixa e espaços não distinguem nomes.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        monkeypatch (pytest.MonkeyPatch): Substitui a integração externa.
+
+    Returns:
+        None.
+    """
+    action = registration.efiscaliza_api.InspectionAction(
+        "ACAO_B",
+        ("Novo  Responsável",),
+        (
+            "FÍSCAL DA EQUIPE",
+            " Fiscal   Novo ",
+            "fiscal novo",
+            "novo responsavel",
+            "",
+        ),
+    )
+    monkeypatch.setattr(
+        registration.efiscaliza_api, "fetch_action", Mock(return_value=action)
+    )
+
+    response = client.get("/eventos/acao-fiscalizacao", params={"code": 222})
+
+    assert response.json() | {"receipt": ANY} == {
+        "identifier": "ACAO_B",
+        "receipt": ANY,
+        "name": "",
+        "start_date": None,
+        "end_date": None,
+        "responsible": None,
+        "participants": [8],
+        "new_responsible": "Novo Responsável",
+        "new_participants": ["Fiscal Novo"],
+        "incomplete_team": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("responsible", "participants", "expected"),
+    [
+        (("Fiscal de teste", "Fiscal da equipe"), (), (None, None, [], [])),
+        ((), ("Homônimo", "Outro"), (None, None, [], ["Outro"])),
+    ],
+)
+def test_action_team_leaves_ambiguous_fiscais_to_user(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    responsible: tuple[str, ...],
+    participants: tuple[str, ...],
+    expected: tuple,
+) -> None:
+    """Omite vários responsáveis e homônimos locais e avisa que a equipe ficou
+    incompleta.
+
+    Args:
+        client (TestClient): Cliente HTTP da aplicação.
+        monkeypatch (pytest.MonkeyPatch): Substitui a integração e o cadastro.
+        responsible (tuple[str, ...]): Responsáveis informados pela ação.
+        participants (tuple[str, ...]): Participantes informados pela ação.
+        expected (tuple): Responsável, responsável novo, participantes e
+            participantes novos esperados.
+
+    Returns:
+        None.
+    """
+    monkeypatch.setattr(
+        FiscalHandler,
+        "list_fiscais_for_event",
+        lambda self: [
+            {"ID_FISCAL": 7, "NO_FISCAL": "Fiscal de teste"},
+            {"ID_FISCAL": 8, "NO_FISCAL": "Fiscal da equipe"},
+            {"ID_FISCAL": 9, "NO_FISCAL": "Homonimo"},
+            {"ID_FISCAL": 10, "NO_FISCAL": "Homônimo"},
+        ],
+    )
+    action = registration.efiscaliza_api.InspectionAction(
+        "ACAO_B", responsible, participants
+    )
+    monkeypatch.setattr(
+        registration.efiscaliza_api, "fetch_action", Mock(return_value=action)
+    )
+
+    team = client.get("/eventos/acao-fiscalizacao", params={"code": 222}).json()
+
+    assert (
+        team["responsible"],
+        team["new_responsible"],
+        team["participants"],
+        team["new_participants"],
+    ) == expected
+    assert team["incomplete_team"] is True
 
 
 @pytest.mark.parametrize("path", ["/cadastro/evento", "/eventos/novo"])
@@ -662,7 +941,9 @@ def test_every_role_can_register_event(
 
     assert "disabled>Salvar evento" not in client.get("/cadastro/evento").text
     response = client.post(
-        "/cadastro/evento", data={"name": "Evento", **action}, follow_redirects=False
+        "/cadastro/evento",
+        data={**REQUIRED, "name": "Evento", **action},
+        follow_redirects=False,
     )
 
     assert response.status_code == 303
@@ -684,7 +965,9 @@ def test_success_notice_appears_only_once(
     """
     assert 'id="aviso"' not in client.get("/").text
 
-    page = client.post("/cadastro/evento", data={"name": " Festa <b> ", **action})
+    page = client.post(
+        "/cadastro/evento", data={**REQUIRED, "name": " Festa <b> ", **action}
+    )
 
     assert page.status_code == 200
     assert "aviso-sucesso" in page.text
@@ -716,7 +999,7 @@ def test_failure_notice_comes_with_the_form(
     """
     assert 'id="aviso"' not in client.get("/cadastro/evento").text
 
-    page = client.post("/cadastro/evento", data={"name": " "})
+    page = client.post("/cadastro/evento", data={**REQUIRED, "name": " "})
 
     assert page.status_code == 400
     assert "aviso-falha" in page.text
@@ -755,7 +1038,13 @@ def test_unexpected_failure_shows_notice_and_keeps_data(
 
     page = client.post(
         "/cadastro/evento",
-        data={"name": "Evento", "latitude": "-15", "longitude": "-47", **action},
+        data={
+            **REQUIRED,
+            "name": "Evento",
+            "latitude": "-15",
+            "longitude": "-47",
+            **action,
+        },
     )
 
     assert page.status_code == 503
@@ -783,7 +1072,7 @@ def test_event_without_action_is_not_saved(
     assert "data-id-evento" not in form_page
 
     response = client.post(
-        "/cadastro/evento", data={"name": "Evento", "action_code": " "}
+        "/cadastro/evento", data={**REQUIRED, "name": "Evento", "action_code": " "}
     )
 
     assert response.status_code == 400
@@ -845,7 +1134,9 @@ def test_action_from_other_event_blocks_save(
         5,
     )
 
-    response = client.post("/cadastro/evento", data={"name": "Evento", **action})
+    response = client.post(
+        "/cadastro/evento", data={**REQUIRED, "name": "Evento", **action}
+    )
 
     assert response.status_code == 400
     assert (
@@ -874,7 +1165,9 @@ def test_concurrent_registration_of_same_action(
         info={DiagnosticField.CONSTRAINT_NAME: b"IX_TB_EVENTO_03"}
     )
 
-    response = client.post("/cadastro/evento", data={"name": "Evento", **action})
+    response = client.post(
+        "/cadastro/evento", data={**REQUIRED, "name": "Evento", **action}
+    )
 
     assert response.status_code == 400
     assert "Esta ação já foi cadastrada em outro evento." in response.text

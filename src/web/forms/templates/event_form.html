@@ -73,13 +73,13 @@
                 <div class="form-field">
                     <label for="latitude">Latitude</label>
                     <input id="latitude" name="latitude" class="form-control" type="number"
-                           min="-90" max="90" step="0.000001" value="{{ latitude or '' }}">
+                           min="-90" max="90" step="0.000001" value="{{ latitude or '' }}" required>
                 </div>
 
                 <div class="form-field">
                     <label for="longitude">Longitude</label>
                     <input id="longitude" name="longitude" class="form-control" type="number"
-                           min="-180" max="180" step="0.000001" value="{{ longitude or '' }}">
+                           min="-180" max="180" step="0.000001" value="{{ longitude or '' }}" required>
                 </div>
 
                 <div class="form-field form-campo-largo">
@@ -108,13 +108,17 @@
                 <div class="form-field">
                     <label for="responsible_fiscal_id">Fiscal responsável</label>
                     <div class="select-shell">
-                        <select class="form-control" id="responsible_fiscal_id" name="responsible_fiscal_id">
+                        {# Sem name: o event.js envia a escolha nos campos ocultos da equipe. #}
+                        <select class="form-control" id="responsible_fiscal_id" required>
                             <option value="">Selecione um fiscal</option>
                             {% for fiscal in fiscais %}
                             <option value="{{ fiscal.ID_FISCAL }}"{% if (fiscal.ID_FISCAL | string) == responsible_fiscal_id %} selected{% endif %}>
                                 {{ fiscal.NO_FISCAL }}
                             </option>
                             {% endfor %}
+                            {% if new_responsible_name %}
+                            <option value="novo:{{ new_responsible_name }}" data-novo selected>{{ new_responsible_name }} (novo)</option>
+                            {% endif %}
                         </select>
                     </div>
                 </div>
@@ -137,7 +141,13 @@
                     {% for fiscal in fiscais if (fiscal.ID_FISCAL | string) in (fiscal_ids or []) %}
                     <input type="hidden" name="fiscal_ids" value="{{ fiscal.ID_FISCAL }}">
                     {% endfor %}
+                    {% for name in new_fiscal_names or [] %}
+                    <input type="hidden" name="new_fiscal_names" value="{{ name }}">
+                    {% endfor %}
                 </div>
+                <p id="equipe-novos-aviso" class="equipe-novos-aviso" hidden>
+                    Fiscais marcados como <strong>Novo</strong> ainda não têm cadastro e serão cadastrados ao salvar o evento.
+                </p>
                 <p id="status-equipe-evento" class="equipe-status" role="status"></p>
             </div>
         </div>
@@ -253,4 +263,4 @@
         src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin="anonymous"></script>
-<script defer src="{{ url_for('forms_static', path='js/event.js') }}?v=15"></script>
+<script defer src="{{ url_for('forms_static', path='js/event.js') }}?v=17"></script>

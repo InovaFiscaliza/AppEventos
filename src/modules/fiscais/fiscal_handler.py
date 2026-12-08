@@ -25,7 +25,7 @@ class FiscalHandler(EventsDb):
         )
 
     def sync_fiscal(self, profile: dict) -> int:
-        """Insere ou atualiza o fiscal identificado pelo e-mail do perfil.
+        """Insere ou atualiza o fiscal identificado pelo nome do perfil.
 
         Args:
             profile (dict): Nome e e-mail validados e dados opcionais de cargo,
@@ -47,8 +47,35 @@ class FiscalHandler(EventsDb):
                 "NA_LOCATION": profile["location"],
                 "NA_URL_PROFILE_IMG": profile.get("avatar_url"),
             },
-            conflict_column="NA_FISCAL_EMAIL",
+            conflict_column="NO_FISCAL",
             returning=("ID_FISCAL",),
             touch_field="DT_UPDATED_AT",
         )
         return cast(int, fiscal["ID_FISCAL"])
+
+    def insert_minimal_fiscal(self, names: list[str]) -> list[int]:
+        """Insere um fiscal com informações mínimas.
+
+        Args:
+            names (list[str]): Nomes dos fiscais.
+
+        Returns:
+            list[int]: Identificadores dos fiscais cadastrados.
+
+        Raises:
+            psycopg.Error: Se a inserção no banco falhar.
+        """
+        output = []
+        for name in names:
+            if not name:
+                raise ValueError("O nome do fiscal não pode ser vazio.")
+            fiscal = self._upsert_lower(
+                "TB_FISCAL",
+                {
+                    "NO_FISCAL": name,
+                },
+                conflict_column="NO_FISCAL",
+                returning=("ID_FISCAL",),
+            )
+            output.append(cast(int, fiscal["ID_FISCAL"]))
+        return output

@@ -36,7 +36,7 @@ As dependências seguem um único sentido: `web` → `modules` → `utils`/`infr
 A funcionalidade de teste e etiquetagem é a referência: `modules/tagging/`, `web/forms/tagging_form.py` e as seções correspondentes nos roteadores de `registration` e `query`. Crie só as peças necessárias, nesta ordem:
 
 1. Confira a regra no [REGRAS.md](../../REGRAS.md).
-2. Crie `src/modules/<entidade>/` com `__init__.py` (docstring de uma linha), `models.py`, o handler e a operação. Cada classe tem o nome do arquivo (`tagging_registration.py` → `TaggingRegistration`). Uma operação com ciclo de vida próprio ganha um arquivo próprio (`event_summary.py`, `event_access.py`).
+2. Crie `src/modules/<entidade>/` com `__init__.py` (docstring de uma linha), `models.py`, o handler e a operação. Cada classe tem o nome do arquivo (`tagging_registration.py` → `TaggingRegistration`). Uma operação com ciclo de vida próprio ganha um arquivo próprio (`event_access.py`, `event_filters.py`).
 3. Abra uma seção `# --- Assunto ---` no `router.py` de cada menu envolvido. Não crie um roteador por funcionalidade.
 4. Se o formulário servir a mais de um menu, coloque-o em `src/web/forms/`.
 5. Crie templates e estáticos conforme a [skill-devfrontend](../skill-devfrontend/SKILL.md).

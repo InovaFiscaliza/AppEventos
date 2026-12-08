@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from unicodedata import category, normalize
 
 from src.infra.db_handler import DbRow
+from src.modules.events.models import SuggestedTeam
 from src.utils.efiscaliza_api import InspectionAction
 
 
@@ -12,6 +13,7 @@ class TeamSuggestion:
     """Associa os nomes da ação do eFiscaliza aos fiscais cadastrados localmente.
 
     A busca usa os nomes, pois os IDs do eFiscaliza pertencem a outro sistema.
+    Nomes sem fiscal local viram fiscais novos, gravados quando o evento é salvo.
 
     Args:
         None.
@@ -22,28 +24,66 @@ class TeamSuggestion:
 
     def suggest(
         self, action: InspectionAction, fiscais: Iterable[DbRow]
-    ) -> tuple[int | None, list[int]]:
-        """Encontra os fiscais locais correspondentes às seleções da ação.
+    ) -> SuggestedTeam:
+        """Separa a equipe da ação entre fiscais cadastrados e novos.
 
         Args:
             action (InspectionAction): Ação retornada pelo eFiscaliza.
             fiscais (Iterable[DbRow]): Registros locais com ID_FISCAL e NO_FISCAL.
 
         Returns:
-            tuple[int | None, list[int]]: ID do responsável, quando a ação tem um
-                só e ele foi encontrado, e IDs dos demais participantes encontrados.
+            SuggestedTeam: Responsável, quando a ação tem um só, e participantes.
+                Nomes que correspondem a mais de um fiscal local são omitidos.
         """
         ids_by_name = self._group_ids_by_name(fiscais)
-        responsible_ids = self._find_ids(action.responsible, ids_by_name)
-        participant_ids = self._find_ids(action.participants, ids_by_name)
-
-        has_single_responsible = (
-            len(action.responsible) == 1 and len(responsible_ids) == 1
+        responsible_ids: list[int] = []
+        new_responsible: list[str] = []
+        # Com mais de um responsável na ação, a escolha fica com o usuário.
+        if len(action.responsible) == 1:
+            responsible_ids, new_responsible = self._split_names(
+                action.responsible, ids_by_name
+            )
+        participant_ids, new_participants = self._split_names(
+            action.participants, ids_by_name
         )
-        responsible = responsible_ids[0] if has_single_responsible else None
-        return responsible, [
-            fiscal for fiscal in participant_ids if fiscal != responsible
-        ]
+
+        responsible_id = responsible_ids[0] if responsible_ids else None
+        responsible_name = new_responsible[0] if new_responsible else None
+        responsible_key = self._normalize_name(responsible_name or "")
+        has_homonyms = any(
+            len(ids_by_name.get(self._normalize_name(name), [])) > 1
+            for name in (*action.responsible, *action.participants)
+        )
+        return SuggestedTeam(
+            responsible_id=responsible_id,
+            new_responsible=responsible_name,
+            participant_ids=tuple(
+                fiscal for fiscal in participant_ids if fiscal != responsible_id
+            ),
+            new_participants=tuple(
+                name
+                for name in new_participants
+                if self._normalize_name(name) != responsible_key
+            ),
+            is_incomplete=len(action.responsible) > 1 or has_homonyms,
+        )
+
+    def is_from_action(self, action: InspectionAction, names: Iterable[str]) -> bool:
+        """Confere se todos os nomes pertencem à equipe da ação.
+
+        Args:
+            action (InspectionAction): Ação retornada pelo eFiscaliza.
+            names (Iterable[str]): Nomes a conferir.
+
+        Returns:
+            bool: True quando cada nome é de um responsável ou participante da
+                ação, sem diferença de acento, caixa ou espaçamento.
+        """
+        team = {
+            self._normalize_name(name)
+            for name in (*action.responsible, *action.participants)
+        }
+        return all(self._normalize_name(name) in team for name in names)
 
     @staticmethod
     def _normalize_name(name: str) -> str:
@@ -78,18 +118,30 @@ class TeamSuggestion:
             )
         return ids_by_name
 
-    def _find_ids(
+    def _split_names(
         self, names: Iterable[str], ids_by_name: Mapping[str, list[int]]
-    ) -> list[int]:
-        """Localiza os nomes que correspondem a um único fiscal local.
+    ) -> tuple[list[int], list[str]]:
+        """Separa os nomes entre fiscais locais e fiscais ainda não cadastrados.
 
         Args:
             names (Iterable[str]): Nomes informados pelo eFiscaliza.
             ids_by_name (Mapping[str, list[int]]): IDs locais por nome normalizado.
 
         Returns:
-            list[int]: IDs sem duplicatas, na ordem dos nomes. Nomes desconhecidos
-                e homônimos são omitidos.
+            tuple[list[int], list[str]]: IDs dos nomes com um único fiscal local e
+                nomes sem fiscal local, com espaços extras removidos. Ambos sem
+                duplicatas, na ordem recebida. Nomes vazios e homônimos locais
+                são omitidos.
         """
-        candidates = [ids_by_name.get(self._normalize_name(name), []) for name in names]
-        return list(dict.fromkeys(ids[0] for ids in candidates if len(ids) == 1))
+        ids: dict[int, None] = {}
+        new_names: dict[str, str] = {}
+        for name in names:
+            key = self._normalize_name(name)
+            if not key:
+                continue
+            matches = ids_by_name.get(key, [])
+            if len(matches) == 1:
+                ids.setdefault(matches[0])
+            elif not matches:
+                new_names.setdefault(key, " ".join(name.split()))
+        return list(ids), list(new_names.values())

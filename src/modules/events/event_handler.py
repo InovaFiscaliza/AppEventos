@@ -7,14 +7,15 @@ from src.infra.db_handler import DbRow
 from src.infra.events_db import EventsDb
 
 _EVENT_ORDER = (("NO_EVENTO", "ASC"), ("ID_EVENTO", "ASC"))
-# Evento excluído fica gravado com IC_ATIVO = 0 e não aparece em nenhuma leitura.
+# Evento excluído fica gravado com IC_ATIVO = 0 e só aparece na consulta, para leitura.
 _ACTIVE = {"IC_ATIVO": 1}
 
 
 class EventHandler(EventsDb):
     """Consulta e grava eventos e suas equipes no esquema SC_EVENTOS.
 
-    As leituras consideram só os eventos ativos (IC_ATIVO = 1).
+    As leituras consideram só os eventos ativos (IC_ATIVO = 1), exceto
+    list_summaries e get_event, que alimentam a consulta.
 
     Args:
         None.
@@ -25,15 +26,17 @@ class EventHandler(EventsDb):
 
     # --- Evento ---
 
-    def list_summaries(self, ids: Collection[int] | None = None) -> list[DbRow]:
-        """Lê nome, datas, município e coordenador dos eventos ativos informados.
+    def list_summaries(self) -> list[DbRow]:
+        """Lê nome, datas, município e coordenador de todos os eventos.
+
+        Traz também os excluídos (IC_ATIVO = 0): a lista de consulta os mostra
+        numa seção à parte.
 
         Args:
-            ids (Collection[int] | None): Identificadores dos eventos, ou None
-                para todos.
+            None.
 
         Returns:
-            list[DbRow]: ID, nome e datas, com `MUNICIPIO` para exibição,
+            list[DbRow]: ID, nome, datas e IC_ATIVO, com `MUNICIPIO` para exibição,
                 `SG_UF` e `COORDENADOR` (nome do fiscal responsável), que podem
                 ser None, por ordem de nome.
 
@@ -43,7 +46,6 @@ class EventHandler(EventsDb):
         with self._unit_of_work():
             events = self._select_batch(
                 "TB_EVENTO",
-                _ACTIVE if ids is None else {**_ACTIVE, "ID_EVENTO__in": list(ids)},
                 columns=(
                     "ID_EVENTO",
                     "NO_EVENTO",
@@ -51,6 +53,7 @@ class EventHandler(EventsDb):
                     "DT_FIM",
                     "CO_MUNICIPIO_IBGE",
                     "ID_FISCAL_RESPONSAVEL",
+                    "IC_ATIVO",
                 ),
                 order_by=_EVENT_ORDER,
             )
@@ -92,19 +95,21 @@ class EventHandler(EventsDb):
     def get_event(self, event_id: int) -> DbRow | None:
         """Lê um evento com o nome do município e os IDs da equipe.
 
+        Lê também os excluídos (IC_ATIVO = 0), que a consulta mostra só para
+        leitura; quem grava confere IC_ATIVO antes.
+
         Args:
             event_id (int): Identificador do evento.
 
         Returns:
             DbRow | None: Colunas de TB_EVENTO, `MUNICIPIO` para exibição (ou
-                None) e `EQUIPE` com os IDs. None se o evento não existir ou
-                tiver sido excluído.
+                None) e `EQUIPE` com os IDs. None se o evento não existir.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
         with self._unit_of_work():
-            event = self._select_row("TB_EVENTO", {**_ACTIVE, "ID_EVENTO": event_id})
+            event = self._select_row("TB_EVENTO", {"ID_EVENTO": event_id})
             if event is None:
                 return None
             municipality = None
@@ -234,6 +239,30 @@ class EventHandler(EventsDb):
         return (
             self._update_row(
                 "TB_EVENTO", {"IC_ATIVO": 0}, {**_ACTIVE, "ID_EVENTO": event_id}
+            )
+            > 0
+        )
+
+    def reactivate_event(self, event_id: int) -> bool:
+        """Reativa um evento desativado gravando IC_ATIVO = 1.
+
+        A condição IC_ATIVO = 0 evita reativar duas vezes. O índice único parcial
+        de CO_ACAO_INSPECAO recusa a gravação se outro evento ativo já usar a
+        mesma ação de inspeção.
+
+        Args:
+            event_id (int): Identificador do evento.
+
+        Returns:
+            bool: True se o evento foi reativado e False se ele não existia ou
+                já estava ativo.
+
+        Raises:
+            psycopg.Error: Se a gravação falhar, inclusive por conflito de ação.
+        """
+        return (
+            self._update_row(
+                "TB_EVENTO", {"IC_ATIVO": 1}, {"IC_ATIVO": 0, "ID_EVENTO": event_id}
             )
             > 0
         )

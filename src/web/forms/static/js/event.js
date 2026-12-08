@@ -6,7 +6,9 @@
  * 1. Elementos da página: todas as referências ao HTML de forms/templates/event_form.html.
  * 2. Mapa: seleção do ponto no Leaflet, que preenche latitude e longitude.
  * 3. Município: consulta ao backend sempre que as coordenadas mudam.
- * 4. Equipe: responsável, busca de fiscais e campos ocultos `fiscal_ids`.
+ * 4. Equipe: responsável, busca de fiscais e campos ocultos da equipe. Os
+ *    fiscais da ação ainda sem cadastro usam a chave `novo:<nome>` e são
+ *    enviados pelo nome, para o servidor gravá-los com o evento.
  * 5. Ação de inspeção: verificação do código no eFiscaliza e sugestões de
  *    nome, datas e equipe a partir da ação.
  * 6. Confirmação: resumo exibido antes do envio.
@@ -48,16 +50,22 @@ const municipalityInput = document.getElementById("municipio-evento");
 const municipalityStatus = document.getElementById("municipio-evento-status");
 
 // Equipe
-const responsibleSelect = eventForm.elements.namedItem("responsible_fiscal_id");
+/** Não é enviado: updateTeam copia a escolha para os campos ocultos. */
+const responsibleSelect = document.getElementById("responsible_fiscal_id");
 const fiscalSearch = document.getElementById("buscar-fiscal-evento");
 const searchResults = document.getElementById("resultados-fiscais-evento");
 const searchStatus = document.getElementById("status-busca-fiscais");
 const teamList = document.getElementById("equipe-fiscais-evento");
 const emptyTeamMessage = document.getElementById("equipe-evento-vazia");
 const teamTotal = document.getElementById("equipe-fiscais-total");
-/** Contém os campos ocultos `fiscal_ids` enviados com o formulário. */
+/**
+ * Contém os campos ocultos enviados com o formulário: `responsible_fiscal_id` ou
+ * `new_responsible_name`, e `fiscal_ids` e `new_fiscal_names`.
+ */
 const teamValues = document.getElementById("equipe-fiscais-valores");
 const teamStatus = document.getElementById("status-equipe-evento");
+/** Explica a cor dos fiscais novos; só aparece quando há algum na equipe. */
+const newFiscaisNotice = document.getElementById("equipe-novos-aviso");
 
 // Ação de inspeção
 /** `data-acao-url` traz o endereço da verificação. */
@@ -242,13 +250,26 @@ function normalizeSearchText(name) {
     return name.trim().normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
 }
 
+/** Prefixo da chave de um fiscal da ação ainda não cadastrado. */
+const NEW_FISCAL_PREFIX = "novo:";
+
 /**
- * Fiscais cadastrados, lidos das opções do seletor de responsável.
+ * Indica se a chave é de um fiscal ainda não cadastrado.
+ * @param {string} key ID do fiscal ou chave `novo:<nome>`.
+ * @returns {boolean} True para os fiscais novos.
+ */
+function isNewFiscal(key) {
+    return key.startsWith(NEW_FISCAL_PREFIX);
+}
+
+/**
+ * Fiscais cadastrados, lidos das opções do seletor de responsável. As opções
+ * de fiscais novos entram por registerNewFiscal.
  * @type {Map<string, {name: string, searchKey: string}>}
  */
 const fiscaisById = new Map(
     Array.from(responsibleSelect.options)
-        .filter((option) => option.value)
+        .filter((option) => option.value && !("novo" in option.dataset))
         .map((option) => {
             const name = option.textContent.trim();
             return [option.value, { name, searchKey: normalizeSearchText(name) }];
@@ -256,31 +277,101 @@ const fiscaisById = new Map(
 );
 
 /**
- * IDs adicionados à equipe, além do responsável. Começa com os campos ocultos
- * que o servidor devolve quando o formulário volta com erro ou na consulta.
+ * Registra um fiscal da ação sem cadastro: entra na busca e no seletor.
+ * Se o nome já tiver cadastro, por exemplo gravado numa tentativa anterior que
+ * falhou, devolve o ID cadastrado.
+ * @param {string} name Nome vindo do eFiscaliza.
+ * @returns {string} ID cadastrado ou chave `novo:<nome>`.
+ */
+function registerNewFiscal(name) {
+    const searchKey = normalizeSearchText(name);
+    for (const [id, fiscal] of fiscaisById) {
+        if (fiscal.searchKey === searchKey) return id;
+    }
+    const key = NEW_FISCAL_PREFIX + name;
+    fiscaisById.set(key, { name, searchKey });
+    let option = [...responsibleSelect.options].find((item) => item.value === key);
+    if (!option) {
+        option = new Option(`${name} (novo)`, key);
+        responsibleSelect.add(option);
+    }
+    option.dataset.novo = "";
+    return key;
+}
+
+// O responsável novo devolvido pelo servidor após um erro.
+for (const option of responsibleSelect.querySelectorAll("option[data-novo]")) {
+    const key = registerNewFiscal(option.value.slice(NEW_FISCAL_PREFIX.length));
+    if (key !== option.value) {
+        if (option.selected) responsibleSelect.value = key;
+        option.remove();
+    }
+}
+
+/**
+ * Fiscais adicionados à equipe, além do responsável. Começa com os campos
+ * ocultos que o servidor devolve quando o formulário volta com erro ou na consulta.
  * @type {Set<string>}
  */
 const addedFiscais = new Set(
-    Array.from(teamValues.querySelectorAll("input")).map((input) => input.value)
+    Array.from(teamValues.querySelectorAll("input")).map((input) =>
+        input.name === "new_fiscal_names" ? registerNewFiscal(input.value) : input.value
+    )
 );
 
 /**
- * Cria um item de lista com o nome do fiscal e um botão de ação.
- * @param {string} name Nome exibido.
+ * Esquece os fiscais novos: eles só valem com a ação que os trouxe.
+ */
+function forgetNewFiscais() {
+    for (const key of [...fiscaisById.keys()].filter(isNewFiscal)) {
+        fiscaisById.delete(key);
+        addedFiscais.delete(key);
+    }
+    for (const option of responsibleSelect.querySelectorAll("option[data-novo]")) {
+        option.remove();
+    }
+}
+
+/**
+ * Cria o item de lista de um fiscal, marcado como cadastrado (azul) ou novo
+ * (amarelo, com ícone e o texto "Novo").
+ * @param {string} key ID do fiscal ou chave `novo:<nome>`.
+ * @returns {HTMLLIElement} Item com o nome e, nos novos, a marca.
+ */
+function createFiscalItem(key) {
+    const item = document.createElement("li");
+    item.className = "fiscal-linha";
+    item.dataset.situacao = isNewFiscal(key) ? "novo" : "cadastrado";
+    const name = document.createElement("span");
+    name.className = "fiscal-nome";
+    name.textContent = fiscaisById.get(key).name;
+    item.append(name);
+    if (isNewFiscal(key)) {
+        const mark = document.createElement("span");
+        mark.className = "fiscal-novo";
+        mark.textContent = "Novo";
+        mark.title = "Ainda não cadastrado. Será cadastrado ao salvar o evento.";
+        item.append(mark);
+    }
+    return item;
+}
+
+/**
+ * Cria o item de um fiscal com um botão de ação.
+ * @param {string} key ID do fiscal ou chave `novo:<nome>`.
  * @param {{text: string, label: string, className: string, onClick: () => void}} button
  *     Conteúdo, rótulo acessível, classe e ação do botão.
  * @returns {HTMLLIElement} Item pronto para inserir na lista.
  */
-function createFiscalRow(name, { text, label, className, onClick }) {
-    const item = document.createElement("li");
-    item.className = "fiscal-linha";
+function createFiscalRow(key, { text, label, className, onClick }) {
+    const item = createFiscalItem(key);
     const action = document.createElement("button");
     action.type = "button";
     action.className = `btn btn-secondary ${className}`;
     action.textContent = text;
     action.setAttribute("aria-label", label);
     action.addEventListener("click", onClick);
-    item.append(name, action);
+    item.append(action);
     return item;
 }
 
@@ -296,7 +387,7 @@ function renderSearchResults() {
     );
 
     for (const [id, fiscal] of matches.slice(0, MAX_SEARCH_RESULTS)) {
-        searchResults.append(createFiscalRow(fiscal.name, {
+        searchResults.append(createFiscalRow(id, {
             text: "+",
             label: `Adicionar ${fiscal.name}`,
             className: "fiscal-adicionar",
@@ -337,8 +428,31 @@ function removeFiscal(id) {
 }
 
 /**
- * Redesenha a equipe e os campos ocultos `fiscal_ids` a partir do estado.
- * O responsável aparece na lista, mas é enviado pelo seu próprio seletor.
+ * Cria um campo oculto do formulário.
+ * @param {string} name Atributo `name`.
+ * @param {string} value Valor enviado.
+ * @returns {HTMLInputElement} Campo pronto para inserir.
+ */
+function hiddenInput(name, value) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    return input;
+}
+
+/**
+ * Valor enviado de um fiscal: o nome, para os novos, ou o ID.
+ * @param {string} key ID do fiscal ou chave `novo:<nome>`.
+ * @returns {string} Valor do campo oculto.
+ */
+function submittedValue(key) {
+    return isNewFiscal(key) ? fiscaisById.get(key).name : key;
+}
+
+/**
+ * Redesenha a equipe e os campos ocultos a partir do estado. Os fiscais
+ * cadastrados seguem pelo ID e os novos, pelo nome.
  */
 function updateTeam() {
     teamList.replaceChildren();
@@ -348,20 +462,21 @@ function updateTeam() {
     const members = new Set([responsible, ...addedFiscais]);
     members.delete("");
     emptyTeamMessage.hidden = members.size > 0;
+    newFiscaisNotice.hidden = ![...members].some(isNewFiscal);
+    responsibleSelect.dataset.situacao = isNewFiscal(responsible) ? "novo" : "";
     teamTotal.textContent = members.size ? `(${members.size})` : "";
 
     for (const id of members) {
         const { name } = fiscaisById.get(id);
         if (id === responsible) {
-            const item = document.createElement("li");
-            item.className = "fiscal-linha";
+            const item = createFiscalItem(id);
             const role = document.createElement("span");
             role.className = "fiscal-papel";
             role.textContent = "Responsável";
-            item.append(name, role);
+            item.append(role);
             teamList.append(item);
         } else {
-            teamList.append(createFiscalRow(name, {
+            teamList.append(createFiscalRow(id, {
                 text: "×",
                 label: `Remover ${name}`,
                 className: "fiscal-remover",
@@ -370,12 +485,16 @@ function updateTeam() {
         }
     }
 
+    if (responsible) {
+        teamValues.append(hiddenInput(
+            isNewFiscal(responsible) ? "new_responsible_name" : "responsible_fiscal_id",
+            submittedValue(responsible),
+        ));
+    }
     for (const id of addedFiscais) {
-        const input = document.createElement("input");
-        input.type = "hidden";
-        input.name = "fiscal_ids";
-        input.value = id;
-        teamValues.append(input);
+        teamValues.append(hiddenInput(
+            isNewFiscal(id) ? "new_fiscal_names" : "fiscal_ids", submittedValue(id)
+        ));
     }
 
     // O responsável e os adicionados saem dos resultados da busca.
@@ -497,13 +616,17 @@ function discardActionSuggestions() {
 
     for (const id of suggestions.participants) addedFiscais.delete(id);
     suggestions.participants.clear();
+    if (isNewFiscal(responsibleSelect.value)) responsibleSelect.value = "";
+    forgetNewFiscais();
     updateTeam();
 }
 
 /**
  * Preenche com os dados da ação apenas os campos vazios e registra o que foi sugerido.
  * @param {{name: string, start_date: ?string, end_date: ?string,
- *          responsible: ?number, participants: number[]}} action Resposta da verificação.
+ *          responsible: ?number, participants: number[],
+ *          new_responsible: ?string, new_participants: string[]}} action
+ *     Resposta da verificação.
  */
 function applyActionSuggestions(action) {
     const suggestions = actionSuggestions;
@@ -519,13 +642,20 @@ function applyActionSuggestions(action) {
         }
     }
 
-    // Fiscais da ação sem cadastro local não aparecem: a resposta avisa em incomplete_team.
-    if (!responsibleSelect.value && fiscaisById.has(String(action.responsible))) {
-        suggestions.responsible = String(action.responsible);
-        responsibleSelect.value = suggestions.responsible;
+    // Fiscais sem cadastro local entram como novos; o servidor os grava com o evento.
+    const responsible = action.new_responsible
+        ? registerNewFiscal(action.new_responsible)
+        : String(action.responsible);
+    if (!responsibleSelect.value && fiscaisById.has(responsible)) {
+        suggestions.responsible = responsible;
+        responsibleSelect.value = responsible;
     }
-    for (const id of action.participants.map(String)) {
-        if (fiscaisById.has(id) && !addedFiscais.has(id)) {
+    const participants = [
+        ...action.participants.map(String),
+        ...action.new_participants.map(registerNewFiscal),
+    ];
+    for (const id of participants) {
+        if (fiscaisById.has(id) && id !== responsibleSelect.value && !addedFiscais.has(id)) {
             suggestions.participants.add(id);
             addedFiscais.add(id);
         }
@@ -642,11 +772,40 @@ function formatDate(value) {
     return value.split("-").reverse().join("/");
 }
 
-/** Atualiza o município no resumo e só libera a confirmação quando a consulta termina. */
+/**
+ * Atualiza o município no resumo. A confirmação só é liberada quando a consulta
+ * termina com um município identificado, que é obrigatório.
+ */
 function updateSummaryMunicipality() {
     summaryMunicipality.textContent =
         municipalityInput.value || municipalityStatus.textContent || "Não informado";
-    confirmSubmitButton.disabled = isLookingUpMunicipality;
+    confirmSubmitButton.disabled = isLookingUpMunicipality || !municipalityInput.value;
+}
+
+/**
+ * Confere o município, que o navegador não valida por ser somente leitura.
+ * Sem ele, tenta de novo a consulta (que pode ter falhado) ou pede as coordenadas.
+ * @returns {boolean} True quando há município ou a consulta está em andamento.
+ */
+function hasMunicipality() {
+    if (municipalityInput.value || isLookingUpMunicipality) return true;
+    if (latitudeInput.value && longitudeInput.value) {
+        lookupMunicipality();
+    } else {
+        municipalityStatus.textContent = "Informe a latitude e a longitude do evento.";
+    }
+    latitudeInput.focus();
+    return false;
+}
+
+/**
+ * Nome de um fiscal no resumo, com a indicação dos que serão cadastrados.
+ * @param {string} key ID do fiscal ou chave `novo:<nome>`.
+ * @returns {string} Nome exibido.
+ */
+function summaryName(key) {
+    const { name } = fiscaisById.get(key);
+    return isNewFiscal(key) ? `${name} (novo)` : name;
 }
 
 /** Monta o resumo com os valores atuais do formulário. */
@@ -657,7 +816,7 @@ function fillEventSummary() {
     const responsible = responsibleSelect.value;
     const otherFiscais = [...addedFiscais]
         .filter((id) => id !== responsible)
-        .map((id) => fiscaisById.get(id).name);
+        .map(summaryName);
 
     // As chaves completam os IDs resumo-<chave>-evento do diálogo.
     const values = {
@@ -665,7 +824,7 @@ function fillEventSummary() {
         acao: actionIdentifier,
         periodo: dates.join(" a "),
         coordenadas: coordinates.join(", "),
-        responsavel: fiscaisById.get(responsible)?.name,
+        responsavel: responsible && summaryName(responsible),
         equipe: otherFiscais.join(", "),
         teste: fields.namedItem("labeling_test").value === "1" ? "Sim" : "Não",
         observacao: fields.namedItem("notes").value.trim(),
@@ -692,6 +851,8 @@ function reviewBeforeSubmit(event) {
         verifyActionButton.focus();
         return;
     }
+    // Os demais campos obrigatórios têm `required`: o navegador os confere antes.
+    if (!hasMunicipality()) return;
     fillEventSummary();
     confirmationDialog.showModal();
 }

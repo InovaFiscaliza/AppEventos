@@ -2,7 +2,6 @@
 
 import logging
 from contextlib import closing
-from datetime import date
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -11,11 +10,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
+from src.modules.events.event_filters import EventFilters
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
-from src.modules.events.event_summary import EventSummary
 from src.modules.events.models import (
-    EventFilters,
+    Event,
     EventFormData,
     EventPermissions,
     RegistrationError,
@@ -72,9 +71,11 @@ EventId = Annotated[int, Path(ge=1, le=2_147_483_647)]
 def list_events(
     request: Request,
     show_all: Annotated[bool, Query(alias="all")] = False,
+    name: Annotated[str, Query(max_length=200)] = "",
     state: Annotated[str, Query(max_length=2)] = "",
     start_date: Annotated[str, Query(max_length=10)] = "",
     end_date: Annotated[str, Query(max_length=10)] = "",
+    active: Annotated[str, Query(max_length=1)] = "",
 ) -> HTMLResponse | RedirectResponse:
     """Abre o evento de trabalho do cabeçalho ou lista os eventos, com filtros.
 
@@ -82,9 +83,11 @@ def list_events(
         request (Request): Requisição com a sessão fiscal já sincronizada.
         show_all (bool): Exibe a lista mesmo com um evento selecionado. Vem do
             parâmetro `all` da URL.
+        name (str): Trecho do nome do evento. Vazio não filtra.
         state (str): UF do município do evento. Vazio não filtra.
         start_date (str): Início do período procurado (ISO). Vazio não filtra.
         end_date (str): Fim do período procurado (ISO). Vazio não filtra.
+        active (str): "1" só ativos, "0" só desativados. Vazio mostra os dois.
 
     Returns:
         HTMLResponse | RedirectResponse: Redirecionamento ao evento ativo ou
@@ -97,20 +100,30 @@ def list_events(
     event_id = request.session.get("event_id")
     if not show_all and permissions.can_register(event_id):
         return RedirectResponse(f"evento/{event_id}", status_code=303)
+    # Coleta: ativos e excluídos numa leitura só.
     try:
-        summaries = EventSummary().summarize()
+        with closing(EventHandler()) as handler:
+            events = [Event.from_row(row) for row in handler.list_summaries()]
     except Error as error:
         raise HTTPException(503, "Não foi possível consultar os eventos.") from error
-    filters, filter_error = _parse_filters(state, start_date, end_date)
+    # Manipulação: separa os grupos e aplica o mesmo filtro aos dois.
+    filters, filter_error = EventFilters.parse(
+        name=name, state=state, start_date=start_date, end_date=end_date, active=active
+    )
+    active_events = [event for event in events if event.is_active]
+    inactive_events = [event for event in events if not event.is_active]
+    # Ação: retira o aviso da sessão e renderiza.
     notice = request.session.pop("notice", None)
     return render_page(
         request,
         "query/event_query.html",
         {
             "query_type": "evento",
-            "events": EventSummary.filter(summaries, filters),
-            "total": len(summaries),
-            "states": EventSummary.list_states(summaries),
+            "events": filters.apply(active_events),
+            "total": len(active_events),
+            "inactive_events": filters.apply(inactive_events),
+            "inactive_total": len(inactive_events),
+            "states": EventFilters.list_states(events),
             "filters": filters,
             "filter_chips": _filter_chips(filters),
             "filter_error": filter_error,
@@ -127,6 +140,8 @@ def list_events(
 def show_event(request: Request, event_id: EventId, edit: bool = False) -> HTMLResponse:
     """Exibe um evento a qualquer usuário, editável quando solicitado e permitido.
 
+    Um evento desativado (IC_ATIVO = 0) abre só para leitura.
+
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
         event_id (int): Identificador do evento.
@@ -141,12 +156,16 @@ def show_event(request: Request, event_id: EventId, edit: bool = False) -> HTMLR
     if form is None:
         raise HTTPException(503, "Não foi possível carregar o formulário.")
     notice = request.session.pop("notice", None)
-    can_edit = permissions.can_edit(event_id)
+    # Evento desativado fica só para leitura, qualquer que seja o perfil.
+    is_active = event["IC_ATIVO"] == 1
+    can_edit = is_active and permissions.can_edit(event_id)
     values = {
         **event_form_fields(event),
         **saved_action(event, request.session["fiscal_id"]),
+        "is_active": is_active,
         "can_edit": can_edit,
-        "can_delete": permissions.can_delete(event_id),
+        "can_delete": is_active and permissions.can_delete(event_id),
+        "can_reactivate": not is_active and permissions.is_elevated,
         "read_only": not (edit and can_edit),
         "notice": notice,
     }
@@ -175,10 +194,13 @@ def save_event(
 
     Raises:
         HTTPException: Com status 401 sem identidade, 403 sem permissão para
-            editar, 404 se o evento não for acessível ou 503 se o banco falhar.
+            editar, 404 se o evento não for acessível, 409 se estiver
+            desativado ou 503 se o banco falhar.
     """
     permissions = _fetch_permissions(request)
     event = _load_event(event_id)
+    if event["IC_ATIVO"] != 1:
+        raise HTTPException(409, "O evento está desativado e não pode ser editado.")
     if not permissions.can_edit(event_id):
         raise HTTPException(403, "Seu perfil não permite editar este evento.")
 
@@ -243,10 +265,13 @@ def delete_event(request: Request, event_id: EventId) -> RedirectResponse:
 
     Raises:
         HTTPException: Com status 401 sem identidade, 403 sem permissão para
-            excluir, 404 se o evento não existir ou 503 se o banco falhar.
+            excluir, 404 se o evento não existir, 409 se já estiver
+            desativado ou 503 se o banco falhar.
     """
     permissions = _fetch_permissions(request)
     event = _load_event(event_id)
+    if event["IC_ATIVO"] != 1:
+        raise HTTPException(409, "O evento já está desativado.")
     if not permissions.can_delete(event_id):
         raise HTTPException(403, "Seu perfil não permite excluir este evento.")
 
@@ -271,6 +296,54 @@ def delete_event(request: Request, event_id: EventId) -> RedirectResponse:
         "text": f"{event['NO_EVENTO']} foi excluído.",
     }
     return RedirectResponse("../../evento?all=1", status_code=303)
+
+
+@router.post(
+    "/consulta/evento/{event_id}/reativar",
+    response_model=None,
+    name="reactivate_event",
+)
+def reactivate_event(request: Request, event_id: EventId) -> RedirectResponse:
+    """Reativa um evento desativado, se a ação de inspeção estiver livre.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        event_id (int): Identificador do evento.
+
+    Returns:
+        RedirectResponse: O próprio evento, com o aviso de reativação ou o
+            motivo da recusa.
+
+    Raises:
+        HTTPException: Com status 401 sem identidade, 403 fora dos modos
+            Administrador e Desenvolvedor, 404 se o evento não existir, 409 se
+            já estiver ativo ou 503 se o banco falhar.
+    """
+    permissions = _fetch_permissions(request)
+    event = _load_event(event_id)
+    if event["IC_ATIVO"] == 1:
+        raise HTTPException(409, "O evento já está ativo.")
+    if not permissions.is_elevated:
+        raise HTTPException(403, "Seu perfil não permite reativar este evento.")
+
+    try:
+        EventRegistration().reactivate(event)
+    except RegistrationError as error:
+        request.session["notice"] = {
+            "kind": "falha",
+            "title": "O evento não foi reativado",
+            "text": str(error),
+        }
+    except Error as error:
+        logger.exception("Falha inesperada na reativação de evento.")
+        raise HTTPException(503, "Não foi possível reativar o evento.") from error
+    else:
+        request.session["notice"] = {
+            "kind": "sucesso",
+            "title": "Evento reativado",
+            "text": f"{event['NO_EVENTO']} voltou a aceitar registros.",
+        }
+    return RedirectResponse(f"../{event_id}", status_code=303)
 
 
 def _fetch_permissions(request: Request) -> EventPermissions:
@@ -300,7 +373,7 @@ def _load_event(event_id: int) -> DbRow:
         event_id (int): Identificador do evento.
 
     Returns:
-        DbRow: Evento com município e equipe.
+        DbRow: Evento com município e equipe, ativo ou desativado (`IC_ATIVO`).
 
     Raises:
         HTTPException: Com status 404 se o evento não existir ou 503 se o banco falhar.
@@ -315,34 +388,6 @@ def _load_event(event_id: int) -> DbRow:
     return event
 
 
-def _parse_filters(
-    state: str, start_date: str, end_date: str
-) -> tuple[EventFilters, str | None]:
-    """Converte os campos do filtro da lista de eventos.
-
-    Args:
-        state (str): Sigla da UF, ou texto vazio.
-        start_date (str): Data inicial em formato ISO, ou texto vazio.
-        end_date (str): Data final em formato ISO, ou texto vazio.
-
-    Returns:
-        tuple[EventFilters, str | None]: Filtros válidos e a mensagem do
-            problema encontrado, se houver. Uma data inválida é ignorada.
-    """
-    dates = []
-    error = None
-    for value in (start_date, end_date):
-        try:
-            dates.append(date.fromisoformat(value) if value else None)
-        except ValueError:
-            dates.append(None)
-            error = "Informe as datas no formato dd/mm/aaaa."
-    start, end = dates
-    if start and end and start > end:
-        error = "A data inicial do filtro é posterior à final."
-    return EventFilters(state.strip().upper() or None, start, end), error
-
-
 def _filter_chips(filters: EventFilters) -> list[dict[str, str]]:
     """Descreve os filtros aplicados, cada um com o endereço que o remove.
 
@@ -353,13 +398,18 @@ def _filter_chips(filters: EventFilters) -> list[dict[str, str]]:
         list[dict[str, str]]: `label` exibido e `query` (parâmetros da URL sem
             esse filtro). Vazia sem filtros.
     """
+    # Chaves = parâmetros da URL; "0" (só desativados) é texto, logo verdadeiro.
     values = {
+        "name": filters.name,
         "state": filters.state,
         "start_date": filters.start_date.isoformat() if filters.start_date else None,
         "end_date": filters.end_date.isoformat() if filters.end_date else None,
+        "active": None if filters.active is None else str(int(filters.active)),
     }
     labels = {
+        "name": f"Nome: {filters.name}",
         "state": f"Estado: {filters.state}",
+        "active": "Só ativos" if filters.active else "Só desativados",
         "start_date": f"A partir de {filters.start_date:%d/%m/%Y}"
         if filters.start_date
         else "",

@@ -10,11 +10,18 @@
     <a class="consulta-voltar" href="{{ url_for('query_event') }}?all=1">Todos os eventos</a>
     {# Botões de ícone com dica (data-dica) ao passar o mouse ou focar. #}
     <div class="consulta-ferramentas">
-        {% if not read_only %}
+        {% if not is_active %}
+        <span class="consulta-leitura" tabindex="0"
+              data-dica="Evento desativado: fica disponível só para consulta.">Desativado</span>
+        {% elif not read_only %}
         <span class="consulta-modo">Editando</span>
         {% elif not can_edit %}
         <span class="consulta-leitura" tabindex="0"
               data-dica="A edição exige ser coordenador deste evento ou usar o modo Administrador ou Desenvolvedor.">Somente leitura</span>
+        {% endif %}
+        {% if can_reactivate %}
+        <button type="button" class="consulta-icone consulta-reativar" data-abre-dialogo="reativar-evento" data-sem-confirmacao
+                aria-label="Reativar evento" data-dica="Reativar evento"></button>
         {% endif %}
         {% if read_only and can_delete %}
         <button type="button" class="consulta-icone consulta-excluir" data-abre-dialogo="excluir-evento" data-sem-confirmacao
@@ -24,7 +31,6 @@
         <a class="consulta-icone consulta-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1"
            aria-label="Editar evento" data-dica="Editar evento"></a>
         {% endif %}
-        
     </div>
 </div>
 {% include "forms/event_form.html" %}
@@ -35,6 +41,16 @@
     <form method="post" action="{{ url_for('delete_event', event_id=event_id) }}" class="acoes-pagina acoes">
         <button type="submit" formmethod="dialog" formnovalidate class="btn btn-secondary" autofocus>Cancelar</button>
         <button type="submit" class="btn btn-primary">Excluir evento</button>
+    </form>
+</dialog>
+{% endif %}
+{% if can_reactivate %}
+<dialog id="reativar-evento" class="wf-panel dialogo-confirmacao" aria-labelledby="reativar-evento-titulo" aria-describedby="reativar-evento-texto">
+    <h2 id="reativar-evento-titulo" class="wf-panel-title">Reativar evento</h2>
+    <p id="reativar-evento-texto">O evento {{ name }} voltará a aparecer entre os ativos e a receber registros. A reativação é recusada se outro evento ativo já usar a mesma ação de inspeção.</p>
+    <form method="post" action="{{ url_for('reactivate_event', event_id=event_id) }}" class="acoes-pagina acoes">
+        <button type="submit" formmethod="dialog" formnovalidate class="btn btn-secondary" autofocus>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Reativar evento</button>
     </form>
 </dialog>
 {% endif %}

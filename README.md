@@ -64,7 +64,7 @@ src/
 │   │   ├── event_access.py         # Perfis disponíveis e eventos autorizados
 │   │   ├── event_registration.py   # Validação, cadastro e edição do evento
 │   │   ├── event_handler.py        # Leituras e transações do evento e da equipe
-│   │   ├── event_summary.py        # Resumo dos eventos na lista de consulta
+│   │   ├── event_filters.py        # Filtros da lista de consulta: leitura e aplicação
 │   │   ├── action_receipt.py       # Comprovante assinado da ação consultada
 │   │   └── team_suggestion.py      # Sugestão de equipe a partir da ação
 │   ├── fiscais/

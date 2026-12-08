@@ -88,6 +88,16 @@
     font-size: 1.125rem;
 }
 
+/* Título de cada grupo da lista (ativos, desativados): abaixo de .consulta-titulo. */
+/* Título de cada grupo da lista (ativos, desativados), abaixo de .consulta-titulo. */
+.consulta-subtitulo {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1.5rem 0 0.75rem;
+    font-size: 1rem;
+}
+
 .consulta-cartoes {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
@@ -322,6 +332,7 @@
 }
 
 .consulta-excluir::before { content: "\f1f8"; }
+.consulta-reativar::before { content: "\f0e2"; }
 .consulta-cancelar::before { content: "\f00d"; }
 .consulta-salvar::before { content: "\f0c7"; }
 

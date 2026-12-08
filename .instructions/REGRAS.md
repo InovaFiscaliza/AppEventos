@@ -40,6 +40,8 @@ A `DH_CRIACAO` é o momento de criação do evento. Além disso obtendo a equipe
 
 O local do evento deve ser validado no mapa do formulário de cadastro: pode ser pela inserção aproximada das coordenadas de Latitude e Longitude; O local é validado através do `src/utils/municipalities_api.py` que utiliza a API `pamgia` disponibilizada pelo IBAMA.
 
+No cadastro e na edição, são obrigatórios o nome, a ação de inspeção, as datas de início e de fim, a latitude e a longitude com um município identificado e o fiscal responsável. O formulário confere esses campos antes de salvar, e o backend os confere de novo. Observações e os demais fiscais da equipe são opcionais.
+
 ## TESTE E ETIQUETAGEM
 Cada teste pertence ao evento de trabalho selecionado e grava na `TB_TESTE_ETIQUETAGEM`. A data e hora do registro é a `DH_CRIACAO`: o formulário mostra o momento em que foi aberto, no horário de Brasília, e grava esse momento (se a página tiver sido aberta há mais de 12 horas ou o valor não for plausível, vale o horário da gravação). Latitude, longitude e município vêm do evento; o teste guarda apenas a descrição do local dentro do evento em `DE_LOCAL` (por exemplo, "Cabine de apoio 01").
 

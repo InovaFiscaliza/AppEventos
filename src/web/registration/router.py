@@ -120,8 +120,9 @@ def lookup_inspection_action(
         event_id (int | None): Evento em edição, que pode manter a própria ação.
 
     Returns:
-        dict: Identificador textual, comprovante da consulta, nome, datas e IDs
-            locais sugeridos e indicação de participantes não associados.
+        dict: Identificador textual, comprovante da consulta, nome, datas, IDs
+            locais sugeridos, nomes dos fiscais ainda não cadastrados e indicação
+            de fiscais da ação que ficaram de fora.
 
     Raises:
         HTTPException: Com status 409 se a ação já pertencer a outro evento,
@@ -158,7 +159,7 @@ def lookup_inspection_action(
             )
         with closing(FiscalHandler()) as handler:
             fiscais = handler.list_fiscais_for_event()
-        responsible, participants = TeamSuggestion().suggest(action, fiscais)
+        team = TeamSuggestion().suggest(action, fiscais)
     except (Error, RuntimeError) as error:
         raise HTTPException(
             503, "Não foi possível consultar a ação no eFiscaliza."
@@ -172,10 +173,13 @@ def lookup_inspection_action(
         # Formato ISO, o mesmo aceito pelos campos de data do formulário.
         "start_date": action.start_date.isoformat() if action.start_date else None,
         "end_date": action.end_date.isoformat() if action.end_date else None,
-        "responsible": responsible,
-        "participants": participants,
-        "incomplete_team": bool(action.responsible and responsible is None)
-        or len(participants) < len(action.participants),
+        "responsible": team.responsible_id,
+        "participants": list(team.participant_ids),
+        # Fiscais sem cadastro local, gravados só quando o evento for salvo.
+        "new_responsible": team.new_responsible,
+        "new_participants": list(team.new_participants),
+        # Homônimos locais e ações com vários responsáveis ficam para o usuário.
+        "incomplete_team": team.is_incomplete,
     }
 
 

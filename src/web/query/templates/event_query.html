@@ -6,31 +6,27 @@
 {% block query_content %}
 <section aria-labelledby="consulta-eventos-titulo">
     <div class="consulta-lista-topo">
-        <h2 id="consulta-eventos-titulo" class="consulta-titulo">
-            Eventos cadastrados
-            {% if total %}
-            <span class="consulta-contagem" role="status">
-                {%- if filters.is_active %}{{ events | length }} de {{ total }}{% else %}{{ total }}{% endif -%}
-                <span class="sr-only"> {{ "evento" if total == 1 else "eventos" }}</span>
-            </span>
-            {% endif %}
-        </h2>
+        <h2 id="consulta-eventos-titulo" class="consulta-titulo">Eventos</h2>
 
-        {% if total %}
-        {# Limpar fica à esquerda da lupa, que assim não muda de lugar. #}
+        {# Pesquisa única para as duas seções. Limpar fica à esquerda da lupa, que assim não muda de lugar. #}
         <div class="consulta-ferramentas">
-            {% if filters.is_active %}
+            {% if filters.is_applied %}
             <a class="consulta-icone consulta-limpar" href="{{ url_for('query_event') }}?all=1"
                aria-label="Limpar filtros" data-dica="Limpar filtros"></a>
             {% endif %}
             {# <details> abre o painel sem JS; app.js o fecha com Esc ou clique fora (data-fecha-fora). #}
             <details class="consulta-busca" data-fecha-fora{% if filter_error %} open{% endif %}>
-                <summary class="consulta-icone consulta-pesquisar{% if filters.is_active %} consulta-icone-ativo{% endif %}"
+                <summary class="consulta-icone consulta-pesquisar{% if filters.is_applied %} consulta-icone-ativo{% endif %}"
                          aria-label="Pesquisar eventos" data-dica="Pesquisar eventos"></summary>
                 {# GET: os filtros ficam na URL. all=1 mantém a lista com evento de trabalho selecionado. #}
                 <form class="wf-panel consulta-busca-painel" method="get" action="{{ url_for('query_event') }}"
                       role="search" aria-label="Pesquisar eventos">
                     <input type="hidden" name="all" value="1">
+                    <div class="form-field">
+                        <label for="filtro-nome">Nome do evento</label>
+                        <input id="filtro-nome" name="name" type="search" class="form-control"
+                               maxlength="200" autocomplete="off" value="{{ filters.name or '' }}">
+                    </div>
                     <div class="form-field">
                         <label for="filtro-estado">Estado</label>
                         <div class="select-shell">
@@ -39,6 +35,17 @@
                                 {% for state in states %}
                                 <option value="{{ state }}"{% if state == filters.state %} selected{% endif %}>{{ state }}</option>
                                 {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    {# Situação do cadastro: vazio mostra ativos e desativados. #}
+                    <div class="form-field">
+                        <label for="filtro-situacao">Situação</label>
+                        <div class="select-shell">
+                            <select id="filtro-situacao" name="active" class="form-control">
+                                <option value="">Ativos e desativados</option>
+                                <option value="1"{% if filters.active == true %} selected{% endif %}>Só ativos</option>
+                                <option value="0"{% if filters.active == false %} selected{% endif %}>Só desativados</option>
                             </select>
                         </div>
                     </div>
@@ -61,7 +68,6 @@
                 </form>
             </details>
         </div>
-        {% endif %}
     </div>
 
     {% if filter_chips %}
@@ -75,28 +81,74 @@
     </ul>
     {% endif %}
 
-    {% if events %}
-    <ul class="consulta-cartoes">
-        {% for event in events %}
-        <li>
-            <a class="wf-panel consulta-cartao" href="{{ url_for('query_event_detail', event_id=event.ID_EVENTO) }}">
-                {% if event.status %}
-                <span class="consulta-situacao consulta-{{ event.status }}">{{ status_labels[event.status] }}</span>
-                {% endif %}
-                <strong>{{ event.NO_EVENTO }}</strong>
-                <span class="consulta-dado consulta-local">{{ event.location }}</span>
-                <span class="consulta-dado consulta-periodo">{{ event.period }}</span>
-                <span class="consulta-dado consulta-coordenador">
-                    <span class="sr-only">Coordenador: </span>{{ event.coordinator or "Coordenador não informado" }}
-                </span>
-            </a>
-        </li>
-        {% endfor %}
-    </ul>
-    {% elif total %}
-    <p>Nenhum evento encontrado com esses filtros.</p>
-    {% else %}
-    <p>Nenhum evento cadastrado.</p>
+    <section aria-labelledby="consulta-ativos-titulo">
+        <h3 id="consulta-ativos-titulo" class="consulta-subtitulo">
+            Eventos ativos
+            {% if total %}
+            <span class="consulta-contagem" role="status">
+                {%- if filters.is_applied %}{{ events | length }} de {{ total }}{% else %}{{ total }}{% endif -%}
+                <span class="sr-only"> {{ "evento" if total == 1 else "eventos" }}</span>
+            </span>
+            {% endif %}
+        </h3>
+
+        {% if events %}
+        <ul class="consulta-cartoes">
+            {% for event in events %}
+            <li>
+                <a class="wf-panel consulta-cartao" href="{{ url_for('query_event_detail', event_id=event.id) }}">
+                    {% if event.status %}
+                    <span class="consulta-situacao consulta-{{ event.status }}">{{ status_labels[event.status] }}</span>
+                    {% endif %}
+                    <strong>{{ event.name }}</strong>
+                    <span class="consulta-dado consulta-local">{{ event.municipality or "Local não informado" }}</span>
+                    <span class="consulta-dado consulta-periodo">{{ event.period }}</span>
+                    <span class="consulta-dado consulta-coordenador">
+                        <span class="sr-only">Coordenador: </span>{{ event.coordinator or "Coordenador não informado" }}
+                    </span>
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+        {% elif total %}
+        <p>Nenhum evento encontrado com esses filtros.</p>
+        {% elif inactive_total %}
+        <p>Nenhum evento ativo.</p>
+        {% else %}
+        <p>Nenhum evento cadastrado.</p>
+        {% endif %}
+    </section>
+
+    {# Sem nenhum evento desativado, a seção nem aparece. #}
+    {% if inactive_total %}
+    <section aria-labelledby="consulta-desativados-titulo">
+        <h3 id="consulta-desativados-titulo" class="consulta-subtitulo">
+            Eventos desativados
+            <span class="consulta-contagem" role="status">
+                {%- if filters.is_applied %}{{ inactive_events | length }} de {{ inactive_total }}{% else %}{{ inactive_total }}{% endif -%}
+                <span class="sr-only"> {{ "evento" if inactive_total == 1 else "eventos" }}</span>
+            </span>
+        </h3>
+
+        {% if inactive_events %}
+        <ul class="consulta-cartoes">
+            {% for event in inactive_events %}
+            <li>
+                <a class="wf-panel consulta-cartao" href="{{ url_for('query_event_detail', event_id=event.id) }}">
+                    <strong>{{ event.name }}</strong>
+                    <span class="consulta-dado consulta-local">{{ event.municipality or "Local não informado" }}</span>
+                    <span class="consulta-dado consulta-periodo">{{ event.period }}</span>
+                    <span class="consulta-dado consulta-coordenador">
+                        <span class="sr-only">Coordenador: </span>{{ event.coordinator or "Coordenador não informado" }}
+                    </span>
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p>Nenhum evento encontrado com esses filtros.</p>
+        {% endif %}
+    </section>
     {% endif %}
 </section>
 {% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}

@@ -1,7 +1,7 @@
 """Testes da consulta e da edição de eventos."""
 
 import re
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from copy import deepcopy
 from datetime import date
 from decimal import Decimal
@@ -16,10 +16,10 @@ from psycopg.pq import DiagnosticField
 from src.main import app
 from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_access import EventAccess
+from src.modules.events.event_filters import EventFilters
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
-from src.modules.events.event_summary import EventSummary
-from src.modules.events.models import GLOBAL_ROLES, EventPermissions
+from src.modules.events.models import GLOBAL_ROLES, Event, EventPermissions
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.utils import efiscaliza_api
 
@@ -71,7 +71,7 @@ class InMemoryDb:
         finally:
             self.in_transaction = False
 
-    def select(self, _handler, table, where, **options):
+    def select(self, _handler, table, where=None, **options):
         where = dict(where or {})
         # O handler lê só eventos ativos; os excluídos ficam com IC_ATIVO = 0.
         active_only = where.pop("IC_ATIVO", None) == 1
@@ -117,10 +117,11 @@ class InMemoryDb:
             if table == "TB_EVENTO"
             else (self.team.get(where["ID_FISCAL"]))
         )
+        # A condição IC_ATIVO (1 ao excluir, 0 ao reativar) precisa casar.
         if (
-            where.get("IC_ATIVO") == 1
+            "IC_ATIVO" in where
             and target is not None
-            and target["IC_ATIVO"] != 1
+            and target["IC_ATIVO"] != where["IC_ATIVO"]
         ):
             target = None
         if target is not None:
@@ -374,7 +375,6 @@ def test_team_change_preserves_other_roles(login, db) -> None:
         ("8", ["7", "8", "9"], {7: 0, 8: 1, 9: 1}),
         ("10", ["7", "8"], {7: 0, 8: 0, 10: 1}),
         ("8", ["8"], {8: 1}),
-        ("", ["7", "8", "9"], {7: 0, 8: 0, 9: 1}),
     ],
 )
 def test_responsible_change_moves_coordination(
@@ -389,7 +389,7 @@ def test_responsible_change_moves_coordination(
 
     assert response.status_code == 303
     assert {i: member["IC_COORDENACAO"] for i, member in db.team.items()} == expected
-    assert db.events[5]["ID_FISCAL_RESPONSAVEL"] == (int(new) if new else None)
+    assert db.events[5]["ID_FISCAL_RESPONSAVEL"] == int(new)
 
 
 def test_changed_coordinate_recalculates_municipality(login, db, external) -> None:
@@ -400,15 +400,23 @@ def test_changed_coordinate_recalculates_municipality(login, db, external) -> No
     assert db.events[5]["CO_MUNICIPIO_IBGE"] == 1
 
 
-def test_remove_coordinates(login, db) -> None:
-    """As coordenadas são opcionais e podem ser esvaziadas."""
-    login("admin").post(URL, data=form(latitude="", longitude=""))
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"latitude": "", "longitude": ""}, "Informe a latitude e a longitude."),
+        ({"end_date": ""}, "Informe as datas de início e de fim."),
+        ({"responsible_fiscal_id": ""}, "Selecione o fiscal responsável."),
+    ],
+)
+def test_edit_keeps_required_fields(login, db, changes: dict, message: str) -> None:
+    """A edição não esvazia o local, o período nem o responsável."""
+    before = deepcopy((db.events, db.team))
 
-    event = db.events[5]
-    assert [event[c] for c in ("VR_LATITUDE", "VR_LONGITUDE", "CO_MUNICIPIO_IBGE")] == [
-        None
-    ] * 3
-    assert event["CO_ACAO_INSPECAO"] == 248368
+    response = login("admin").post(URL, data=form(**changes))
+
+    assert response.status_code == 400
+    assert message in response.text
+    assert (db.events, db.team) == before
 
 
 def test_action_cannot_be_removed(login, db) -> None:
@@ -443,6 +451,20 @@ def test_action_from_other_event_does_not_replace_saved_one(login, db) -> None:
         in response.text
     )
     assert db.events == before
+
+
+def test_kept_action_refuses_new_fiscais(login, db, monkeypatch) -> None:
+    """Sem nova consulta da ação, a edição não cria fiscais em TB_FISCAL."""
+    insert = Mock()
+    monkeypatch.setattr(FiscalHandler, "insert_minimal_fiscal", insert)
+    before = deepcopy((db.events, db.team))
+
+    response = login("admin").post(URL, data=form(new_fiscal_names=["Fiscal Novo"]))
+
+    assert response.status_code == 400
+    assert "Verifique a ação novamente para incluir fiscais" in response.text
+    assert (db.events, db.team) == before
+    insert.assert_not_called()
 
 
 def test_changed_action_requires_receipt(login, db) -> None:
@@ -545,7 +567,7 @@ def test_coordinator_who_leaves_coordination_stays_on_event(login, db) -> None:
 
 @pytest.mark.parametrize("role", ELEVATED)
 def test_elevated_mode_deactivates_event(login, db, role: str) -> None:
-    """A exclusão grava IC_ATIVO = 0, mantém a equipe e tira o evento de cena."""
+    """A exclusão grava IC_ATIVO = 0, mantém a equipe e deixa o evento só para leitura."""
     client = login(role)
     client.post("/contexto", data={"event_id": 5})
     team = deepcopy(db.team)
@@ -561,12 +583,17 @@ def test_elevated_mode_deactivates_event(login, db, role: str) -> None:
     assert (
         "Evento excluído" in listing and "São João &lt;b&gt; foi excluído." in listing
     )
-    assert (
-        'value="5" selected' not in listing
-        and 'href="http://testserver/consulta/evento/5"' not in listing
-    )
-    assert client.get(URL).status_code == 404
-    assert client.post(f"{URL}/excluir").status_code == 404
+    # Deixa de ser evento de trabalho, mas continua na seção dos desativados.
+    assert 'value="5" selected' not in listing
+    assert 'href="http://testserver/consulta/evento/5"' in listing
+
+    page = client.get(URL).text
+    assert ">Desativado</span>" in page
+    assert "consulta-editar" not in page and "consulta-excluir" not in page
+    # Nem a edição pedida pela URL nem um POST forjado alteram o evento.
+    assert "consulta-modo" not in client.get(f"{URL}?edit=1").text
+    assert client.post(URL, data=form()).status_code == 409
+    assert client.post(f"{URL}/excluir").status_code == 409
 
 
 def test_coordinator_cannot_delete_event(login, db) -> None:
@@ -575,6 +602,46 @@ def test_coordinator_cannot_delete_event(login, db) -> None:
 
     assert login("coordinator").post(f"{URL}/excluir").status_code == 403
     assert (db.events, db.team) == before
+
+
+@pytest.mark.parametrize("role", ELEVATED)
+def test_elevated_mode_reactivates_event(login, db, role: str) -> None:
+    """Admin e Dev reativam um evento desativado, que volta a ser editável."""
+    db.events[5]["IC_ATIVO"] = 0
+    client = login(role)
+    page = client.get(URL).text
+    assert "consulta-reativar" in page and 'id="reativar-evento"' in page
+
+    response = client.post(f"{URL}/reativar", follow_redirects=False)
+
+    assert (response.status_code, response.headers["location"]) == (303, "../5")
+    assert db.events[5]["IC_ATIVO"] == 1
+    page = client.get(URL).text
+    assert "Evento reativado" in page and "consulta-reativar" not in page
+    assert "consulta-editar" in page
+    assert client.post(f"{URL}/reativar").status_code == 409
+
+
+def test_reactivation_refused_when_action_is_taken(login, db) -> None:
+    """Outro evento ativo com a mesma ação impede a reativação."""
+    db.events[5]["IC_ATIVO"] = 0
+    db.events[6] = {**db.events[5], "ID_EVENTO": 6, "NO_EVENTO": "Novo", "IC_ATIVO": 1}
+
+    response = login("admin").post(f"{URL}/reativar")
+
+    assert db.events[5]["IC_ATIVO"] == 0
+    assert "O evento não foi reativado" in response.text
+    assert "Novo" in response.text and "(nº 6)" in response.text
+
+
+def test_coordinator_cannot_reactivate_event(login, db) -> None:
+    """Fora dos modos Administrador e Desenvolvedor não há reativação."""
+    db.events[5]["IC_ATIVO"] = 0
+    client = login("coordinator")
+
+    assert "consulta-reativar" not in client.get(URL).text
+    assert client.post(f"{URL}/reativar").status_code == 403
+    assert db.events[5]["IC_ATIVO"] == 0
 
 
 def test_deactivated_event_frees_its_action(db) -> None:
@@ -652,6 +719,11 @@ def test_permissions_by_link_and_mode(
     assert access.can_register(6) == access.can_edit(6) == access.is_elevated
 
 
+def event_on(start: date | None, end: date | None) -> Event:
+    """Evento ativo com as datas informadas e os demais campos vazios."""
+    return Event(1, "Evento", start, end, None, None, None, is_active=True)
+
+
 @pytest.mark.parametrize(
     ("today", "status"),
     [
@@ -663,7 +735,7 @@ def test_permissions_by_link_and_mode(
 )
 def test_status_includes_first_and_last_day(today: date, status: str) -> None:
     """O evento está em andamento nos dias de início e de fim."""
-    assert EventSummary.get_status(date(2026, 6, 1), date(2026, 6, 30), today) == status
+    assert event_on(date(2026, 6, 1), date(2026, 6, 30)).status_on(today) == status
 
 
 @pytest.mark.parametrize(
@@ -676,8 +748,9 @@ def test_status_includes_first_and_last_day(today: date, status: str) -> None:
 )
 def test_incomplete_period(start, end, period: str, status: str) -> None:
     """Datas ausentes ou iguais não geram intervalos estranhos."""
-    assert EventSummary.format_period(start, end) == period
-    assert EventSummary.get_status(start, end, date(2026, 6, 1)) == status
+    event = event_on(start, end)
+    assert event.period == period
+    assert event.status_on(date(2026, 6, 1)) == status
 
 
 def test_event_list_failure(login, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -880,10 +953,13 @@ def test_card_shows_coordinator(login, three_events) -> None:
         ({"start_date": "2027-02-06", "end_date": "2027-02-06"}, ["Carnaval"]),
         ({"start_date": "2026-07-01", "end_date": "2027-01-31"}, []),
         ({"state": "RN", "start_date": "2027-01-01"}, []),
+        # O nome ignora maiúsculas e acentos.
+        ({"name": "sao jo"}, ["São João &lt;b&gt;"]),
+        ({"name": "CARN"}, ["Carnaval"]),
     ],
 )
 def test_list_filters(login, three_events, params: dict, expected: list[str]) -> None:
-    """Filtra por UF e por sobreposição de período; sem datas, o evento sai."""
+    """Filtra por nome, UF e sobreposição de período; sem datas, o evento sai."""
     page = login("outsider").get("/consulta/evento", params=params).text
 
     # A ordem por nome é do banco; a simulação em memória não a aplica.
@@ -958,3 +1034,71 @@ def test_filter_error_opens_search_panel(login, three_events) -> None:
     )
 
     assert '<details class="consulta-busca" data-fecha-fora open>' in page
+
+
+def test_summary_separates_deactivated_events(db) -> None:
+    """Os excluídos também são lidos, marcados como inativos."""
+    db.events[5]["IC_ATIVO"] = 0
+
+    with closing(EventHandler()) as handler:
+        events = [Event.from_row(row) for row in handler.list_summaries()]
+
+    assert [(event.id, event.is_active) for event in events] == [(5, False)]
+
+
+def test_event_filters_by_situation() -> None:
+    """A situação separa ativos de desativados; valor desconhecido não filtra."""
+    events = [
+        Event(5, "São João", None, None, "Natal (RN)", "RN", None, is_active=True),
+        Event(6, "Carnaval", None, None, "Recife (PE)", "PE", None, is_active=False),
+    ]
+    fields = {"name": "", "state": "", "start_date": "", "end_date": ""}
+
+    only_inactive, _ = EventFilters.parse(**fields, active="0")
+    assert [event.name for event in only_inactive.apply(events)] == ["Carnaval"]
+    only_active, _ = EventFilters.parse(**fields, active="1")
+    assert [event.name for event in only_active.apply(events)] == ["São João"]
+    both, _ = EventFilters.parse(**fields, active="x")
+    assert both.apply(events) == events and not both.is_applied
+
+
+def test_name_and_situation_become_tags(login, three_events) -> None:
+    """Nome e situação também viram etiquetas removíveis."""
+    page = (
+        login("outsider")
+        .get("/consulta/evento", params={"all": 1, "name": "São", "active": "0"})
+        .text
+    )
+
+    tags = re.findall(r'<li>\s*([^<]+?)\s*<a href="([^"]+)"', page)
+    assert tags == [
+        ("Nome: São", "http://testserver/consulta/evento?all=1&amp;active=0"),
+        (
+            "Só desativados",
+            "http://testserver/consulta/evento?all=1&amp;name=S%C3%A3o",
+        ),
+    ]
+    assert '<option value="0" selected>Só desativados</option>' in page
+
+
+def test_deactivated_events_have_own_section(login, three_events, db) -> None:
+    """Os desativados aparecem numa seção à parte, com link e com o mesmo filtro."""
+    db.events[6]["IC_ATIVO"] = 0
+    client = login("outsider")
+
+    page = client.get("/consulta/evento").text
+    assert "Eventos desativados" in page
+    assert 'href="http://testserver/consulta/evento/6"' in page
+    assert re.findall(r'class="consulta-contagem" role="status">\s*(\d+)', page) == [
+        "2",
+        "1",
+    ]
+
+    filtered = client.get("/consulta/evento", params={"state": "RN"}).text
+    counts = re.findall(
+        r'class="consulta-contagem" role="status">\s*([^<]*?)\s*<', filtered
+    )
+    assert counts == ["1 de 2", "0 de 1"] and "Carnaval" not in filtered
+
+    db.events[6]["IC_ATIVO"] = 1
+    assert "Eventos desativados" not in client.get("/consulta/evento").text
