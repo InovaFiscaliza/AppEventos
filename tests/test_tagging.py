@@ -519,3 +519,40 @@ def test_switching_event_on_detail_returns_to_list(client: TestClient) -> None:
     assert (
         response.headers["location"] == "http://testserver/consulta/teste-e-etiquetagem"
     )
+
+
+def test_work_event_failure_is_reported(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Se os eventos de trabalho não puderem ser lidos, a página avisa."""
+    select_event(client)
+
+    def fail(*_):
+        raise OperationalError("indisponível")
+
+    monkeypatch.setattr(EventAccess, "fetch", fail)
+    page = client.get("/cadastro/teste-e-etiquetagem").text
+
+    assert "Não foi possível consultar seus eventos" in page
+    assert 'id="formulario-teste"' not in page
+
+
+def test_page_reads_permissions_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cabeçalho e evento de trabalho compartilham a mesma leitura de permissões."""
+    select_event(client)
+    calls: list = []
+    access = EventPermissions(
+        {"fiscal": "Fiscal"},
+        "fiscal",
+        {5: False},
+        [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}],
+    )
+    monkeypatch.setattr(
+        EventAccess, "fetch", lambda *args: calls.append(args) or access
+    )
+    page = client.get("/cadastro/teste-e-etiquetagem").text
+
+    assert 'id="formulario-teste"' in page
+    assert len(calls) == 1

@@ -5,7 +5,6 @@ from contextlib import closing
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from fastapi import Request
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
@@ -19,53 +18,81 @@ logger = logging.getLogger(__name__)
 TIMEZONE = ZoneInfo("America/Sao_Paulo")
 
 
-def tagging_form_data(
-    request: Request, event_id: int, data: TaggingFormData | None = None
-) -> dict:
-    """Lê do banco o que o formulário de teste e etiquetagem exibe.
+def tagging_form_data(event_id: int, entity_id: int | None) -> dict | None:
+    """Coleta: lê do banco o que o formulário de teste e etiquetagem exibe.
+
+    Não interpreta o formulário nem decide o que fazer se o banco falhar:
+    quem chama recebe None e escolhe a resposta.
 
     Args:
-        request (Request): Requisição com o fiscal da sessão.
-        event_id (int): Evento de trabalho em que o teste será registrado.
-        data (TaggingFormData | None): Valores do formulário, para reapresentar
-            os fiscais e a entidade escolhidos.
+        event_id (int): Evento de trabalho em que o teste é registrado.
+        entity_id (int | None): Entidade escolhida, ou None.
 
     Returns:
-        dict: `event` (local do evento), `team` (fiscais da equipe),
-            `options` (listas do banco), `chosen_fiscais` (IDs já incluídos) e
-            `entity` (entidade escolhida, ou None); ou `form_unavailable` se o
-            banco falhar.
+        dict | None: `event` (local do evento), `team` (fiscais da equipe),
+            `options` (listas do banco) e `entity` (linha de TB_ENTIDADE, ou
+            None); None se o banco falhar.
     """
-    fiscal_id = request.session.get("fiscal_id")
-    chosen = {fiscal_id}
-    if data is not None and data.fiscal_ids:
-        chosen = {int(value) for value in data.fiscal_ids if value.isdigit()}
     try:
         with closing(EventHandler()) as events:
             event = events.get_event(event_id)
         with closing(TaggingHandler()) as tagging:
-            options = {
-                "profiles": tagging.list_profiles(),
-                "licenses": tagging.list_licenses(),
-                "permissions": tagging.list_permissions(),
-                "equipment_types": tagging.list_equipment_types(),
-                "application_types": tagging.list_application_types(),
-                "bandwidths": tagging.list_bandwidths(),
+            return {
+                "event": event,
+                "team": tagging.list_team(event_id),
+                "options": {
+                    "profiles": tagging.list_profiles(),
+                    "licenses": tagging.list_licenses(),
+                    "permissions": tagging.list_permissions(),
+                    "equipment_types": tagging.list_equipment_types(),
+                    "application_types": tagging.list_application_types(),
+                    "bandwidths": tagging.list_bandwidths(),
+                },
+                "entity": tagging.get_entity(entity_id) if entity_id else None,
             }
-            team = tagging.list_team(event_id)
-            entity = None
-            if data is not None and data.entity_id.isdigit():
-                entity = tagging.get_entity(int(data.entity_id))
     except Error:
         logger.exception("Falha ao carregar o formulário de teste e etiquetagem.")
+        return None
+
+
+def tagging_form_context(
+    form: dict | None, data: TaggingFormData, fiscal_id: int | None
+) -> dict:
+    """Manipulação: prepara para o template os dados lidos por tagging_form_data.
+
+    Args:
+        form (dict | None): Resultado de tagging_form_data.
+        data (TaggingFormData): Valores do formulário, para marcar os fiscais
+            já incluídos.
+        fiscal_id (int | None): Fiscal da sessão, incluído num formulário novo.
+
+    Returns:
+        dict: `event`, `team`, `options`, `chosen_fiscais` (IDs já incluídos) e
+            `entity` (no formato de entity_json, ou None); só
+            `form_unavailable` se o banco tiver falhado.
+    """
+    if form is None:
         return {"form_unavailable": True}
+    chosen = {fiscal_id}
+    if data.fiscal_ids:
+        chosen = {int(value) for value in data.fiscal_ids if value.isdigit()}
     return {
-        "event": event,
-        "team": team,
-        "options": options,
+        **form,
         "chosen_fiscais": chosen,
-        "entity": entity_json(entity) if entity else None,
+        "entity": entity_json(form["entity"]) if form["entity"] else None,
     }
+
+
+def chosen_entity_id(data: TaggingFormData) -> int | None:
+    """Manipulação: lê a entidade escolhida no formulário.
+
+    Args:
+        data (TaggingFormData): Valores do formulário.
+
+    Returns:
+        int | None: ID_ENTIDADE escolhido, ou None se vazio ou inválido.
+    """
+    return int(data.entity_id) if data.entity_id.isdigit() else None
 
 
 def entity_json(entity: DbRow) -> dict:

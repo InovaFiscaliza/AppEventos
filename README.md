@@ -42,6 +42,7 @@ src/
 │   ├── rendering.py        # render_page: única saída HTML; templates nomeados por área
 │   ├── layout/             # Moldura de todas as páginas
 │   │   ├── router.py       # Página inicial e cabeçalho (evento de trabalho e modo)
+│   │   ├── header.py       # Contexto do cabeçalho de todas as páginas
 │   │   ├── work_event.py   # Contexto do evento de trabalho
 │   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, notice_dialog, work_event_picker
 │   │   └── static/         # Temas, layout.css, app.js, fontes e imagens
@@ -70,7 +71,7 @@ src/
 │   │   ├── fiscal_handler.py       # Cadastro, sincronização e listagem de fiscais
 │   │   └── user_profile.py         # Identidade lida dos cabeçalhos X-User-*
 │   ├── session/
-│   │   └── user_session.py         # Sessão HTTP, cookies e contexto do cabeçalho
+│   │   └── user_session.py         # Sessão HTTP, cookies e permissões do fiscal
 │   └── tagging/
 │       ├── models.py               # Formulário, erro e registro validado do teste
 │       ├── tagging_handler.py      # Acesso ao banco do teste, entidades e dimensões

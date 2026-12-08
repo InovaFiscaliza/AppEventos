@@ -1,5 +1,6 @@
 """Dados do formulário de evento, comuns ao cadastro e à consulta."""
 
+import logging
 from contextlib import closing
 from decimal import Decimal
 from posixpath import dirname, relpath
@@ -13,36 +14,47 @@ from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import EventFormData
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 
+logger = logging.getLogger(__name__)
 
-def event_form_data(request: Request, *, db_unavailable: bool = False) -> dict:
-    """Lê os fiscais e monta os endereços que o formulário de evento consulta.
+
+def event_form_data() -> dict | None:
+    """Coleta: lê do banco o que o formulário de evento exibe.
+
+    Não decide o que fazer se o banco falhar: quem chama recebe None e
+    escolhe a resposta.
 
     Args:
-        request (Request): Requisição da rota que exibe o formulário.
-        db_unavailable (bool): A resposta já relata falha do banco (503); se a
-            lista de fiscais também falhar, segue com a lista vazia.
+        None.
 
     Returns:
-        dict: `fiscais` (para responsável e equipe), `municipality_lookup_url`
-            e `action_lookup_url`.
-
-    Raises:
-        psycopg.Error: Se a lista de fiscais falhar sem `db_unavailable`.
+        dict | None: `fiscais` (para responsável e equipe); None se o banco falhar.
     """
     try:
         with closing(FiscalHandler()) as handler:
-            fiscais = handler.list_fiscais_for_event()
+            return {"fiscais": handler.list_fiscais_for_event()}
     except Error:
-        if not db_unavailable:
-            raise
-        fiscais = []
+        logger.exception("Falha ao carregar os fiscais do formulário de evento.")
+        return None
 
+
+def event_form_context(request: Request, form: dict | None) -> dict:
+    """Manipulação: prepara para o template os dados de event_form_data.
+
+    Args:
+        request (Request): Requisição da rota, para calcular os endereços
+            relativos de consulta.
+        form (dict | None): Resultado de event_form_data; None exibe o
+            formulário sem fiscais.
+
+    Returns:
+        dict: `fiscais`, `municipality_lookup_url` e `action_lookup_url`.
+    """
     # O navegador resolve o caminho relativo mesmo quando o proxy remove
     # o prefixo público antes de encaminhar a requisição ao FastAPI.
     origin = dirname(request.scope["route"].path)
     url_path_for = request.app.url_path_for
     return {
-        "fiscais": fiscais,
+        "fiscais": form["fiscais"] if form else [],
         "municipality_lookup_url": relpath(
             url_path_for("lookup_municipality"), start=origin
         ),
@@ -52,12 +64,13 @@ def event_form_data(request: Request, *, db_unavailable: bool = False) -> dict:
     }
 
 
-def event_form_fields(event: DbRow, fiscal_id: int) -> dict[str, object]:
+def event_form_fields(event: DbRow) -> dict[str, object]:
     """Converte o evento gravado nos valores dos campos do formulário.
+
+    A ação de inspeção e seu comprovante vêm de saved_action.
 
     Args:
         event (DbRow): Evento lido por EventHandler.get_event.
-        fiscal_id (int): Fiscal da sessão.
 
     Returns:
         dict[str, object]: Valores dos campos. Colunas nulas viram texto vazio.
@@ -75,7 +88,6 @@ def event_form_fields(event: DbRow, fiscal_id: int) -> dict[str, object]:
         "notes": _as_text(event["TX_OBSERVACAO"]),
         "fiscal_ids": [str(fiscal) for fiscal in event["EQUIPE"]],
         "action_code": _as_text(event["CO_ACAO_INSPECAO"]),
-        **saved_action(event, fiscal_id),
     }
 
 

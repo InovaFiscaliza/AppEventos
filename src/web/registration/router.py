@@ -26,9 +26,19 @@ from src.modules.tagging.models import TaggingError, TaggingFormData
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.modules.tagging.tagging_registration import TaggingRegistration
 from src.utils import efiscaliza_api
-from src.web.forms.event_form import event_form_data, recover_action
-from src.web.forms.tagging_form import TIMEZONE, entity_json, tagging_form_data
-from src.web.layout.work_event import work_event_context
+from src.web.forms.event_form import (
+    event_form_context,
+    event_form_data,
+    recover_action,
+)
+from src.web.forms.tagging_form import (
+    TIMEZONE,
+    chosen_entity_id,
+    entity_json,
+    tagging_form_context,
+    tagging_form_data,
+)
+from src.web.layout.work_event import work_event_context, work_event_data
 from src.web.rendering import render_page
 
 logger = logging.getLogger(__name__)
@@ -64,7 +74,10 @@ def new_event(request: Request) -> HTMLResponse:
     Returns:
         HTMLResponse: Formulário com os fiscais cadastrados.
     """
-    context = _event_registration_context(request, {})
+    form = event_form_data()
+    if form is None:
+        raise HTTPException(503, "Não foi possível carregar o formulário.")
+    context = _event_registration_context(request, form, {})
     return render_page(request, "registration/event_reg.html", context)
 
 
@@ -189,7 +202,7 @@ def save_event(
     fiscal_id = request.session.get("fiscal_id")
     if fiscal_id is None:
         values = {**data.model_dump(), "error": "Sua identidade não foi reconhecida."}
-        context = _event_registration_context(request, values)
+        context = _event_registration_context(request, event_form_data(), values)
         return render_page(
             request, "registration/event_reg.html", context, status_code=401
         )
@@ -203,9 +216,7 @@ def save_event(
             "municipality": error.municipality,
             "error": str(error),
         }
-        context = _event_registration_context(
-            request, values, db_unavailable=error.unavailable
-        )
+        context = _event_registration_context(request, event_form_data(), values)
         return render_page(
             request,
             "registration/event_reg.html",
@@ -219,7 +230,7 @@ def save_event(
             **recover_action(data, fiscal_id),
             "error": "Não foi possível concluir o cadastro. Tente novamente.",
         }
-        context = _event_registration_context(request, values, db_unavailable=True)
+        context = _event_registration_context(request, event_form_data(), values)
         return render_page(
             request, "registration/event_reg.html", context, status_code=503
         )
@@ -236,14 +247,17 @@ def save_event(
 
 
 def _event_registration_context(
-    request: Request, values: dict, *, db_unavailable: bool = False
+    request: Request, form: dict | None, values: dict
 ) -> dict:
-    """Monta o contexto da página de cadastro de evento, sem renderizá-la.
+    """Manipulação: monta o contexto da página de cadastro de evento.
+
+    Não lê o banco nem renderiza: recebe o que a rota já coletou.
 
     Args:
-        request (Request): Requisição com a sessão fiscal.
+        request (Request): Requisição da rota, para os endereços de consulta.
+        form (dict | None): Resultado de event_form_data; None numa página de
+            erro em que o banco também falhou.
         values (dict): Valores dos campos e `error`; vazio num formulário novo.
-        db_unavailable (bool): A resposta relata falha do banco (503).
 
     Returns:
         dict: Contexto de registration/event_reg.html.
@@ -252,7 +266,7 @@ def _event_registration_context(
         "registration_type": "evento",  # marca a opção ativa no menu
         # O seletor do cabeçalho fica travado: o evento ainda não existe.
         "event_selector_label": "Novo evento",
-        **event_form_data(request, db_unavailable=db_unavailable),
+        **event_form_context(request, form),
         **values,
     }
 
@@ -304,8 +318,16 @@ def show_tagging_form(
     Returns:
         HTMLResponse: Menu de cadastro com o formulário ou a escolha do evento.
     """
+    notice = request.session.pop("notice", None)
     data = TaggingFormData(entity_id=str(entity_id or ""))
-    context = _tagging_registration_context(request, data)
+    events = work_event_data(request)
+    work_event = work_event_context(events, request.session.get("event_id"))
+    form = None
+    if work_event["work_event"]:
+        form = tagging_form_data(work_event["work_event"]["ID_EVENTO"], entity_id)
+    context = _tagging_registration_context(
+        data, request.session.get("fiscal_id"), work_event, form, notice
+    )
     return render_page(request, "registration/tagging_reg.html", context)
 
 
@@ -329,23 +351,40 @@ def save_tagging(
             redirecionamento a um formulário novo, já com a mesma entidade,
             e o aviso de sucesso.
     """
-    context = _tagging_registration_context(request, data)
-    if request.session.get("fiscal_id") is None or not context["work_event"]:
-        context["error"] = "Escolha o evento de trabalho para registrar."
+    notice = request.session.pop("notice", None)
+    fiscal_id = request.session.get("fiscal_id")
+    events = work_event_data(request)
+    work_event = work_event_context(events, request.session.get("event_id"))
+    if fiscal_id is None or not work_event["work_event"]:
+        context = _tagging_registration_context(
+            data,
+            fiscal_id,
+            work_event,
+            None,
+            notice,
+            error="Escolha o evento de trabalho para registrar.",
+        )
         return render_page(
             request, "registration/tagging_reg.html", context, status_code=403
         )
-    if context.get("form_unavailable"):
+    event_id = work_event["work_event"]["ID_EVENTO"]
+    form = tagging_form_data(event_id, chosen_entity_id(data))
+    if form is None:
+        context = _tagging_registration_context(
+            data, fiscal_id, work_event, form, notice
+        )
         return render_page(
             request, "registration/tagging_reg.html", context, status_code=503
         )
-    team = [fiscal["ID_FISCAL"] for fiscal in context["team"]]
+    team = [fiscal["ID_FISCAL"] for fiscal in form["team"]]
     try:
         _, entity_id = TaggingRegistration().register(
-            data, context["work_event"]["ID_EVENTO"], team, context["options"]
+            data, event_id, team, form["options"]
         )
     except TaggingError as error:
-        context["error"] = str(error)
+        context = _tagging_registration_context(
+            data, fiscal_id, work_event, form, notice, error=str(error)
+        )
         return render_page(
             request,
             "registration/tagging_reg.html",
@@ -393,42 +432,62 @@ def lookup_entities(request: Request, q: str = Query("", max_length=200)) -> lis
     return [entity_json(row) for row in rows]
 
 
-def _tagging_registration_context(request: Request, data: TaggingFormData) -> dict:
-    """Monta o contexto da página de cadastro do teste, sem renderizá-la.
+def _tagging_registration_context(
+    data: TaggingFormData,
+    fiscal_id: int | None,
+    work_event: dict,
+    form: dict | None,
+    notice: dict | None,
+    *,
+    error: str | None = None,
+) -> dict:
+    """Manipulação: monta o contexto da página de cadastro do teste.
 
-    Com evento de trabalho, inclui o que tagging_form_data lê do banco
-    (`event`, `team`, `options`, `chosen_fiscais` e `entity`), ou
-    `form_unavailable` se o banco falhar. A rota acrescenta `error` se precisar.
+    Não lê o banco, não altera a sessão e não renderiza: recebe o que a rota
+    já coletou.
 
     Args:
-        request (Request): Requisição com a sessão fiscal.
         data (TaggingFormData): Valores a reapresentar (vazios num formulário novo).
+        fiscal_id (int | None): Fiscal da sessão.
+        work_event (dict): Resultado de work_event_context.
+        form (dict | None): Resultado de tagging_form_data; None se o banco
+            falhou ou se não há evento de trabalho.
+        notice (dict | None): Aviso retirado da sessão.
+        error (str | None): Mensagem de erro, se houver.
 
     Returns:
         dict: Contexto de registration/tagging_reg.html.
     """
-    opened_at = datetime.now(TIMEZONE)
-    if data.opened_at:
-        # Ao reapresentar com erro, mantém o horário em que o formulário foi aberto.
-        try:
-            opened_at = datetime.fromisoformat(data.opened_at).astimezone(TIMEZONE)
-        except ValueError:
-            pass
     context = {
         "registration_type": "teste-e-etiquetagem",  # marca a opção ativa no menu
         "needs_work_event": True,  # inclui o quadro do evento de trabalho
         "return_route": "registration_tagging",  # para onde voltar ao escolher o evento
-        **work_event_context(request),  # work_event e work_events
+        **work_event,  # work_event e work_events
         "form": data,
-        "error": None,
-        "opened_at": opened_at,
-        "notice": request.session.pop("notice", None),
+        "error": error,
+        "opened_at": _opened_at(data),
+        "notice": notice,
     }
-    if context["work_event"]:
-        context.update(
-            tagging_form_data(request, context["work_event"]["ID_EVENTO"], data)
-        )
+    if work_event["work_event"]:
+        context.update(tagging_form_context(form, data, fiscal_id))
     return context
+
+
+def _opened_at(data: TaggingFormData) -> datetime:
+    """Manipulação: horário de abertura do formulário, no fuso de Brasília.
+
+    Args:
+        data (TaggingFormData): Valores do formulário.
+
+    Returns:
+        datetime: O horário enviado, ao reapresentar com erro; senão, agora.
+    """
+    if data.opened_at:
+        try:
+            return datetime.fromisoformat(data.opened_at).astimezone(TIMEZONE)
+        except ValueError:
+            pass
+    return datetime.now(TIMEZONE)
 
 
 # --- Incidente ---
@@ -446,11 +505,13 @@ def show_issue_form(request: Request) -> HTMLResponse:
     Returns:
         HTMLResponse: Menu de cadastro com o evento de trabalho ou a escolha dele.
     """
+    events = work_event_data(request)
+    work_event = work_event_context(events, request.session.get("event_id"))
     context = {
         "registration_type": "incidente",
         "needs_work_event": True,
         "return_route": "registration_issue",
-        **work_event_context(request),
+        **work_event,
     }
     return render_page(request, "registration/issue_reg.html", context)
 
@@ -472,10 +533,12 @@ def show_emission_form(request: Request) -> HTMLResponse:
     Returns:
         HTMLResponse: Menu de cadastro com o evento de trabalho ou a escolha dele.
     """
+    events = work_event_data(request)
+    work_event = work_event_context(events, request.session.get("event_id"))
     context = {
         "registration_type": "emissao-suspeita",
         "needs_work_event": True,
         "return_route": "registration_suspicious_emission",
-        **work_event_context(request),
+        **work_event,
     }
     return render_page(request, "registration/emission_reg.html", context)

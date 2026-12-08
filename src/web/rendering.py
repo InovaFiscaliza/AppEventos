@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, PrefixLoader, select_autoescape
 
-from src.modules.session.user_session import UserSession
+from src.web.layout.header import header_context_processor
 
 # Cada área de src/web guarda seus templates em <área>/templates; o nome começa pela
 # área ("forms/event_form.html" está em src/web/forms/templates/event_form.html).
@@ -25,7 +25,7 @@ _loader = PrefixLoader(
 # Todas as telas recebem o perfil e os eventos exibidos no cabeçalho.
 _templates = Jinja2Templates(
     env=Environment(loader=_loader, autoescape=select_autoescape()),
-    context_processors=[UserSession().header_context],
+    context_processors=[header_context_processor],
 )
 
 

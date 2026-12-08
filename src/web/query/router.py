@@ -11,12 +11,10 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
-from src.modules.events.event_access import EventAccess
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
 from src.modules.events.event_summary import EventSummary
 from src.modules.events.models import (
-    DEFAULT_ROLE,
     EventFilters,
     EventFormData,
     EventPermissions,
@@ -27,13 +25,20 @@ from src.modules.tagging.models import TaggingError, TaggingFormData
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.modules.tagging.tagging_registration import TaggingRegistration
 from src.web.forms.event_form import (
+    event_form_context,
     event_form_data,
     event_form_fields,
     recover_action,
     saved_action,
 )
-from src.web.forms.tagging_form import TIMEZONE, tagging_form_data, tagging_form_values
-from src.web.layout.work_event import work_event_context
+from src.web.forms.tagging_form import (
+    TIMEZONE,
+    chosen_entity_id,
+    tagging_form_context,
+    tagging_form_data,
+    tagging_form_values,
+)
+from src.web.layout.work_event import work_event_context, work_event_data
 from src.web.rendering import render_page
 
 logger = logging.getLogger(__name__)
@@ -97,6 +102,7 @@ def list_events(
     except Error as error:
         raise HTTPException(503, "Não foi possível consultar os eventos.") from error
     filters, filter_error = _parse_filters(state, start_date, end_date)
+    notice = request.session.pop("notice", None)
     return render_page(
         request,
         "query/event_query.html",
@@ -108,7 +114,7 @@ def list_events(
             "filters": filters,
             "filter_chips": _filter_chips(filters),
             "filter_error": filter_error,
-            "notice": request.session.pop("notice", None),
+            "notice": notice,
         },
     )
 
@@ -131,15 +137,20 @@ def show_event(request: Request, event_id: EventId, edit: bool = False) -> HTMLR
     """
     permissions = _fetch_permissions(request)
     event = _load_event(event_id)
+    form = event_form_data()
+    if form is None:
+        raise HTTPException(503, "Não foi possível carregar o formulário.")
+    notice = request.session.pop("notice", None)
     can_edit = permissions.can_edit(event_id)
     values = {
-        **event_form_fields(event, request.session["fiscal_id"]),
+        **event_form_fields(event),
+        **saved_action(event, request.session["fiscal_id"]),
         "can_edit": can_edit,
         "can_delete": permissions.can_delete(event_id),
         "read_only": not (edit and can_edit),
-        "notice": request.session.pop("notice", None),
+        "notice": notice,
     }
-    context = _event_query_context(request, values)
+    context = _event_query_context(request, form, values)
     return render_page(request, "query/event_query_detail.html", context)
 
 
@@ -199,7 +210,7 @@ def save_event(
             "can_edit": True,
             "can_delete": permissions.can_delete(event_id),
         }
-        context = _event_query_context(request, values, db_unavailable=unavailable)
+        context = _event_query_context(request, event_form_data(), values)
         return render_page(
             request,
             "query/event_query_detail.html",
@@ -274,17 +285,12 @@ def _fetch_permissions(request: Request) -> EventPermissions:
     Raises:
         HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
     """
-    fiscal_id = request.session.get("fiscal_id")
-    if fiscal_id is None:
+    if request.session.get("fiscal_id") is None:
         raise HTTPException(401, "Sua identidade não foi reconhecida.")
-    try:
-        return EventAccess().fetch(
-            fiscal_id, request.session.get("active_role", DEFAULT_ROLE)
-        )
-    except Error as error:
-        raise HTTPException(
-            503, "Não foi possível consultar o acesso aos eventos."
-        ) from error
+    permissions = UserSession().fetch_permissions(request)
+    if permissions is None:
+        raise HTTPException(503, "Não foi possível consultar o acesso aos eventos.")
+    return permissions
 
 
 def _load_event(event_id: int) -> DbRow:
@@ -374,22 +380,23 @@ def _filter_chips(filters: EventFilters) -> list[dict[str, str]]:
     ]
 
 
-def _event_query_context(
-    request: Request, values: dict, *, db_unavailable: bool = False
-) -> dict:
-    """Monta o contexto da página de detalhe do evento, sem renderizá-la.
+def _event_query_context(request: Request, form: dict | None, values: dict) -> dict:
+    """Manipulação: monta o contexto da página de detalhe do evento.
+
+    Não lê o banco nem renderiza: recebe o que a rota já coletou.
 
     Args:
-        request (Request): Requisição com a sessão fiscal.
+        request (Request): Requisição da rota, para os endereços de consulta.
+        form (dict | None): Resultado de event_form_data; None numa página de
+            erro em que o banco também falhou.
         values (dict): Valores dos campos, permissões e, se houver, `error`.
-        db_unavailable (bool): A resposta relata falha do banco (503).
 
     Returns:
         dict: Contexto de query/event_query_detail.html.
     """
     return {
         "query_type": "evento",  # marca a opção ativa no menu
-        **event_form_data(request, db_unavailable=db_unavailable),
+        **event_form_context(request, form),
         **values,
     }
 
@@ -413,7 +420,10 @@ def show_tagging_query(request: Request) -> HTMLResponse:
     Returns:
         HTMLResponse: Lista de testes ou escolha do evento.
     """
-    context = _tagging_query_context(request, "query_tagging")
+    notice = request.session.pop("notice", None)
+    events = work_event_data(request)
+    work_event = work_event_context(events, request.session.get("event_id"))
+    context = _tagging_query_context(work_event, notice)
     if context["work_event"]:
         try:
             with closing(TaggingHandler()) as handler:
@@ -463,13 +473,18 @@ def show_tagging_test(
     Raises:
         HTTPException: Com status 404 se o teste não for do evento de trabalho.
     """
-    context = _tagging_query_context(request, "query_tagging")
+    notice = request.session.pop("notice", None)
+    events = work_event_data(request)
+    work_event = work_event_context(events, request.session.get("event_id"))
+    context = _tagging_query_context(work_event, notice)
     if not context["work_event"]:
         return render_page(request, "query/tagging_query.html", context)
     test = _load_tagging_test(test_id, context["work_event"]["ID_EVENTO"])
+    data = tagging_form_values(test)
+    form = tagging_form_data(test["ID_EVENTO"], chosen_entity_id(data))
     context.update(
         _tagging_test_context(
-            request, test, tagging_form_values(test), read_only=not edit
+            test, data, form, request.session.get("fiscal_id"), read_only=not edit
         )
     )
     return render_page(request, "query/tagging_query_detail.html", context)
@@ -498,18 +513,26 @@ def save_tagging_test(
         HTTPException: Com status 403 sem evento de trabalho ou 404 se o
             teste não for desse evento.
     """
-    context = _tagging_query_context(request, "query_tagging")
+    notice = request.session.pop("notice", None)
+    events = work_event_data(request)
+    work_event = work_event_context(events, request.session.get("event_id"))
+    context = _tagging_query_context(work_event, notice)
     if not context["work_event"]:
         raise HTTPException(403, "Escolha o evento de trabalho para editar o teste.")
     event_id = context["work_event"]["ID_EVENTO"]
     test = _load_tagging_test(test_id, event_id)
     # A mesma leitura do banco serve para validar e para reapresentar com erro.
-    context.update(_tagging_test_context(request, test, data, read_only=False))
-    if context.get("form_unavailable"):
+    form = tagging_form_data(event_id, chosen_entity_id(data))
+    if form is None:
         raise HTTPException(503, "Não foi possível carregar o formulário.")
-    team = [fiscal["ID_FISCAL"] for fiscal in context["team"]]
+    context.update(
+        _tagging_test_context(
+            test, data, form, request.session.get("fiscal_id"), read_only=False
+        )
+    )
+    team = [fiscal["ID_FISCAL"] for fiscal in form["team"]]
     try:
-        TaggingRegistration().update(test_id, data, event_id, team, context["options"])
+        TaggingRegistration().update(test_id, data, event_id, team, form["options"])
     except TaggingError as error:
         context["error"] = str(error)
         return render_page(
@@ -527,21 +550,21 @@ def save_tagging_test(
     return RedirectResponse(str(test_id), status_code=303)
 
 
-def _tagging_query_context(request: Request, return_route: str) -> dict:
-    """Monta o contexto comum às páginas de consulta de teste.
+def _tagging_query_context(work_event: dict, notice: dict | None) -> dict:
+    """Manipulação: monta o contexto comum às páginas de consulta de teste.
 
     Args:
-        request (Request): Requisição com a sessão fiscal.
-        return_route (str): Página para onde volta a escolha do evento.
+        work_event (dict): Resultado de work_event_context.
+        notice (dict | None): Aviso retirado da sessão.
 
     Returns:
-        dict: Tipo da consulta, evento de trabalho e opções de escolha.
+        dict: Tipo da consulta, evento de trabalho, opções de escolha e aviso.
     """
     return {
-        "query_type": "teste-e-etiquetagem",
-        "return_route": return_route,
-        "notice": request.session.pop("notice", None),
-        **work_event_context(request),
+        "query_type": "teste-e-etiquetagem",  # marca a opção ativa no menu
+        "return_route": "query_tagging",  # para onde voltar ao escolher o evento
+        "notice": notice,
+        **work_event,
     }
 
 
@@ -570,17 +593,22 @@ def _load_tagging_test(test_id: int, event_id: int) -> DbRow:
 
 
 def _tagging_test_context(
-    request: Request, test: DbRow, data: TaggingFormData, *, read_only: bool
+    test: DbRow,
+    data: TaggingFormData,
+    form: dict | None,
+    fiscal_id: int | None,
+    *,
+    read_only: bool,
 ) -> dict:
-    """Monta a parte do contexto que mostra um teste gravado, sem renderizá-la.
+    """Manipulação: monta a parte do contexto que mostra um teste gravado.
 
-    Completa o contexto de _tagging_query_context com os valores do formulário e
-    o que tagging_form_data lê do banco, ou `form_unavailable` se ele falhar.
+    Completa o contexto de _tagging_query_context; não lê o banco nem renderiza.
 
     Args:
-        request (Request): Requisição com a sessão fiscal.
-        test (DbRow): Teste gravado, para o ID, o evento e o DH_CRIACAO.
+        test (DbRow): Teste gravado, para o ID e o DH_CRIACAO.
         data (TaggingFormData): Valores a exibir: os gravados ou os enviados.
+        form (dict | None): Resultado de tagging_form_data; None se o banco falhou.
+        fiscal_id (int | None): Fiscal da sessão.
         read_only (bool): Mostra os campos desabilitados.
 
     Returns:
@@ -591,7 +619,7 @@ def _tagging_test_context(
         "form": data,
         "read_only": read_only,
         "opened_at": test["DH_CRIACAO"].astimezone(TIMEZONE),
-        **tagging_form_data(request, test["ID_EVENTO"], data),
+        **tagging_form_context(form, data, fiscal_id),
     }
 
 

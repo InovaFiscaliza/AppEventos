@@ -918,3 +918,18 @@ def test_describe_registered_action(
     query, params = cursor.execute.call_args.args
     assert 'WHERE "IC_ATIVO" = %s AND "CO_ACAO_INSPECAO" = %s' in query.as_string()
     assert params == (1, 248368, 1)
+
+
+def test_form_reports_fiscais_failure(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sem a lista de fiscais, o formulário novo responde 503 em vez de quebrar."""
+
+    def fail(self):
+        raise OperationalError("indisponível")
+
+    monkeypatch.setattr(FiscalHandler, "list_fiscais_for_event", fail)
+    response = client.get("/cadastro/evento")
+
+    assert response.status_code == 503
+    assert "Não foi possível carregar o formulário" in response.text
