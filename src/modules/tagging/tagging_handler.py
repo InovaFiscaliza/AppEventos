@@ -36,6 +36,7 @@ _BATCH_COLUMNS = (
     "NU_FINAL",
 )
 MAX_ENTITY_RESULTS = 10
+MAX_RESPONSIBLE_RESULTS = 10
 
 
 class TaggingHandler(EventsDb):
@@ -192,24 +193,13 @@ class TaggingHandler(EventsDb):
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
-        options = {
-            "columns": _ENTITY_COLUMNS,
-            "order_by": (("NO_ENTIDADE", "ASC"), ("ID_ENTIDADE", "ASC")),
-            "limit": MAX_ENTITY_RESULTS,
-        }
-        pattern = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        with self._unit_of_work():
-            found = self._select_batch(
-                "TB_ENTIDADE", {"NO_ENTIDADE__ilike": f"%{pattern}%"}, **options
-            )
-            document = re.sub(r"[.\-/\s]", "", pattern)
-            if re.search(r"\d", document):
-                by_document = self._select_batch(
-                    "TB_ENTIDADE", {"CO_DOCUMENTO__ilike": f"{document}%"}, **options
-                )
-                known = {row["ID_ENTIDADE"] for row in found}
-                found += [row for row in by_document if row["ID_ENTIDADE"] not in known]
-        return found[:MAX_ENTITY_RESULTS]
+        return self._find_by_name_or_document(
+            "TB_ENTIDADE",
+            ("ID_ENTIDADE", "NO_ENTIDADE"),
+            _ENTITY_COLUMNS,
+            term,
+            MAX_ENTITY_RESULTS,
+        )
 
     def get_entity(self, entity_id: int) -> DbRow | None:
         """Lê uma entidade.
@@ -275,6 +265,74 @@ class TaggingHandler(EventsDb):
                 columns=_RESPONSIBLE_COLUMNS,
                 order_by=(("NO_RESPONSAVEL", "ASC"), ("ID_RESPONSAVEL", "ASC")),
             )
+
+    def find_responsibles(self, term: str) -> list[DbRow]:
+        """Procura pessoas pelo nome ou pelo começo do documento.
+
+        Args:
+            term (str): Texto digitado. Com algum dígito, procura também pelo
+                começo do CPF ou passaporte, ignorando pontos, traços e espaços.
+
+        Returns:
+            list[DbRow]: Até MAX_RESPONSIBLE_RESULTS pessoas em ordem de nome.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        return self._find_by_name_or_document(
+            Responsible.TABLE,
+            ("ID_RESPONSAVEL", "NO_RESPONSAVEL"),
+            _RESPONSIBLE_COLUMNS,
+            term,
+            MAX_RESPONSIBLE_RESULTS,
+        )
+
+    def _find_by_name_or_document(
+        self,
+        table: str,
+        keys: tuple[str, str],
+        columns: tuple[str, ...],
+        term: str,
+        limit: int,
+    ) -> list[DbRow]:
+        """Procura pelo nome ou pelo começo de CO_DOCUMENTO.
+
+        Primeiro os nomes que contêm o texto; depois, se ele tiver algum
+        dígito, os documentos que começam por ele, ignorando pontos, traços,
+        barras e espaços.
+
+        Args:
+            table (str): TB_ENTIDADE ou TB_RESPONSAVEL.
+            keys (tuple[str, str]): Colunas do ID e do nome.
+            columns (tuple[str, ...]): Colunas lidas.
+            term (str): Texto digitado.
+            limit (int): Máximo de linhas devolvidas.
+
+        Returns:
+            list[DbRow]: Linhas em ordem de nome, sem repetição.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        id_column, name_column = keys
+        options = {
+            "columns": columns,
+            "order_by": ((name_column, "ASC"), (id_column, "ASC")),
+            "limit": limit,
+        }
+        pattern = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        with self._unit_of_work():
+            found = self._select_batch(
+                table, {f"{name_column}__ilike": f"%{pattern}%"}, **options
+            )
+            document = re.sub(r"[.\-/\s]", "", pattern)
+            if re.search(r"\d", document):
+                by_document = self._select_batch(
+                    table, {"CO_DOCUMENTO__ilike": f"{document}%"}, **options
+                )
+                known = {row[id_column] for row in found}
+                found += [row for row in by_document if row[id_column] not in known]
+        return found[:limit]
 
     def get_responsible(self, responsible_id: int) -> DbRow | None:
         """Lê um responsável.
@@ -647,16 +705,14 @@ class TaggingHandler(EventsDb):
     def _link_responsibles(
         self, event_id: int, entity_id: int, record: TaggingRecord
     ) -> None:
-        """Grava os responsáveis novos e vincula todos à entidade no evento.
+        """Grava os responsáveis e vincula todos à entidade no evento.
 
-        Um responsável novo com CPF já cadastrado reaproveita a pessoa
-        existente, em vez de duplicá-la. Vínculos que já existem não são
-        repetidos.
+        Vínculos que já existem não são repetidos.
 
         Args:
             event_id (int): Evento do teste.
             entity_id (int): Entidade do teste.
-            record (TaggingRecord): Teste com `responsible_ids` e `responsibles`.
+            record (TaggingRecord): Teste com `responsibles`.
 
         Returns:
             None.
@@ -664,22 +720,7 @@ class TaggingHandler(EventsDb):
         Raises:
             RuntimeError: Se o insert de um responsável não devolver o identificador.
         """
-        ids = list(record.responsible_ids)
-        for person in record.responsibles:
-            found = (
-                self.get_responsible_by_document(person.document)
-                if person.document and not person.foreign
-                else None
-            )
-            if found is None:
-                found = self._insert_row(
-                    Responsible.TABLE, person.columns(), returning=("ID_RESPONSAVEL",)
-                )
-                if found is None:
-                    raise RuntimeError(
-                        "A inserção do responsável não retornou seu identificador."
-                    )
-            ids.append(cast(int, found["ID_RESPONSAVEL"]))
+        ids = [self._save_responsible(person) for person in record.responsibles]
 
         where = {"ID_EVENTO": event_id, "ID_ENTIDADE": entity_id}
         linked = {
@@ -693,6 +734,47 @@ class TaggingHandler(EventsDb):
             Responsible.LINK_TABLE,
             [{**where, "ID_RESPONSAVEL": item} for item in new_ids],
         )
+
+    def _save_responsible(self, person: Responsible) -> int:
+        """Atualiza a pessoa já cadastrada ou grava a nova.
+
+        A pessoa sem `id` cujo CPF já está cadastrado é a mesma pessoa: não é
+        duplicada. Em ambos os casos, nome, telefone e e-mail recebidos
+        substituem os gravados (campo vazio apaga o valor); o documento não
+        muda.
+
+        Args:
+            person (Responsible): Responsável validado.
+
+        Returns:
+            int: ID_RESPONSAVEL da pessoa.
+
+        Raises:
+            RuntimeError: Se o insert não devolver o identificador.
+        """
+        person_id = person.id
+        if person_id is None and person.document and not person.foreign:
+            found = self.get_responsible_by_document(person.document)
+            person_id = cast(int, found["ID_RESPONSAVEL"]) if found else None
+        if person_id is not None:
+            self._update_row(
+                Responsible.TABLE,
+                {
+                    "NO_RESPONSAVEL": person.name,
+                    "CO_TELEFONE": person.phone,
+                    "ED_EMAIL": person.email,
+                },
+                {"ID_RESPONSAVEL": person_id},
+            )
+            return person_id
+        row = self._insert_row(
+            Responsible.TABLE, person.columns(), returning=("ID_RESPONSAVEL",)
+        )
+        if row is None:
+            raise RuntimeError(
+                "A inserção do responsável não retornou seu identificador."
+            )
+        return cast(int, row["ID_RESPONSAVEL"])
 
     def _insert_children(self, test_id: int, record: TaggingRecord) -> None:
         """Grava frequências, etiquetas e fiscais do teste.

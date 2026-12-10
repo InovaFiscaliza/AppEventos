@@ -471,6 +471,42 @@ def lookup_responsibles(
     return [responsible_json(row) for row in rows]
 
 
+@router.get(
+    "/cadastro/teste-e-etiquetagem/responsaveis/busca", name="search_responsibles"
+)
+def search_responsibles(
+    request: Request, q: str = Query("", max_length=200)
+) -> list[dict]:
+    """Procura pessoas já cadastradas pelo nome ou CPF/passaporte.
+
+    Qualquer pessoa pode representar a entidade: não se limita às já
+    vinculadas a ela (essas vêm de lookup_responsibles).
+
+    Args:
+        request (Request): Requisição com o fiscal da sessão.
+        q (str): Texto digitado; menos de 2 caracteres não busca.
+
+    Returns:
+        list[dict]: Até 10 pessoas no formato de responsible_json.
+
+    Raises:
+        HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
+    """
+    if request.session.get("fiscal_id") is None:
+        raise HTTPException(401, "Sua identidade não foi reconhecida.")
+    term = q.strip()
+    if len(term) < 2:
+        return []
+    try:
+        with closing(TaggingHandler()) as handler:
+            rows = handler.find_responsibles(term)
+    except Error as error:
+        raise HTTPException(
+            503, "Não foi possível consultar os responsáveis."
+        ) from error
+    return [responsible_json(row) for row in rows]
+
+
 @router.get("/cadastro/teste-e-etiquetagem/etiquetas-usadas", name="lookup_used_labels")
 def lookup_used_labels(
     request: Request,

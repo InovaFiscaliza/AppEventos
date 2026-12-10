@@ -1,6 +1,9 @@
 /**
- * Formulário de teste e etiquetagem: fiscais, entidade, responsáveis, etiquetas,
- * homologação, tipo de equipamento "Outros" e emissões de RF.
+ * Formulário de teste e etiquetagem: fiscais, entidade, responsáveis (com busca
+ * e correção pelo ✎), etiquetas,
+ * homologação, tipo de equipamento "Outros" e emissões de RF. Entidade pessoa
+ * física é a própria responsável: o painel de responsáveis some e o contato
+ * (own_email, own_phone) fica no painel da entidade.
  *
  * Cada item das listas leva inputs hidden com os nomes que o servidor lê
  * (fiscal_ids, responsible_*, labels, frequencies, bandwidths,
@@ -86,6 +89,108 @@
     }
 
     /**
+     * Torna clicável o texto de cada item de uma lista de resultados: faz o
+     * mesmo que o botão "+" do item. O mousedown não tira o foco da busca, para
+     * a lista não fechar antes do clique.
+     * @param {HTMLElement} list Lista de resultados (ul).
+     */
+    function pickOnItemClick(list) {
+        list.addEventListener("mousedown", function (event) {
+            if (event.target.closest("li")) {
+                event.preventDefault();
+            }
+        });
+        list.addEventListener("click", function (event) {
+            const item = event.target.closest("li");
+            const button = item && !event.target.closest("button") ? item.querySelector("button") : null;
+            if (button) {
+                button.click();
+            }
+        });
+    }
+
+    /**
+     * Liga um campo de busca a uma lista de resultados: Enter usa o primeiro
+     * resultado em vez de enviar o formulário; Esc e a saída do foco da busca
+     * (div .equipe-busca) fecham a lista; clicar no texto do item o escolhe.
+     * @param {HTMLInputElement} input Campo de busca.
+     * @param {HTMLElement} results Lista de resultados.
+     */
+    function bindResultList(input, results) {
+        const close = function () {
+            results.replaceChildren();
+            input.setAttribute("aria-expanded", "false");
+        };
+        input.addEventListener("keydown", function (event) {
+            if (event.key === "Escape") {
+                close();
+            } else if (event.key === "Enter") {
+                event.preventDefault();
+                const first = results.querySelector("button");
+                if (first) {
+                    first.click();
+                }
+            }
+        });
+        const area = input.closest(".equipe-busca");
+        area.addEventListener("focusout", function (event) {
+            if (!area.contains(event.relatedTarget)) {
+                close();
+            }
+        });
+        pickOnItemClick(results);
+    }
+
+    /**
+     * Busca no servidor (data-url do campo, parâmetro q) 300 ms depois da última
+     * tecla, a partir de 2 caracteres, cancelando a consulta anterior.
+     * @param {HTMLInputElement} input Campo de busca.
+     * @param {HTMLElement} results Lista de resultados.
+     * @param {HTMLElement} status Mensagem de situação da busca.
+     * @param {Function} render Recebe os itens devolvidos pelo servidor.
+     * @param {string} failure Mensagem exibida se a consulta falhar.
+     */
+    function remoteSearch(input, results, status, render, failure) {
+        let timer = null;
+        let request = null;
+        input.addEventListener("input", function () {
+            clearTimeout(timer);
+            const term = input.value.trim();
+            if (term.length < 2) {
+                results.replaceChildren();
+                status.textContent = "";
+                return;
+            }
+            timer = setTimeout(function () {
+                if (request) {
+                    request.abort();
+                }
+                request = new AbortController();
+                fetch(input.dataset.url + "?q=" + encodeURIComponent(term), {
+                    signal: request.signal,
+                    headers: { Accept: "application/json" },
+                })
+                    .then(function (response) {
+                        if (!response.ok) {
+                            throw new Error(String(response.status));
+                        }
+                        return response.json();
+                    })
+                    .then(function (items) {
+                        render(items);
+                        input.setAttribute("aria-expanded", String(results.children.length > 0));
+                    })
+                    .catch(function (error) {
+                        if (error.name !== "AbortError") {
+                            status.textContent = failure;
+                        }
+                    });
+            }, 300);
+        });
+        bindResultList(input, results);
+    }
+
+    /**
      * Remove acentos, caixa e espaços das pontas para comparar textos.
      * @param {string} text Texto digitado ou cadastrado.
      * @returns {string} Texto normalizado.
@@ -95,8 +200,9 @@
     }
 
     // --- Fiscais ---
-    // Mesmo formato da "Equipe envolvida" do evento: a busca lista, abaixo do campo,
-    // os fiscais da equipe do evento que ainda não estão no teste, cada um com "+".
+    // Combobox: ao clicar no campo (com seta, como um select), abre abaixo dele os
+    // fiscais da equipe do evento que ainda não estão no teste, cada um com "+";
+    // digitar filtra. Clicar no nome também adiciona.
     // Os escolhidos viram linhas da lista ao lado, com input hidden "fiscal_ids".
     const fiscalInput = document.getElementById("fiscal-nome");
     if (fiscalInput) {
@@ -159,14 +265,14 @@
             fiscalInput.focus();
         };
 
-        /** Mostra os fiscais da equipe que correspondem à busca e ainda não estão no teste. */
+        /**
+         * Mostra os fiscais da equipe que ainda não estão no teste: todos com o
+         * campo vazio, ou os que correspondem ao texto digitado.
+         */
         const renderFiscalResults = function () {
             const term = normalize(fiscalInput.value);
             fiscalResults.replaceChildren();
             fiscalStatus.textContent = "";
-            if (!term) {
-                return;
-            }
             const chosen = chosenIds();
             const matches = team.filter(function (fiscal) {
                 return !chosen.has(fiscal.id) && fiscal.key.includes(term);
@@ -176,33 +282,22 @@
                 row.lastChild.addEventListener("click", function () { addFiscal(fiscal); });
                 fiscalResults.append(row);
             });
+            fiscalInput.setAttribute("aria-expanded", String(matches.length > 0));
             if (!matches.length) {
-                fiscalStatus.textContent = "Nenhum fiscal da equipe do evento corresponde à busca.";
+                fiscalStatus.textContent = term
+                    ? "Nenhum fiscal da equipe do evento corresponde à busca."
+                    : "Todos os fiscais da equipe do evento já estão no teste.";
             } else if (matches.length > MAX_FISCAL_RESULTS) {
                 fiscalStatus.textContent = "Exibindo " + MAX_FISCAL_RESULTS
-                    + " resultados. Refine a busca para ver outros nomes.";
+                    + " resultados. Digite para ver outros nomes.";
             }
         };
 
         fiscalInput.addEventListener("input", renderFiscalResults);
-        fiscalInput.addEventListener("keydown", function (event) {
-            if (event.key === "Escape") {
-                fiscalResults.replaceChildren();
-            } else if (event.key === "Enter") {
-                // Enter adiciona o primeiro resultado em vez de enviar o formulário.
-                event.preventDefault();
-                const first = fiscalResults.querySelector("button");
-                if (first) {
-                    first.click();
-                }
-            }
-        });
-        // Fecha os resultados quando o foco sai da busca e da lista.
-        fiscalInput.parentElement.addEventListener("focusout", function (event) {
-            if (!fiscalInput.parentElement.contains(event.relatedTarget)) {
-                fiscalResults.replaceChildren();
-            }
-        });
+        fiscalInput.addEventListener("focus", renderFiscalResults);
+        // Clicar de novo reabre a lista fechada com Esc.
+        fiscalInput.addEventListener("click", renderFiscalResults);
+        bindResultList(fiscalInput, fiscalResults);
         onRemoveClick(fiscalList, "li", function (item) {
             refreshFiscais();
             fiscalStatus.textContent = item.dataset.nome + " foi removido do teste.";
@@ -224,9 +319,6 @@
         name: document.getElementById("entidade-nome"),
         document: document.getElementById("entidade-documento"),
     };
-    let searchTimer = null;
-    let searchRequest = null;
-
     /**
      * Preenche os campos com uma entidade, ou limpa tudo com null.
      * @param {Object|null} entity Entidade da busca, ou null para cadastrar outra.
@@ -248,8 +340,11 @@
         entityResults.replaceChildren();
         entitySearch.value = "";
         entityStatus.textContent = entity ? "" : "Preencha os dados da nova entidade.";
+        // O contato da pessoa física é da entidade anterior; o da nova vem dos vinculados.
+        ownEmail.value = "";
+        ownPhone.value = "";
         loadLinkedResponsibles(entity);
-        refreshOwnResponsible();
+        refreshProfile();
         if (!entity) {
             entityInputs.name.focus();
         }
@@ -279,70 +374,32 @@
         });
     }
 
-    /** Consulta o servidor 300 ms depois da última tecla, cancelando a anterior. */
-    function searchEntities() {
-        clearTimeout(searchTimer);
-        const term = entitySearch.value.trim();
-        if (term.length < 2) {
-            entityResults.replaceChildren();
-            entityStatus.textContent = "";
-            return;
-        }
-        searchTimer = setTimeout(function () {
-            if (searchRequest) {
-                searchRequest.abort();
-            }
-            searchRequest = new AbortController();
-            const url = entitySearch.dataset.url + "?q=" + encodeURIComponent(term);
-            fetch(url, { signal: searchRequest.signal, headers: { Accept: "application/json" } })
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error(String(response.status));
-                    }
-                    return response.json();
-                })
-                .then(showEntities)
-                .catch(function (error) {
-                    if (error.name !== "AbortError") {
-                        entityStatus.textContent = "Não foi possível buscar as entidades. Tente novamente.";
-                    }
-                });
-        }, 300);
-    }
-
-    entitySearch.addEventListener("input", searchEntities);
-    entitySearch.addEventListener("keydown", function (event) {
-        if (event.key === "Escape") {
-            entityResults.replaceChildren();
-        } else if (event.key === "Enter") {
-            // Enter usa o primeiro resultado em vez de enviar o formulário.
-            event.preventDefault();
-            const first = entityResults.querySelector("button");
-            if (first) {
-                first.click();
-            }
-        }
-    });
-    // Fecha a lista quando o foco sai da busca e dos resultados.
-    entitySearch.parentElement.addEventListener("focusout", function (event) {
-        if (!entitySearch.parentElement.contains(event.relatedTarget)) {
-            entityResults.replaceChildren();
-        }
-    });
+    remoteSearch(
+        entitySearch, entityResults, entityStatus, showEntities,
+        "Não foi possível buscar as entidades. Tente novamente.",
+    );
     document.getElementById("entidade-limpar").addEventListener("click", function () {
         setEntity(null);
     });
 
     // --- Responsáveis ---
-    // Quem representa a entidade no evento. Os já vinculados (data-vinculado) vêm do
-    // servidor e só são exibidos; cada novo leva inputs hidden em listas paralelas.
+    // Quem representa a entidade no evento. Cada linha da tabela leva inputs hidden
+    // nas listas paralelas responsible_* (responsible_ids vazio = pessoa nova), no
+    // formato da macro responsible_row do template. As linhas vêm do servidor, da
+    // busca de pessoas, dos vinculados à entidade escolhida ou dos campos de cima.
+    // O ✎ devolve a linha aos campos para corrigir; nome e contato corrigidos de
+    // uma pessoa cadastrada atualizam o cadastro dela ao salvar.
     const responsiblePanel = document.getElementById("responsaveis");
     const responsibleList = document.getElementById("responsaveis-lista");
     const responsibleEmpty = responsibleList.querySelector(".teste-emissoes-vazio");
     const responsibleCounter = document.getElementById("responsaveis-contagem");
     const responsibleError = document.getElementById("responsavel-erro");
-    const responsibleOwn = document.getElementById("responsavel-propria");
     const responsibleForeign = document.getElementById("responsavel-estrangeiro");
+    const responsibleAdd = document.getElementById("responsavel-adicionar");
+    const responsibleCancel = document.getElementById("responsavel-cancelar");
+    const responsibleSearch = document.getElementById("responsavel-busca");
+    const responsibleResults = document.getElementById("responsavel-resultados");
+    const responsibleStatus = document.getElementById("responsavel-status");
     const responsibleInputs = {
         name: document.getElementById("responsavel-nome"),
         document: document.getElementById("responsavel-documento"),
@@ -350,6 +407,8 @@
         email: document.getElementById("responsavel-email"),
     };
     let responsibleRequest = null;
+    // Linha em correção, ou null quando os campos incluem uma pessoa nova.
+    let editingRow = null;
 
     /** Atualiza o contador e a linha "Nenhum responsável". */
     function refreshResponsibles() {
@@ -382,11 +441,230 @@
     }
 
     /**
+     * Chave para comparar documentos: CPF só com dígitos; passaporte como digitado.
+     * @param {string} value Documento.
+     * @param {boolean} foreign Se é passaporte.
+     * @returns {string} Chave de comparação.
+     */
+    function documentKey(value, foreign) {
+        return (foreign ? "E:" + value.trim().toUpperCase() : "C:" + value.replace(/\D/g, ""));
+    }
+
+    /**
+     * Monta a linha de um responsável, igual à macro responsible_row do template.
+     * @param {{id: (number|string), name: string, document: string, foreign: boolean,
+     *     email: string, phone: string}} person Pessoa; id vazio se for nova.
+     * @param {boolean} linked Já vinculada à entidade no evento: não se remove.
+     * @returns {HTMLTableRowElement} Linha pronta para a tabela.
+     */
+    function responsibleRow(person, linked) {
+        const row = document.createElement("tr");
+        row.dataset.responsavel = "";
+        if (linked) {
+            row.dataset.vinculado = "";
+        }
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "teste-editar";
+        edit.textContent = "✎";
+        edit.title = "Editar responsável " + person.name;
+        edit.setAttribute("aria-label", edit.title);
+        const actions = document.createElement("td");
+        actions.className = "teste-acoes-linha";
+        actions.append(edit);
+        if (linked) {
+            const mark = document.createElement("span");
+            mark.className = "teste-vinculado";
+            mark.title = "Já vinculado à entidade neste evento";
+            mark.textContent = "vinculado";
+            actions.append(mark);
+        } else {
+            actions.append(removeButton("Remover responsável " + person.name));
+        }
+        row.append(
+            cell(person.name, [
+                hiddenInput("responsible_ids", person.id ? String(person.id) : ""),
+                hiddenInput("responsible_names", person.name),
+            ]),
+            cell(documentText(person.document, person.foreign), [
+                hiddenInput("responsible_documents", person.document),
+                hiddenInput("responsible_foreign", person.foreign ? "1" : "0"),
+            ]),
+            cell(person.email, [hiddenInput("responsible_emails", person.email)]),
+            cell(person.phone, [hiddenInput("responsible_phones", person.phone)]),
+            actions,
+        );
+        return row;
+    }
+
+    /**
+     * Lê a pessoa de uma linha, pelos inputs hidden.
+     * @param {HTMLTableRowElement} row Linha da tabela.
+     * @returns {{id: string, name: string, document: string, foreign: boolean,
+     *     email: string, phone: string}} Pessoa.
+     */
+    function rowPerson(row) {
+        const value = function (name) {
+            return row.querySelector('input[name="' + name + '"]').value;
+        };
+        return {
+            id: value("responsible_ids"),
+            name: value("responsible_names"),
+            document: value("responsible_documents"),
+            foreign: value("responsible_foreign") === "1",
+            email: value("responsible_emails"),
+            phone: value("responsible_phones"),
+        };
+    }
+
+    /** @returns {Object[]} Pessoas das linhas, menos a que está em correção. */
+    function otherPeople() {
+        return Array.from(responsibleList.querySelectorAll("tr[data-responsavel]"))
+            .filter(function (row) { return row !== editingRow; })
+            .map(rowPerson);
+    }
+
+    /** A dica do campo acompanha a caixa "Passaporte". */
+    function refreshDocumentHint() {
+        responsibleInputs.document.placeholder = responsibleForeign.checked
+            ? "Número do passaporte"
+            : "CPF, só números";
+    }
+
+    /** Limpa os campos e volta ao modo de incluir pessoa nova. */
+    function resetResponsibleInputs() {
+        Object.keys(responsibleInputs).forEach(function (key) {
+            responsibleInputs[key].value = "";
+        });
+        responsibleForeign.checked = false;
+        responsibleInputs.document.disabled = false;
+        responsibleForeign.disabled = false;
+        if (editingRow) {
+            editingRow.classList.remove("teste-em-edicao");
+        }
+        editingRow = null;
+        responsibleAdd.textContent = "Adicionar responsável";
+        responsibleCancel.hidden = true;
+        responsibleError.textContent = "";
+        refreshDocumentHint();
+    }
+
+    /**
+     * Passa uma linha para os campos de cima, para corrigir. O documento de
+     * pessoa cadastrada fica travado: é o que a identifica.
+     * @param {HTMLTableRowElement} row Linha a corrigir.
+     */
+    function editResponsible(row) {
+        resetResponsibleInputs();
+        const person = rowPerson(row);
+        editingRow = row;
+        row.classList.add("teste-em-edicao");
+        responsibleInputs.name.value = person.name;
+        responsibleInputs.document.value = person.document;
+        responsibleInputs.email.value = person.email;
+        responsibleInputs.phone.value = person.phone;
+        responsibleForeign.checked = person.foreign;
+        responsibleInputs.document.disabled = Boolean(person.id);
+        responsibleForeign.disabled = Boolean(person.id);
+        refreshDocumentHint();
+        responsibleAdd.textContent = "Salvar alteração";
+        responsibleCancel.hidden = false;
+        responsibleInputs.name.focus();
+    }
+
+    /** Inclui a pessoa dos campos, ou grava a correção da linha em edição. */
+    function saveResponsible() {
+        const name = responsibleInputs.name.value.trim();
+        const documentValue = responsibleInputs.document.value.trim();
+        const foreign = responsibleForeign.checked;
+        const key = documentKey(documentValue, foreign);
+        const error = (name ? "" : "Informe o nome do responsável.")
+            || (documentValue ? "" : foreign
+                ? "Informe o passaporte do responsável."
+                : "Informe o CPF do responsável.")
+            || (otherPeople().some(function (other) {
+                return documentKey(other.document, other.foreign) === key;
+            }) ? "Esta pessoa já está na lista de responsáveis." : "");
+        responsibleError.textContent = error;
+        if (error) {
+            return;
+        }
+        const person = {
+            id: editingRow ? rowPerson(editingRow).id : "",
+            name: name,
+            document: documentValue,
+            foreign: foreign,
+            email: responsibleInputs.email.value.trim(),
+            phone: responsibleInputs.phone.value.trim(),
+        };
+        if (editingRow) {
+            editingRow.replaceWith(responsibleRow(person, editingRow.hasAttribute("data-vinculado")));
+            responsibleStatus.textContent = "Alteração de " + name + " pronta; é gravada ao salvar o teste.";
+        } else {
+            responsibleList.append(responsibleRow(person, false));
+            responsibleStatus.textContent = "";
+        }
+        editingRow = null;
+        resetResponsibleInputs();
+        refreshResponsibles();
+        responsibleInputs.name.focus();
+    }
+
+    /**
+     * Inclui na lista uma pessoa escolhida na busca.
+     * @param {Object} person Pessoa no formato de responsible_json.
+     */
+    function chooseResponsible(person) {
+        responsibleResults.replaceChildren();
+        responsibleSearch.value = "";
+        if (otherPeople().some(function (other) { return other.id === String(person.id); })) {
+            responsibleStatus.textContent = person.name + " já está na lista de responsáveis.";
+            return;
+        }
+        responsibleList.append(responsibleRow(person, false));
+        refreshResponsibles();
+        responsibleStatus.textContent = person.name + " foi adicionado. Use ✎ para corrigir os dados.";
+        responsibleSearch.focus();
+    }
+
+    /**
+     * Mostra as pessoas encontradas, cada uma com o botão de incluir.
+     * @param {Object[]} people Resultado de search_responsibles.
+     */
+    function showResponsibles(people) {
+        responsibleResults.replaceChildren();
+        responsibleStatus.textContent = people.length
+            ? ""
+            : "Ninguém encontrado. Preencha os dados abaixo para incluir uma pessoa nova.";
+        people.forEach(function (person) {
+            const item = document.createElement("li");
+            item.className = "fiscal-linha";
+            const text = document.createElement("span");
+            text.textContent = person.name + (person.document
+                ? " — " + documentText(person.document, person.foreign)
+                : "");
+            const use = document.createElement("button");
+            use.type = "button";
+            use.className = "btn btn-secondary fiscal-adicionar";
+            use.textContent = "+";
+            use.title = "Adicionar " + person.name;
+            use.setAttribute("aria-label", use.title);
+            use.addEventListener("click", function () { chooseResponsible(person); });
+            item.append(text, use);
+            responsibleResults.append(item);
+        });
+    }
+
+    /**
      * Mostra os responsáveis já vinculados à entidade escolhida, ou limpa com null.
+     * Quem já está na lista (escolhido na busca) não é repetido.
      * @param {Object|null} entity Entidade da busca.
      */
     function loadLinkedResponsibles(entity) {
         responsibleList.querySelectorAll("tr[data-vinculado]").forEach(function (row) {
+            if (row === editingRow) {
+                resetResponsibleInputs();
+            }
             row.remove();
         });
         refreshResponsibles();
@@ -407,20 +685,15 @@
                 return response.json();
             })
             .then(function (people) {
+                const listed = new Set(otherPeople().map(function (other) { return other.id; }));
                 people.forEach(function (person) {
-                    const row = document.createElement("tr");
-                    row.dataset.responsavel = "";
-                    row.dataset.vinculado = "";
-                    row.append(
-                        cell(person.name),
-                        cell(documentText(person.document, person.foreign)),
-                        cell(person.email),
-                        cell(person.phone),
-                        cell("já vinculado"),
-                    );
-                    responsibleEmpty.after(row);
+                    if (!listed.has(String(person.id))) {
+                        responsibleEmpty.after(responsibleRow(person, true));
+                    }
                 });
                 refreshResponsibles();
+                // Pessoa física já vinculada: o contato gravado preenche os campos dela.
+                refreshProfile();
             })
             .catch(function (error) {
                 if (error.name !== "AbortError") {
@@ -437,78 +710,71 @@
         ESTRANGEIRO: "Passaporte ou documento estrangeiro",
     };
 
+    // Contato da pessoa física, que é a própria responsável.
+    const ownContact = document.getElementById("entidade-contato");
+    const ownLinked = document.getElementById("entidade-contato-vinculado");
+    const ownEmail = document.getElementById("entidade-email");
+    const ownPhone = document.getElementById("entidade-telefone");
+
     /**
-     * Ajusta o painel ao perfil da entidade: o rótulo do documento e o botão
-     * "O responsável é a própria entidade", que só existe para pessoa física
-     * (nova ou já cadastrada).
+     * Ajusta a tela ao perfil da entidade. Rótulo do documento: CPF, CNPJ ou
+     * passaporte. Pessoa física (nova ou já cadastrada): CPF obrigatório,
+     * painel de responsáveis oculto e contato no painel da entidade; se ela já
+     * estiver vinculada ao evento, os campos vêm com o contato gravado, que pode
+     * ser corrigido. O servidor ignora as listas responsible_* de pessoa física.
      */
-    function refreshOwnResponsible() {
+    function refreshProfile() {
         const profile = entityFields.querySelector('input[name="entity_profile"]:checked');
         const code = profile ? profile.value : "";
+        const isPerson = code === "PF";
         entityDocumentLabel.textContent = ENTITY_DOCUMENT_LABELS[code] || "Documento";
-        responsibleOwn.hidden = code !== "PF";
-    }
-
-    /** A dica do campo acompanha a caixa "Passaporte". */
-    function refreshDocumentHint() {
-        responsibleInputs.document.placeholder = responsibleForeign.checked
-            ? "Número do passaporte"
-            : "CPF, só números";
-    }
-
-    function addResponsible() {
-        const name = responsibleInputs.name.value.trim();
-        const documentValue = responsibleInputs.document.value.trim();
-        const error = (name ? "" : "Informe o nome do responsável.")
-            || (documentValue ? "" : responsibleForeign.checked
-                ? "Informe o passaporte do responsável."
-                : "Informe o CPF do responsável.");
-        responsibleError.textContent = error;
-        if (error) {
-            return;
+        if (isPerson) {
+            const mark = document.createElement("span");
+            mark.className = "obrigatorio";
+            mark.textContent = "*";
+            entityDocumentLabel.append(" ", mark);
         }
-        const foreign = responsibleForeign.checked ? "1" : "0";
-        const phone = responsibleInputs.phone.value.trim();
-        const email = responsibleInputs.email.value.trim();
-        const row = document.createElement("tr");
-        row.dataset.responsavel = "";
-        const actions = document.createElement("td");
-        actions.append(removeButton("Remover responsável " + name));
-        row.append(
-            cell(name, [hiddenInput("responsible_names", name)]),
-            cell(documentText(documentValue, foreign === "1"), [
-                hiddenInput("responsible_documents", documentValue),
-                hiddenInput("responsible_foreign", foreign),
-            ]),
-            cell(email, [hiddenInput("responsible_emails", email)]),
-            cell(phone, [hiddenInput("responsible_phones", phone)]),
-            actions,
-        );
-        responsibleList.append(row);
-        Object.keys(responsibleInputs).forEach(function (key) {
-            responsibleInputs[key].value = "";
-        });
-        responsibleForeign.checked = false;
-        refreshDocumentHint();
-        refreshResponsibles();
-        responsibleInputs.name.focus();
+        entityInputs.document.required = isPerson;
+        responsiblePanel.hidden = isPerson;
+        ownContact.hidden = !isPerson;
+        const linked = isPerson ? responsibleList.querySelector("tr[data-vinculado]") : null;
+        ownLinked.hidden = !linked;
+        ownLinked.textContent = linked
+            ? "Já vinculada a este evento. Corrija o e-mail e o telefone se tiverem mudado."
+            : "";
+        if (linked && !ownEmail.value && !ownPhone.value) {
+            const person = rowPerson(linked);
+            ownEmail.value = person.email;
+            ownPhone.value = person.phone;
+        }
+        // Campo desabilitado não é enviado: só pessoa física manda contato próprio.
+        ownEmail.disabled = !isPerson;
+        ownPhone.disabled = !isPerson;
     }
 
-    // O botão só aparece para pessoa física: o documento da entidade é um CPF.
-    responsibleOwn.addEventListener("click", function () {
-        responsibleInputs.name.value = entityInputs.name.value;
-        responsibleInputs.document.value = entityInputs.document.value;
-        responsibleForeign.checked = false;
-        refreshDocumentHint();
-        responsibleInputs.email.focus();
+    remoteSearch(
+        responsibleSearch, responsibleResults, responsibleStatus, showResponsibles,
+        "Não foi possível buscar as pessoas. Tente novamente.",
+    );
+    responsibleList.addEventListener("click", function (event) {
+        const button = event.target.closest(".teste-editar");
+        if (button) {
+            editResponsible(button.closest("tr"));
+        }
     });
-    entityFields.addEventListener("change", refreshOwnResponsible);
+    entityFields.addEventListener("change", refreshProfile);
     responsibleForeign.addEventListener("change", refreshDocumentHint);
-    document.getElementById("responsavel-adicionar").addEventListener("click", addResponsible);
-    addOnEnter(Object.values(responsibleInputs), addResponsible);
-    onRemoveClick(responsibleList, "tr", refreshResponsibles);
+    responsibleAdd.addEventListener("click", saveResponsible);
+    responsibleCancel.addEventListener("click", resetResponsibleInputs);
+    addOnEnter(Object.values(responsibleInputs), saveResponsible);
+    onRemoveClick(responsibleList, "tr", function (row) {
+        if (row === editingRow) {
+            resetResponsibleInputs();
+        }
+        refreshResponsibles();
+    });
     refreshResponsibles();
-    refreshOwnResponsible();
+    refreshProfile();
 
     // --- Etiquetas ---
     // Cadastradas por faixa: a primeira, como impressa, e quantas seguem dela. Cada

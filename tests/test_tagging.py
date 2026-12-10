@@ -178,7 +178,7 @@ def test_form_shows_event_place_and_options(client: TestClient) -> None:
     assert '<option value="1">SLP / UHF (360-470 MHz)</option>' in page
     assert '<option value="2">Radiação Restrita</option>' in page
     assert 'id="emissao-largura" class="form-control" type="text"' in page
-    assert "js/tagging-form-8.js" in page
+    assert "js/tagging-form-10.js" in page
 
 
 def test_form_offers_permissions_with_batch_ranges(client: TestClient) -> None:
@@ -236,6 +236,7 @@ VALID_FORM = {
     "license": "OUTORGADO",
     "permission": "TODOS",
     "labels": ["00001", "00001", "00002"],
+    "responsible_ids": [""],
     "responsible_names": ["João da Silva"],
     "responsible_documents": ["529.982.247-25"],
     "responsible_foreign": ["0"],
@@ -401,6 +402,7 @@ def test_save_ignores_other_text_for_listed_type(
         ),
         (
             {
+                "responsible_ids": [],
                 "responsible_names": [],
                 "responsible_documents": [],
                 "responsible_foreign": [],
@@ -470,6 +472,7 @@ def test_save_accepts_foreign_responsible_and_linked_one(
     linked = {
         **VALID_FORM,
         "entity_id": "3",
+        "responsible_ids": [],
         "responsible_names": [],
         "responsible_documents": [],
         "responsible_foreign": [],
@@ -480,7 +483,200 @@ def test_save_accepts_foreign_responsible_and_linked_one(
         "/cadastro/teste-e-etiquetagem", data=linked, follow_redirects=False
     )
     assert response.status_code == 303
-    assert saved[1].responsibles == () and saved[1].responsible_ids == ()
+    assert saved[1].responsibles == ()
+
+
+PERSON_FORM = {
+    **VALID_FORM,
+    "entity_profile": "PF",
+    "entity_name": "Maria Souza",
+    "entity_document": "529.982.247-25",
+    "own_phone": "84 99999-0000",
+    "own_email": "maria@exemplo.com",
+}
+
+
+def test_save_person_is_own_responsible(client: TestClient, saved: list) -> None:
+    """Pessoa física é a própria responsável: as listas responsible_* não valem."""
+    select_event(client)
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data=PERSON_FORM, follow_redirects=False
+    )
+
+    assert response.status_code == 303
+    assert saved[0].responsibles == (
+        Responsible(
+            name="Maria Souza",
+            document="52998224725",
+            phone="84 99999-0000",
+            email="maria@exemplo.com",
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"entity_document": ""}, "Informe o CPF de Maria Souza"),
+        ({"own_email": "sem-arroba"}, "e-mail válido para Maria Souza"),
+    ],
+)
+def test_save_person_rejects_invalid_data(
+    client: TestClient, saved: list, change: dict, message: str
+) -> None:
+    """Na pessoa física, o CPF é obrigatório e o contato é conferido."""
+    select_event(client)
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data={**PERSON_FORM, **change}
+    )
+
+    assert response.status_code == 400
+    assert message in response.text
+    assert saved == []
+
+
+def test_form_keeps_person_contact_after_error(client: TestClient, saved: list) -> None:
+    """O contato da pessoa física fica no painel da entidade e volta após erro."""
+    select_event(client)
+    page = client.post(
+        "/cadastro/teste-e-etiquetagem", data={**PERSON_FORM, "location": ""}
+    ).text
+
+    assert 'id="entidade-contato"' in page
+    assert 'name="own_email"' in page and 'value="maria@exemplo.com"' in page
+    assert 'value="84 99999-0000"' in page
+    assert "responsavel-propria" not in page
+
+
+def test_save_chosen_person_sends_her_contact(
+    client: TestClient, saved: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pessoa física escolhida na busca é a responsável, com o contato informado."""
+    monkeypatch.setattr(
+        TaggingHandler,
+        "get_entity",
+        lambda self, entity_id: {
+            "ID_ENTIDADE": entity_id,
+            "CO_PERFIL": "PF",
+            "NO_ENTIDADE": "Maria Souza",
+            "CO_DOCUMENTO": "52998224725",
+        },
+    )
+    select_event(client)
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem",
+        data={**PERSON_FORM, "entity_id": "4", "entity_name": ""},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert saved[0].entity is None
+    assert saved[0].responsibles == (
+        Responsible(
+            name="Maria Souza",
+            document="52998224725",
+            phone="84 99999-0000",
+            email="maria@exemplo.com",
+        ),
+    )
+
+
+def test_save_corrects_known_responsible(client: TestClient, saved: list) -> None:
+    """Pessoa já cadastrada tem nome e contato corrigidos; o documento é o do banco."""
+    select_event(client)
+    form = {
+        **VALID_FORM,
+        "responsible_ids": ["10", ""],
+        "responsible_names": ["Carlos Alberto", "Ana"],
+        "responsible_documents": ["000", "AB123456"],
+        "responsible_foreign": ["0", "1"],
+        "responsible_phones": ["84 98888-0000", ""],
+        "responsible_emails": ["", ""],
+    }
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data=form, follow_redirects=False
+    )
+
+    assert response.status_code == 303
+    assert saved[0].responsibles == (
+        Responsible(
+            name="Carlos Alberto",
+            document="52998224725",
+            phone="84 98888-0000",
+            id=10,
+        ),
+        Responsible(name="Ana", document="AB123456", foreign=1),
+    )
+
+
+@pytest.mark.parametrize(
+    ("documents", "ids", "message"),
+    [
+        (["", ""], ["10", "10"], "Carlos foi informado duas vezes"),
+        (["", "529.982.247-25"], ["10", ""], "informado em dois responsáveis"),
+    ],
+)
+def test_save_rejects_repeated_responsible(
+    client: TestClient, saved: list, documents: list, ids: list, message: str
+) -> None:
+    """A mesma pessoa não entra duas vezes, nem pelo ID nem pelo CPF."""
+    select_event(client)
+    form = {
+        **VALID_FORM,
+        "responsible_ids": ids,
+        "responsible_names": ["Carlos", "Carlos"],
+        "responsible_documents": documents,
+        "responsible_foreign": ["0", "0"],
+        "responsible_phones": ["", ""],
+        "responsible_emails": ["", ""],
+    }
+    response = client.post("/cadastro/teste-e-etiquetagem", data=form)
+
+    assert response.status_code == 400
+    assert message in response.text
+    assert saved == []
+
+
+def test_save_responsible_updates_known_person(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Com ID ou CPF já cadastrado, a pessoa é atualizada; senão, inserida."""
+    handler = TaggingHandler.__new__(TaggingHandler)
+    updates: list = []
+    monkeypatch.setattr(
+        handler,
+        "get_responsible_by_document",
+        lambda document: LINKED if document == "52998224725" else None,
+    )
+    monkeypatch.setattr(
+        handler, "_update_row", lambda table, data, where: updates.append(where) or 1
+    )
+    monkeypatch.setattr(
+        handler, "_insert_row", lambda table, data, returning: {"ID_RESPONSAVEL": 30}
+    )
+
+    assert handler._save_responsible(Responsible(name="X", id=7)) == 7
+    assert (
+        handler._save_responsible(Responsible(name="X", document="52998224725")) == 10
+    )
+    assert (
+        handler._save_responsible(Responsible(name="X", document="AB1", foreign=1))
+        == 30
+    )
+    assert updates == [{"ID_RESPONSAVEL": 7}, {"ID_RESPONSAVEL": 10}]
+
+
+def test_search_responsibles(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A busca de pessoas devolve JSON e não busca com menos de 2 caracteres."""
+    monkeypatch.setattr(
+        TaggingHandler, "find_responsibles", lambda self, term: [LINKED]
+    )
+    url = "/cadastro/teste-e-etiquetagem/responsaveis/busca"
+
+    assert client.get(f"{url}?q=C").json() == []
+    assert client.get(f"{url}?q=529").json()[0]["id"] == 10
 
 
 def test_save_blocks_used_label(
@@ -584,7 +780,25 @@ def test_form_shows_opening_time_and_chosen_entity(
     )
     assert 'name="entity_id" value="3"' in page
     assert re.search(r'id="entidade-nome"[^>]*disabled', page)
-    assert "<td>Carlos</td>" in page and "já vinculado" in page
+    # Vinculado: editável (✎), sem o × de remover, com o ID para atualizar o cadastro.
+    assert re.search(r"<tr data-responsavel data-vinculado>\s*<td>Carlos<", page)
+    assert 'name="responsible_ids" value="10"' in page
+    assert "Editar responsável Carlos" in page
+    assert "Remover responsável Carlos" not in page
+
+    # Após erro, o vinculado corrigido volta uma vez só, com a correção.
+    page = client.post(
+        "/cadastro/teste-e-etiquetagem",
+        data={
+            **VALID_FORM,
+            "location": "",
+            "entity_id": "3",
+            "responsible_ids": ["10"],
+            "responsible_names": ["Carlos Alberto"],
+        },
+    ).text
+    assert page.count('name="responsible_ids" value="10"') == 1
+    assert "<td>Carlos Alberto<" in page and "<td>Carlos<" not in page
 
 
 # --- Consulta ---

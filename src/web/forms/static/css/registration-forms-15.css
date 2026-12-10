@@ -807,6 +807,18 @@
     color: var(--wf-text-muted);
 }
 
+/* Pessoa física: sem o painel de responsáveis ao lado, a entidade ocupa a linha
+   inteira; nome e CPF dividem a linha, alinhados com e-mail e telefone abaixo. */
+.teste-entidade-campos:has(input[name="entity_profile"][value="PF"]:checked) > .form-field {
+    grid-column: auto;
+}
+
+/* Contato da pessoa física no painel da entidade: aparece só para PF. Sem esta
+   regra, o display: grid de .teste-grade venceria o atributo hidden. */
+#entidade-contato[hidden] {
+    display: none;
+}
+
 /* Etiquetas adicionadas: chips com botão de remover. */
 .teste-etiquetas {
     display: flex;
@@ -856,6 +868,48 @@
 .teste-remover:focus-visible {
     background: #fdeeed;
     color: #b3261e;
+}
+
+/* ✎ das linhas de responsáveis: devolve a linha aos campos para corrigir. */
+.teste-editar {
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.teste-editar:hover,
+.teste-editar:focus-visible {
+    background: #e8f2fb;
+    color: var(--wf-accent);
+}
+
+/* Ações da linha de responsável: ✎ e × (ou a marca "vinculado"), sem quebrar. */
+.teste-emissoes td.teste-acoes-linha {
+    width: auto;
+    white-space: nowrap;
+}
+
+.teste-vinculado {
+    margin-left: 0.25rem;
+    color: var(--wf-text-muted);
+    font-size: 0.75rem;
+}
+
+/* Linha cujos dados estão nos campos de cima, sendo corrigidos. */
+.teste-emissoes tr.teste-em-edicao td {
+    background: #e8f2fb;
+}
+
+/* Nos resultados de busca, clicar no nome também escolhe o item. */
+.equipe-resultados .fiscal-linha,
+.teste-resultados .fiscal-linha {
+    cursor: pointer;
 }
 
 /* Contagem ao lado do título: etiquetas e emissões. */
@@ -972,7 +1026,7 @@
 }
 
 /* Teste em leitura: some o que só serve para editar. */
-.form-somente-leitura :is(.teste-remover, .teste-linha-direita, #entidade-escolhida > .btn) {
+.form-somente-leitura :is(.teste-remover, .teste-editar, .teste-linha-direita, #entidade-escolhida > .btn) {
     display: none;
 }
 

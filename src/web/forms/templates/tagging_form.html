@@ -9,6 +9,27 @@
 {{ item.DE_TIPO_APLICACAO }}
 {%- if item.VR_FREQ_INICIAL_MHZ is not none %} ({{ "%g" | format(item.VR_FREQ_INICIAL_MHZ) }}-{{ "%g" | format(item.VR_FREQ_FINAL_MHZ) }} MHz){% endif %}
 {%- endmacro %}
+{# Linha da tabela de responsáveis, no mesmo formato que o JS monta (responsibleRow). #}
+{# Leva os inputs hidden responsible_*; responsible_ids vazio é pessoa nova. Já #}
+{# vinculada ao evento (linked) não se remove: o vínculo vale para os outros testes. #}
+{% macro responsible_row(person_id, name, document, foreign, email, phone, linked) -%}
+<tr data-responsavel{% if linked %} data-vinculado{% endif %}>
+    <td>{{ name }}<input type="hidden" name="responsible_ids" value="{{ person_id }}"><input type="hidden" name="responsible_names" value="{{ name }}"></td>
+    <td>{{ document }}{% if foreign %} (passaporte){% endif %}<input type="hidden" name="responsible_documents" value="{{ document }}"><input type="hidden" name="responsible_foreign" value="{{ '1' if foreign else '0' }}"></td>
+    <td>{{ email }}<input type="hidden" name="responsible_emails" value="{{ email }}"></td>
+    <td>{{ phone }}<input type="hidden" name="responsible_phones" value="{{ phone }}"></td>
+    <td class="teste-acoes-linha">
+        <button type="button" class="teste-editar" aria-label="Editar responsável {{ name }}"
+                title="Editar responsável {{ name }}">✎</button>
+        {%- if linked %}
+        <span class="teste-vinculado" title="Já vinculado à entidade neste evento">vinculado</span>
+        {%- else %}
+        <button type="button" class="teste-remover" aria-label="Remover responsável {{ name }}"
+                title="Remover responsável {{ name }}">×</button>
+        {%- endif %}
+    </td>
+</tr>
+{%- endmacro %}
 <form id="formulario-teste" method="post" action="{{ form_action }}"
       class="form-registro teste-form{% if read_only %} form-somente-leitura{% endif %}">
     {% if error %}
@@ -49,8 +70,13 @@
                 <div class="equipe-selecao teste-entrada">
                     <div class="form-field equipe-busca">
                         <label class="equipe-subtitulo" for="fiscal-nome">Buscar fiscal</label>
-                        <input id="fiscal-nome" class="form-control" type="search" autocomplete="off"
-                               placeholder="Digite o nome para adicionar" aria-controls="fiscais-resultados">
+                        {# Seta de lista (select-shell), como os selects: ao clicar, abre a equipe #}
+                        {# inteira; digitar filtra. #}
+                        <div class="select-shell">
+                            <input id="fiscal-nome" class="form-control" type="search" autocomplete="off"
+                                   role="combobox" aria-expanded="false" aria-autocomplete="list"
+                                   placeholder="Escolha ou digite o nome" aria-controls="fiscais-resultados">
+                        </div>
                         <p id="fiscal-status" class="equipe-status" role="status"></p>
                         <ul id="fiscais-resultados" class="equipe-lista equipe-resultados"
                             aria-label="Resultados da busca"></ul>
@@ -139,19 +165,50 @@
                                maxlength="20" value="{{ entity_values.document }}"{{ locked }}>
                     </div>
                 </div>
+
+                {# Pessoa física: ela mesma é a responsável (o servidor usa nome e CPF da #}
+                {# entidade), e o painel de responsáveis some. Fica fora de #entidade-campos #}
+                {# para continuar editável com a entidade escolhida na busca. O JS do #}
+                {# formulário mostra o bloco só para PF; já vinculada ao evento, preenche os #}
+                {# campos com o contato gravado, que pode ser corrigido. #}
+                <div id="entidade-contato" class="teste-grade form-campo-largo" hidden>
+                    <p class="form-campo-largo equipe-status">A própria pessoa é a responsável pela entidade no evento.</p>
+                    <p id="entidade-contato-vinculado" class="form-campo-largo equipe-status" hidden></p>
+                    <div class="form-field">
+                        <label for="entidade-email">E-mail</label>
+                        <input id="entidade-email" name="own_email" class="form-control" type="email"
+                               maxlength="254" value="{{ form.own_email }}">
+                    </div>
+                    <div class="form-field">
+                        <label for="entidade-telefone">Telefone</label>
+                        <input id="entidade-telefone" name="own_phone" class="form-control" type="tel"
+                               maxlength="30" value="{{ form.own_phone }}">
+                    </div>
+                </div>
             </div>
         </fieldset>
 
         {# Responsáveis: quem representa a entidade neste evento (TB_RESPONSAVEL_VINCULO). Valem #}
-        {# para todos os testes da entidade no evento. Os já vinculados (data-vinculado) só são #}
-        {# exibidos; cada novo leva inputs hidden responsible_names, responsible_documents, #}
-        {# responsible_foreign, responsible_phones e responsible_emails. #}
+        {# para todos os testes da entidade no evento. Some para pessoa física (ver acima). #}
+        {# Cada linha (macro responsible_row) leva os inputs hidden responsible_*; pessoa #}
+        {# cadastrada leva o ID, e nome e contato corrigidos atualizam o cadastro dela. #}
         <fieldset id="responsaveis" class="wf-panel teste-responsaveis"{{ disabled }}
                   data-url="{{ url_for('lookup_responsibles') }}" data-evento="{{ event.ID_EVENTO }}">
             <legend>Responsáveis pela entidade no evento <span class="obrigatorio">*</span>
                 <span id="responsaveis-contagem" class="teste-contagem"></span></legend>
-            {# Duas linhas de campos, metade cada: nome e documento; e-mail e telefone. #}
+            {# Busca de pessoa já cadastrada (qualquer evento); depois, duas linhas de #}
+            {# campos, metade cada: nome e documento; e-mail e telefone. Os campos também #}
+            {# servem para corrigir uma linha da tabela (botão ✎). #}
             <div class="teste-grade teste-entrada">
+                <div class="form-field form-campo-largo equipe-busca">
+                    <label for="responsavel-busca">Buscar pessoa cadastrada</label>
+                    <input id="responsavel-busca" class="form-control" type="search" autocomplete="off"
+                           placeholder="Nome, CPF ou passaporte para reaproveitar"
+                           data-url="{{ url_for('search_responsibles') }}" aria-controls="responsavel-resultados">
+                    <ul id="responsavel-resultados" class="equipe-lista teste-resultados"
+                        aria-label="Pessoas encontradas"></ul>
+                    <p id="responsavel-status" class="equipe-status" role="status"></p>
+                </div>
                 <div class="form-field">
                     <label for="responsavel-nome">Nome</label>
                     <input id="responsavel-nome" class="form-control" type="text" maxlength="200" autocomplete="off">
@@ -179,9 +236,7 @@
                 </div>
                 <div class="form-campo-largo teste-linha-direita acoes">
                     <p id="responsavel-erro" class="teste-erro" role="alert"></p>
-                    {# Só existe para pessoa física: copia o nome e o CPF da entidade. O JS do #}
-                    {# formulário o mostra quando o perfil marcado é PF. #}
-                    <button type="button" id="responsavel-propria" class="btn btn-secondary" hidden>O responsável é a própria entidade</button>
+                    <button type="button" id="responsavel-cancelar" class="btn btn-secondary" hidden>Cancelar alteração</button>
                     <button type="button" id="responsavel-adicionar" class="btn btn-secondary">Adicionar responsável</button>
                 </div>
             </div>
@@ -198,29 +253,20 @@
                 </thead>
                 <tbody id="responsaveis-lista">
                     <tr class="teste-emissoes-vazio"><td colspan="5">Nenhum responsável informado.</td></tr>
-                    {% for person in responsibles %}
-                    <tr data-responsavel data-vinculado>
-                        <td>{{ person.name }}</td>
-                        <td>{{ person.document }}{% if person.foreign %} (passaporte){% endif %}</td>
-                        <td>{{ person.email }}</td>
-                        <td>{{ person.phone }}</td>
-                        <td>já vinculado</td>
-                    </tr>
+                    {# Após erro, os vinculados voltam com o que o fiscal corrigiu (form); os #}
+                    {# demais vinculados vêm do banco. #}
+                    {% set linked_ids = responsibles | map(attribute="id") | map("string") | list %}
+                    {% for person in responsibles if (person.id | string) not in form.responsible_ids %}
+                    {{ responsible_row(person.id, person.name, person.document, person.foreign, person.email, person.phone, true) }}
                     {% endfor %}
                     {% for name in form.responsible_names %}
                     {% set index = loop.index0 %}
+                    {% set person_id = form.responsible_ids[index] if index < form.responsible_ids | length else '' %}
                     {% set document = form.responsible_documents[index] if index < form.responsible_documents | length else '' %}
                     {% set foreign = form.responsible_foreign[index] if index < form.responsible_foreign | length else '0' %}
                     {% set phone = form.responsible_phones[index] if index < form.responsible_phones | length else '' %}
                     {% set email = form.responsible_emails[index] if index < form.responsible_emails | length else '' %}
-                    <tr data-responsavel>
-                        <td>{{ name }}<input type="hidden" name="responsible_names" value="{{ name }}"></td>
-                        <td>{{ document }}{% if foreign == "1" %} (passaporte){% endif %}<input type="hidden" name="responsible_documents" value="{{ document }}"><input type="hidden" name="responsible_foreign" value="{{ foreign }}"></td>
-                        <td>{{ email }}<input type="hidden" name="responsible_emails" value="{{ email }}"></td>
-                        <td>{{ phone }}<input type="hidden" name="responsible_phones" value="{{ phone }}"></td>
-                        <td><button type="button" class="teste-remover" aria-label="Remover responsável {{ name }}"
-                                    title="Remover responsável {{ name }}">×</button></td>
-                    </tr>
+                    {{ responsible_row(person_id, name, document, foreign == "1", email, phone, person_id in linked_ids) }}
                     {% endfor %}
                 </tbody>
             </table>
@@ -236,6 +282,7 @@
             <div class="form-field">
                 <label for="tipo-equipamento">Tipo <span class="obrigatorio">*</span></label>
                 {# Lista fixa de TB_TIPO_EQUIPAMENTO; "Outros" abre o campo abaixo. #}
+                <div class="select-shell">
                 <select id="tipo-equipamento" name="equipment_type" class="form-control" required>
                     <option value="">Selecione o tipo</option>
                     {% for item in options.equipment_types %}
@@ -245,6 +292,7 @@
                     </option>
                     {% endfor %}
                 </select>
+                </div>
             </div>
             <div class="form-field">
                 <label for="quantidade-equipamento">Quantidade <span class="obrigatorio">*</span></label>
@@ -461,4 +509,4 @@
     </div>
     {% endif %}
 </form>
-<script src="{{ url_for('forms_static', path='js/tagging-form-8.js') }}" defer></script>
+<script src="{{ url_for('forms_static', path='js/tagging-form-10.js') }}" defer></script>

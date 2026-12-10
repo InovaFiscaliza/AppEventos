@@ -45,6 +45,8 @@ _DOCUMENT_FORMATS = {
     "PJ": ("CNPJ", re.compile(r"[0-9A-Z]{12}[0-9]{2}")),
 }
 # Pontuação aceita na digitação do CPF/CNPJ e removida antes de gravar.
+# Perfil de entidade em que a própria pessoa é a responsável (CO_PERFIL).
+_PERSON_PROFILE = "PF"
 _DOCUMENT_PUNCTUATION = re.compile(r"[.\-/\s]")
 _LABEL = re.compile(r"[0-9]+")
 
@@ -169,9 +171,12 @@ class TaggingRegistration:
         )
         fiscal_ids = self._validate_fiscais(data.fiscal_ids, team)
         entity_id, entity = self._validate_entity(data, options, handler)
-        responsible_ids, responsibles = self._validate_responsibles(
-            data, event_id, entity_id, handler
-        )
+        if entity.profile == _PERSON_PROFILE:
+            responsibles = self._validate_own_responsible(data, entity)
+        else:
+            responsibles = self._validate_responsibles(
+                data, event_id, entity_id, handler
+            )
         type_approved = self._choice(
             data.type_approved, {"0", "1"}, "Informe se o equipamento é homologado."
         )
@@ -228,8 +233,7 @@ class TaggingRegistration:
         return TaggingRecord(
             test=test,
             entity_id=entity_id,
-            entity=entity,
-            responsible_ids=responsible_ids,
+            entity=None if entity_id is not None else entity,
             responsibles=responsibles,
             frequencies=self._validate_frequencies(data, options),
             labels=labels,
@@ -341,7 +345,7 @@ class TaggingRegistration:
         data: TaggingFormData,
         options: Mapping[str, list[DbRow]],
         handler: TaggingHandler,
-    ) -> tuple[int | None, Entity | None]:
+    ) -> tuple[int | None, Entity]:
         """Confere a entidade escolhida na busca ou os dados da nova.
 
         Uma entidade nova não pode repetir o CPF/CNPJ de outra do mesmo perfil:
@@ -355,8 +359,8 @@ class TaggingRegistration:
             handler (TaggingHandler): Handler para ler entidades.
 
         Returns:
-            tuple[int | None, Entity | None]: ID da entidade escolhida, ou
-                None e a entidade nova.
+            tuple[int | None, Entity]: ID da entidade escolhida (None se for
+                nova) e seus dados; da escolhida, como estão no banco.
 
         Raises:
             TaggingError: Se a entidade não existir ou algum dado for inválido.
@@ -366,14 +370,18 @@ class TaggingRegistration:
                 entity_id = int(data.entity_id)
             except ValueError as error:
                 raise TaggingError("A entidade escolhida é inválida.") from error
-            if (
-                not 0 < entity_id <= _MAX_INTEGER
-                or handler.get_entity(entity_id) is None
-            ):
+            row = None
+            if 0 < entity_id <= _MAX_INTEGER:
+                row = handler.get_entity(entity_id)
+            if row is None:
                 raise TaggingError(
                     "A entidade escolhida não existe mais. Busque-a novamente."
                 )
-            return entity_id, None
+            return entity_id, Entity(
+                profile=row["CO_PERFIL"],
+                name=row["NO_ENTIDADE"],
+                document=row["CO_DOCUMENTO"],
+            )
 
         profile = self._choice(
             data.entity_profile,
@@ -396,17 +404,51 @@ class TaggingRegistration:
                 )
         return None, Entity(profile=profile, name=name, document=document)
 
+    def _validate_own_responsible(
+        self, data: TaggingFormData, entity: Entity
+    ) -> tuple[Responsible, ...]:
+        """Monta o responsável da entidade pessoa física: ela mesma.
+
+        Nome e CPF vêm da entidade; o contato, de `own_phone` e `own_email`.
+        As listas `responsible_*` são ignoradas. Se a pessoa já estiver
+        cadastrada (o CPF a identifica), o contato informado atualiza o dela.
+
+        Args:
+            data (TaggingFormData): Valores recebidos.
+            entity (Entity): Dados da entidade, nova ou escolhida.
+
+        Returns:
+            tuple[Responsible, ...]: A própria pessoa.
+
+        Raises:
+            TaggingError: Se faltar o CPF ou o contato for inválido.
+        """
+        if not entity.document:
+            raise TaggingError(
+                f"Informe o CPF de {entity.name}: na pessoa física, "
+                "ela mesma é a responsável."
+            )
+        phone, email = self._validate_contact(
+            data.own_phone, data.own_email, entity.name
+        )
+        return (
+            Responsible(
+                name=entity.name, document=entity.document, phone=phone, email=email
+            ),
+        )
+
     def _validate_responsibles(
         self,
         data: TaggingFormData,
         event_id: int,
         entity_id: int | None,
         handler: TaggingHandler,
-    ) -> tuple[tuple[int, ...], tuple[Responsible, ...]]:
-        """Confere os responsáveis escolhidos e os novos.
+    ) -> tuple[Responsible, ...]:
+        """Confere a lista de responsáveis: pessoas já cadastradas e novas.
 
-        A entidade precisa de ao menos um responsável no evento: um já
-        vinculado (entidade cadastrada), um escolhido ou um novo.
+        A entidade precisa de ao menos um responsável no evento: um da lista
+        ou um já vinculado (entidade cadastrada). A mesma pessoa não pode
+        aparecer duas vezes, nem pelo ID nem pelo documento.
 
         Args:
             data (TaggingFormData): Valores recebidos.
@@ -415,27 +457,14 @@ class TaggingRegistration:
             handler (TaggingHandler): Handler para ler responsáveis.
 
         Returns:
-            tuple[tuple[int, ...], tuple[Responsible, ...]]: IDs das pessoas já
-                cadastradas e as pessoas novas.
+            tuple[Responsible, ...]: Responsáveis validados, com `id` os já
+                cadastrados.
 
         Raises:
             TaggingError: Se faltar responsável ou algum dado for inválido.
         """
-        try:
-            ids = tuple(dict.fromkeys(int(value) for value in data.responsible_ids))
-        except ValueError as error:
-            raise TaggingError("Um dos responsáveis escolhidos é inválido.") from error
-        for responsible_id in ids:
-            if (
-                not 0 < responsible_id <= _MAX_INTEGER
-                or handler.get_responsible(responsible_id) is None
-            ):
-                raise TaggingError(
-                    "Um dos responsáveis escolhidos não existe mais. "
-                    "Recarregue a página."
-                )
-
         rows = (
+            data.responsible_ids,
             data.responsible_names,
             data.responsible_documents,
             data.responsible_foreign,
@@ -447,8 +476,17 @@ class TaggingRegistration:
                 "Os responsáveis chegaram incompletos. Adicione-os novamente."
             )
         people: list[Responsible] = []
-        for name, document, foreign, phone, email in zip(*rows):
-            person = self._validate_responsible(name, document, foreign, phone, email)
+        for person_id, name, document, foreign, phone, email in zip(*rows):
+            if person_id.strip():
+                person = self._validate_known_responsible(
+                    person_id, name, phone, email, handler
+                )
+            else:
+                person = self._validate_responsible(
+                    name, document, foreign, phone, email
+                )
+            if person.id is not None and any(item.id == person.id for item in people):
+                raise TaggingError(f"{person.name} foi informado duas vezes.")
             if person.document and any(
                 (item.document, item.foreign) == (person.document, person.foreign)
                 for item in people
@@ -458,14 +496,60 @@ class TaggingRegistration:
                 )
             people.append(person)
 
-        linked = (
-            handler.list_responsibles(event_id, entity_id)
-            if entity_id is not None
-            else []
-        )
-        if not (ids or people or linked):
+        if not people and (
+            entity_id is None or not handler.list_responsibles(event_id, entity_id)
+        ):
             raise TaggingError("Informe ao menos um responsável pela entidade.")
-        return ids, tuple(people)
+        return tuple(people)
+
+    def _validate_known_responsible(
+        self,
+        person_id: str,
+        name: str,
+        phone: str,
+        email: str,
+        handler: TaggingHandler,
+    ) -> Responsible:
+        """Confere uma pessoa já cadastrada, com nome e contato corrigidos.
+
+        O documento não muda: é o que identifica a pessoa, e vem do banco.
+
+        Args:
+            person_id (str): ID_RESPONSAVEL recebido.
+            name (str): Nome, talvez corrigido.
+            phone (str): Telefone, talvez corrigido.
+            email (str): E-mail, talvez corrigido.
+            handler (TaggingHandler): Handler para ler a pessoa.
+
+        Returns:
+            Responsible: Pessoa com `id`, documento do banco e dados recebidos.
+
+        Raises:
+            TaggingError: Se a pessoa não existir ou algum dado for inválido.
+        """
+        try:
+            number = int(person_id)
+        except ValueError as error:
+            raise TaggingError("Um dos responsáveis escolhidos é inválido.") from error
+        row = None
+        if 0 < number <= _MAX_INTEGER:
+            row = handler.get_responsible(number)
+        if row is None:
+            raise TaggingError(
+                "Um dos responsáveis escolhidos não existe mais. Recarregue a página."
+            )
+        text = self._required(
+            name, "Informe o nome do responsável.", MAX_ENTITY_NAME_LENGTH
+        )
+        phone_text, address = self._validate_contact(phone, email, text)
+        return Responsible(
+            name=text,
+            document=row["CO_DOCUMENTO"],
+            foreign=row["IC_ESTRANGEIRO"],
+            phone=phone_text,
+            email=address,
+            id=number,
+        )
 
     def _validate_responsible(
         self, name: str, document: str, foreign: str, phone: str, email: str
@@ -503,16 +587,35 @@ class TaggingRegistration:
             code = self._validate_document(document, "PF")
             if code is None:
                 raise TaggingError(f"Informe o CPF de {text}.")
-        address = self._optional(email, "O e-mail", MAX_EMAIL_LENGTH)
-        if address and not _EMAIL.fullmatch(address):
-            raise TaggingError(f"Informe um e-mail válido para {text}.")
+        phone_text, address = self._validate_contact(phone, email, text)
         return Responsible(
             name=text,
             document=code,
             foreign=int(is_foreign),
-            phone=self._optional(phone, "O telefone", MAX_PHONE_LENGTH),
+            phone=phone_text,
             email=address,
         )
+
+    def _validate_contact(
+        self, phone: str, email: str, name: str
+    ) -> tuple[str | None, str | None]:
+        """Confere o telefone e o e-mail de um responsável; ambos opcionais.
+
+        Args:
+            phone (str): Telefone.
+            email (str): E-mail.
+            name (str): Nome do responsável, para a mensagem de erro.
+
+        Returns:
+            tuple[str | None, str | None]: Telefone e e-mail, None se vazios.
+
+        Raises:
+            TaggingError: Se o e-mail for inválido ou algum valor longo demais.
+        """
+        address = self._optional(email, "O e-mail", MAX_EMAIL_LENGTH)
+        if address and not _EMAIL.fullmatch(address):
+            raise TaggingError(f"Informe um e-mail válido para {name}.")
+        return self._optional(phone, "O telefone", MAX_PHONE_LENGTH), address
 
     def _validate_document(self, value: str, profile: str) -> str | None:
         """Confere o CPF (PF) ou o CNPJ (PJ); documento estrangeiro é livre.

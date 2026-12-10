@@ -28,7 +28,7 @@ class TaggingFormData(BaseModel):
     Os nomes dos campos são os atributos `name` do formulário. Listas paralelas
     andam juntas, o item N de cada uma formando o registro N: as emissões
     (`frequencies`, `bandwidths`, `application_type_ids`) e os responsáveis
-    novos (`responsible_names` e as demais `responsible_*`).
+    (`responsible_ids`, `responsible_names` e as demais `responsible_*`).
 
     A permissão não vem do formulário: é a do lote em que as etiquetas caem.
 
@@ -40,13 +40,18 @@ class TaggingFormData(BaseModel):
         entity_profile (str): Perfil da nova entidade (CO_PERFIL).
         entity_name (str): Nome ou razão social da nova entidade.
         entity_document (str): CPF, CNPJ ou documento estrangeiro.
-        responsible_ids (list[str]): Pessoas já cadastradas a vincular à
-            entidade no evento.
-        responsible_names (list[str]): Nomes dos responsáveis novos.
+        responsible_ids (list[str]): ID_RESPONSAVEL de cada responsável da
+            lista, vazio para pessoa nova. Pessoa já cadastrada (da busca ou
+            já vinculada) tem nome e contato atualizados; o documento é o do
+            banco.
+        responsible_names (list[str]): Nomes dos responsáveis.
         responsible_documents (list[str]): CPF, ou documento estrangeiro.
         responsible_foreign (list[str]): 1 se o documento é estrangeiro, 0 se CPF.
         responsible_phones (list[str]): Telefones.
         responsible_emails (list[str]): E-mails.
+        own_phone (str): Telefone da entidade pessoa física, que é a própria
+            responsável; as listas `responsible_*` não valem para ela.
+        own_email (str): E-mail da entidade pessoa física.
         equipment_type (str): Código do tipo de equipamento (CO_TIPO_EQUIPAMENTO).
         equipment_type_other (str): Tipo digitado quando o código é "OUTROS".
         quantity (str): Quantidade de equipamentos.
@@ -78,6 +83,8 @@ class TaggingFormData(BaseModel):
     responsible_foreign: list[str] = []
     responsible_phones: list[str] = []
     responsible_emails: list[str] = []
+    own_phone: str = ""
+    own_email: str = ""
     equipment_type: str = ""
     equipment_type_other: str = ""
     quantity: str = "1"
@@ -152,7 +159,10 @@ class Entity:
 
 @dataclass(frozen=True)
 class Responsible:
-    """Pessoa nova que representa a entidade no evento (TB_RESPONSAVEL).
+    """Pessoa que representa a entidade no evento (TB_RESPONSAVEL).
+
+    Com `id`, é uma pessoa já cadastrada cujos nome e contato podem ter sido
+    corrigidos; sem `id`, uma pessoa nova (ou já cadastrada com o mesmo CPF).
 
     Args:
         name (str): NO_RESPONSAVEL.
@@ -161,6 +171,7 @@ class Responsible:
         foreign (int): IC_ESTRANGEIRO, 1 se o documento é estrangeiro.
         phone (str | None): CO_TELEFONE.
         email (str | None): ED_EMAIL.
+        id (int | None): ID_RESPONSAVEL da pessoa já cadastrada, ou None.
 
     Returns:
         Responsible: Responsável validado.
@@ -174,6 +185,7 @@ class Responsible:
     foreign: int = 0
     phone: str | None = None
     email: str | None = None
+    id: int | None = None
 
     def columns(self) -> dict[str, object]:
         """Monta as colunas de TB_RESPONSAVEL.
@@ -383,8 +395,8 @@ class TaggingRecord:
         test (TaggingTest): Linha de TB_TESTE_ETIQUETAGEM.
         entity_id (int | None): Entidade já cadastrada, ou None para gravar `entity`.
         entity (Entity | None): Entidade nova, quando não há `entity_id`.
-        responsible_ids (tuple[int, ...]): Pessoas já cadastradas a vincular.
-        responsibles (tuple[Responsible, ...]): Pessoas novas a gravar e vincular.
+        responsibles (tuple[Responsible, ...]): Pessoas a gravar (novas) ou
+            atualizar (já cadastradas) e vincular.
         frequencies (tuple[TaggingFrequency, ...]): Linhas de
             TB_TESTE_ETIQUETAGEM_FREQUENCIA.
         labels (tuple[TaggingLabel, ...]): Linhas de TB_TESTE_ETIQUETAGEM_ETIQUETA.
@@ -397,7 +409,6 @@ class TaggingRecord:
     test: TaggingTest
     entity_id: int | None = None
     entity: Entity | None = None
-    responsible_ids: tuple[int, ...] = ()
     responsibles: tuple[Responsible, ...] = ()
     frequencies: tuple[TaggingFrequency, ...] = ()
     labels: tuple[TaggingLabel, ...] = ()

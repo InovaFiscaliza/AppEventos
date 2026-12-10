@@ -233,8 +233,8 @@ def tagging_form_values(test: DbRow) -> TaggingFormData:
 
     Returns:
         TaggingFormData: Valores no formato que o formulário envia. Os
-            responsáveis já vinculados não entram: a tela os mostra a partir
-            de tagging_form_data, e só pessoas novas são enviadas.
+            responsáveis já vinculados não entram: a tela os desenha a partir
+            de tagging_form_data, cada um com seus inputs responsible_*.
     """
     frequencies = test["FREQUENCIAS"]
     # TX_OBSERVACAO é um objeto JSON; um teste antigo pode ter só uma string.
