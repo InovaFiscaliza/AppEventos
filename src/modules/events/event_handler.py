@@ -5,6 +5,7 @@ from typing import cast
 
 from src.infra.db_handler import DbRow
 from src.infra.events_db import EventsDb
+from src.modules.events.models import EventGroup
 
 _EVENT_ORDER = (("NO_EVENTO", "ASC"), ("ID_EVENTO", "ASC"))
 # Evento excluído fica gravado com IC_ATIVO = 0 e só aparece na consulta, para leitura.
@@ -91,6 +92,25 @@ class EventHandler(EventsDb):
                 }
             )
         return summaries
+
+    def list_event_groups(self) -> list[EventGroup]:
+        """Lista os grupos de eventos que um evento pode integrar.
+
+        Args:
+            None.
+
+        Returns:
+            list[EventGroup]: Grupos em ordem de nome. Pode ser vazia.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        rows = self._select_batch(
+            "TB_GRUPO_EVENTO",
+            columns=("ID_GRUPO_EVENTO", "NO_GRUPO_EVENTO"),
+            order_by=(("NO_GRUPO_EVENTO", "ASC"),),
+        )
+        return [EventGroup.from_row(row) for row in rows]
 
     def get_event(self, event_id: int) -> DbRow | None:
         """Lê um evento com o nome do município e os IDs da equipe.

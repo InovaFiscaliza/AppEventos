@@ -531,7 +531,7 @@ def show_tagging_test(
         return render_page(request, "query/tagging_query.html", context)
     test = _load_tagging_test(test_id, context["work_event"]["ID_EVENTO"])
     data = tagging_form_values(test)
-    form = tagging_form_data(test["ID_EVENTO"], chosen_entity_id(data))
+    form = tagging_form_data(test["ID_EVENTO"], chosen_entity_id(data), test_id)
     context.update(
         _tagging_test_context(
             test, data, form, request.session.get("fiscal_id"), read_only=not edit
@@ -572,7 +572,7 @@ def save_tagging_test(
     event_id = context["work_event"]["ID_EVENTO"]
     test = _load_tagging_test(test_id, event_id)
     # A mesma leitura do banco serve para validar e para reapresentar com erro.
-    form = tagging_form_data(event_id, chosen_entity_id(data))
+    form = tagging_form_data(event_id, chosen_entity_id(data), test_id)
     if form is None:
         raise HTTPException(503, "Não foi possível carregar o formulário.")
     context.update(

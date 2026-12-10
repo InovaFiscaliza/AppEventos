@@ -38,12 +38,22 @@
                 </div>
 
                 <div class="form-field form-campo-largo">
-                    <label for="name">Nome do evento</label>
-                    <input id="name" name="name" class="form-control" type="text"
+                    <label for="name-event">Nome do evento</label>
+                    <input id="name-event" name="name" class="form-control" type="text"
                            maxlength="200" value="{{ name or '' }}" required>
                 </div>
 
-                <div class="form-field form-campo-largo">
+                <div class="form-field">
+                    <label for="in_group">Possui grupo de eventos?</label>
+                    <div class="select-shell">
+                        <select class="form-control" id="in_group" name="in_group">
+                            <option value="0">Não</option>
+                            <option value="1"{% if in_group == '1' %} selected{% endif %}>Sim</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-field">
                     <label for="labeling_test">Possui teste de etiquetagem?</label>
                     <div class="select-shell">
                         <select class="form-control" id="labeling_test" name="labeling_test">
@@ -51,6 +61,23 @@
                             <option value="1"{% if labeling_test == '1' %} selected{% endif %}>Sim</option>
                         </select>
                     </div>
+                </div>
+
+                <div id="campo-grupo-evento" class="form-field form-campo-largo evento-grupo"
+                     {%- if in_group != '1' %} hidden{% endif %}>
+                    <label for="event_group_id">Grupo de eventos</label>
+                    <div class="select-shell">
+                        <select class="form-control" id="event_group_id" name="event_group_id">
+                            <option value="">Selecione o grupo</option>
+                            {% for group in event_groups %}
+                            <option value="{{ group.id }}"
+                                    {%- if event_group_id == group.id | string %} selected{% endif %}>{{ group.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% if not event_groups %}
+                    <p class="equipe-status">Nenhum grupo cadastrado. Peça a um administrador para cadastrá-lo.</p>
+                    {% endif %}
                 </div>
             </div>
         </fieldset>
@@ -129,7 +156,7 @@
                            autocomplete="off" placeholder="Digite o nome para adicionar"
                            aria-controls="resultados-fiscais-evento">
                     <p id="status-busca-fiscais" class="equipe-status" role="status"></p>
-                    <ul id="resultados-fiscais-evento" class="equipe-lista" aria-label="Resultados da busca"></ul>
+                    <ul id="resultados-fiscais-evento" class="equipe-lista equipe-resultados" aria-label="Resultados da busca"></ul>
                 </div>
             </div>
 
@@ -259,8 +286,8 @@
       href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
       crossorigin="anonymous">
-<script defer
+<script data-cfasync="false" defer
         src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin="anonymous"></script>
-<script defer src="{{ url_for('forms_static', path='js/event.js') }}?v=17"></script>
+<script data-cfasync="false" defer src="{{ url_for('forms_static', path='js/event-form.js') }}?v=1"></script>

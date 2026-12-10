@@ -15,8 +15,9 @@ from psycopg.pq import DiagnosticField, TransactionStatus
 from src.main import app
 from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_access import EventAccess
+from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
-from src.modules.events.models import EventPermissions
+from src.modules.events.models import EventGroup, EventPermissions
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.web.registration import router as registration
 
@@ -42,6 +43,11 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             {"ID_FISCAL": 7, "NO_FISCAL": "Fiscal de teste"},
             {"ID_FISCAL": 8, "NO_FISCAL": "Fiscal da equipe"},
         ],
+    )
+    monkeypatch.setattr(
+        EventHandler,
+        "list_event_groups",
+        lambda self: [EventGroup(id=3, name="Copa do Mundo")],
     )
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", lambda self, profile: FISCAL_ID)
     access = EventPermissions({"fiscal": "Fiscal"}, "fiscal", {}, [])
@@ -132,7 +138,7 @@ def test_new_event_form(client: TestClient) -> None:
     response = client.get("/cadastro/evento")
 
     assert response.status_code == 200
-    assert 'id="name"' in response.text
+    assert 'id="name-event"' in response.text
     assert 'id="start_date"' in response.text
     assert 'id="end_date"' in response.text
     assert '<option value="7">' in response.text
@@ -166,7 +172,7 @@ def test_registration_module_navigates_between_options(client: TestClient) -> No
     for option in options:
         page = client.get(f"/cadastro/{option}")
         assert page.status_code == 200
-        assert ('id="name"' in page.text) == (option == "evento")
+        assert ('id="name-event"' in page.text) == (option == "evento")
     # Sem evento selecionado no topo, só Evento é link; os demais ficam bloqueados.
     page = " ".join(client.get("/cadastro/evento").text.split())
     assert 'href="http://testserver/cadastro/evento" aria-current="page"' in page
@@ -515,7 +521,7 @@ def test_lookup_and_save_validated_action(
     assert response.status_code == 303
     assert fetch_action.call_args_list == [call(248368), call(248368)]
     cursor = connection.cursor.return_value.__enter__.return_value
-    assert cursor.execute.call_args.args[1][-2:] == (248368, "ACAO_2026_00162")
+    assert cursor.execute.call_args.args[1][-3:-1] == (248368, "ACAO_2026_00162")
     assert cursor.executemany.call_args.args[1] == [(42, 7, 1), (42, 8, 0)]
 
 
@@ -1226,3 +1232,89 @@ def test_form_reports_fiscais_failure(
 
     assert response.status_code == 503
     assert "Não foi possível carregar o formulário" in response.text
+
+
+def test_form_offers_event_groups(client: TestClient) -> None:
+    """O formulário começa com a lista de grupos oculta."""
+    page = " ".join(client.get("/cadastro/evento").text.split())
+
+    assert '<label for="in_group">Possui grupo de eventos?</label>' in page
+    assert '<select class="form-control" id="in_group" name="in_group">' in page
+    assert (
+        '<div id="campo-grupo-evento" class="form-field form-campo-largo evento-grupo" hidden>'
+        in page
+    )
+    assert '<option value="3">Copa do Mundo</option>' in page
+
+
+def test_save_event_in_group(
+    client: TestClient, connection: MagicMock, action: dict
+) -> None:
+    """O evento marcado como parte de um grupo grava o grupo escolhido."""
+    response = client.post(
+        "/cadastro/evento",
+        data={
+            **REQUIRED,
+            "name": "Copa do Mundo - Rio",
+            "in_group": "1",
+            "event_group_id": "3",
+            **action,
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    cursor = connection.cursor.return_value.__enter__.return_value
+    query, params = cursor.execute.call_args.args
+    assert '"ID_GRUPO_EVENTO"' in query.as_string()
+    assert params[-1] == 3
+
+
+@pytest.mark.parametrize(
+    ("group", "message"),
+    [
+        ({"in_group": "1"}, "Selecione o grupo de eventos."),
+        ({"in_group": "1", "event_group_id": "abc"}, "grupo"),
+    ],
+)
+def test_group_is_required_when_event_is_in_group(
+    client: TestClient,
+    connection: MagicMock,
+    action: dict,
+    group: dict,
+    message: str,
+) -> None:
+    """Responder Sim sem escolher um grupo válido não grava o evento."""
+    response = client.post(
+        "/cadastro/evento",
+        data={**REQUIRED, "name": "Evento", **group, **action},
+    )
+
+    assert response.status_code == 400
+    assert message in response.text
+    assert (
+        '<div id="campo-grupo-evento" class="form-field form-campo-largo evento-grupo">'
+        in " ".join(response.text.split())
+    )
+    connection.cursor.assert_not_called()
+
+
+def test_event_outside_group_ignores_selected_group(
+    client: TestClient, connection: MagicMock, action: dict
+) -> None:
+    """Com a resposta Não, um grupo que ficou selecionado não é gravado."""
+    response = client.post(
+        "/cadastro/evento",
+        data={
+            **REQUIRED,
+            "name": "Evento",
+            "in_group": "0",
+            "event_group_id": "3",
+            **action,
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    cursor = connection.cursor.return_value.__enter__.return_value
+    assert cursor.execute.call_args.args[1][-1] is None

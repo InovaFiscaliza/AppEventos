@@ -27,6 +27,13 @@ _REMOVED_FISCAL_ERRORS = {
     "FK_TB_EVENTO_FISCAL_TB_FISCAL": (
         "Um dos fiscais da equipe não está mais disponível."
     ),
+    "FK_TB_EVENTO_TB_GRUPO_EVENTO": (
+        "O grupo de eventos escolhido não está mais disponível."
+    ),
+    # Um lote de etiquetas de sede amarra o evento ao grupo do lote.
+    "FK_TB_LOTE_ETIQUETA_TB_EVENTO_GRUPO": (
+        "O evento já tem lote de etiquetas do grupo atual e não pode trocar de grupo."
+    ),
 }
 # Índice único que garante um evento por ação de inspeção.
 _UNIQUE_ACTION_INDEX = "IX_TB_EVENTO_03"
@@ -284,6 +291,7 @@ class EventRegistration:
         if responsible is None and new_team[0] is None:
             raise RegistrationError("Selecione o fiscal responsável.")
         labeling_test = self._validate_labeling_test(data.labeling_test)
+        group_id = self._validate_group(data.in_group, data.event_group_id)
 
         # As consultas externas só ocorrem depois que os campos locais são válidos.
         location, municipality = self._locate_event(data, current)
@@ -314,6 +322,7 @@ class EventRegistration:
             "TX_OBSERVACAO": data.notes or None,
             "CO_ACAO_INSPECAO": action_code,
             "TX_ACAO_INSPECAO": action_text,
+            "ID_GRUPO_EVENTO": group_id,
         }
         return columns, team, new_team, municipality
 
@@ -477,6 +486,30 @@ class EventRegistration:
         if flag not in ("0", "1"):
             raise RegistrationError("Informe se o evento possui teste de etiquetagem.")
         return int(flag)
+
+    def _validate_group(self, in_group: str, group_id: str) -> int | None:
+        """Valida se o evento faz parte de um grupo de eventos, e de qual.
+
+        Um grupo removido nesse meio tempo é recusado pela chave estrangeira
+        na gravação.
+
+        Args:
+            in_group (str): "1" se o evento faz parte de um grupo, "0" se não.
+            group_id (str): ID_GRUPO_EVENTO escolhido; ignorado com "0".
+
+        Returns:
+            int | None: ID_GRUPO_EVENTO, ou None para evento isolado.
+
+        Raises:
+            RegistrationError: Se a resposta for inválida ou faltar o grupo.
+        """
+        if in_group not in ("0", "1"):
+            raise RegistrationError("Informe se o evento faz parte de um grupo.")
+        if in_group == "0":
+            return None
+        if not group_id.strip():
+            raise RegistrationError("Selecione o grupo de eventos.")
+        return self._parse_id(group_id, "Selecione um grupo de eventos válido.")
 
     def _locate_event(
         self, data: EventFormData, current: DbRow | None

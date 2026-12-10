@@ -1,7 +1,7 @@
 /* CSS compartilhado por todas as páginas, carregado depois dos temas do OutSystems.
    Aqui ficam os componentes usados em mais de um menu (Cadastro, Consulta) ou em
    mais de um formulário. O que é exclusivo de uma área fica no CSS dela
-   (forms.css, query.css).
+   (registration-forms-12.css, query.css).
 
    Seções, na ordem em que aparecem na tela:
    1. Fontes

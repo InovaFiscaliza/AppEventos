@@ -42,6 +42,7 @@ class InMemoryDb:
                 "CO_MUNICIPIO_IBGE": 2408102,
                 "ID_FISCAL_RESPONSAVEL": 7,
                 "IC_TESTE_ETIQUETAGEM": 1,
+                "ID_GRUPO_EVENTO": None,
                 "TX_OBSERVACAO": None,
                 "CO_ACAO_INSPECAO": 248368,
                 "TX_ACAO_INSPECAO": "ACAO_2026_00162",
@@ -87,6 +88,9 @@ class InMemoryDb:
                 for e in events.values()
                 if e["CO_ACAO_INSPECAO"] == where["CO_ACAO_INSPECAO"]
             ]
+        if table == "TB_GRUPO_EVENTO":
+            # A lista de grupos do formulário também é uma leitura avulsa.
+            return [{"ID_GRUPO_EVENTO": 3, "NO_GRUPO_EVENTO": "Copa do Mundo"}]
         assert self.in_transaction
         if not where:
             return [dict(e) for e in events.values()]
@@ -834,7 +838,10 @@ def test_work_event_blocks_new_event(login) -> None:
     )
     assert 'href="http://testserver/cadastro/evento"' not in menu
     page = client.get("/cadastro/evento").text
-    assert 'id="name"' not in page and "Limpar seleção e cadastrar novo evento" in page
+    assert (
+        'id="name-event"' not in page
+        and "Limpar seleção e cadastrar novo evento" in page
+    )
 
     response = client.post(
         "/contexto",
@@ -842,7 +849,7 @@ def test_work_event_blocks_new_event(login) -> None:
         follow_redirects=False,
     )
     assert response.headers["location"] == "http://testserver/cadastro/evento"
-    assert 'id="name"' in client.get("/cadastro/evento").text
+    assert 'id="name-event"' in client.get("/cadastro/evento").text
 
 
 def test_query_home_opens_work_event(login) -> None:

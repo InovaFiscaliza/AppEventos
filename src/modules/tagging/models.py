@@ -5,24 +5,32 @@ from datetime import datetime
 from decimal import Decimal
 from typing import ClassVar
 
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 # Limites das colunas do banco, repetidos no formulário.
-MAX_LOCATION_LENGTH = 200  # DE_LOCAL
-MAX_ENTITY_NAME_LENGTH = 200  # NO_ENTIDADE e NO_RESPONSAVEL_CONTATO
-MAX_DOCUMENT_LENGTH = 20  # CO_CPF_CNPJ
-MAX_PHONE_LENGTH = 30  # CO_TELEFONE
-MAX_EMAIL_LENGTH = 254  # ED_EMAIL
-MAX_LABEL_LENGTH = 30  # CO_ETIQUETA
-MAX_DESCRIPTION_LENGTH = 100  # DE_TIPO_EQUIPAMENTO
+MAX_LOCATION_LENGTH         = 200       # DE_LOCAL
+MAX_ENTITY_NAME_LENGTH      = 200       # NO_ENTIDADE e NO_RESPONSAVEL
+MAX_DOCUMENT_LENGTH         = 20        # CO_DOCUMENTO da entidade e do responsável
+MAX_PHONE_LENGTH            = 30        # CO_TELEFONE do responsável
+MAX_EMAIL_LENGTH            = 254       # ED_EMAIL do responsável
+MAX_LABEL_LENGTH            = 30        # CO_ETIQUETA
+MAX_OTHER_EQUIPMENT_LENGTH  = 100       # "tpEquipamento" em TX_OBSERVACAO
+MAX_APPROVAL_NUMBER_LENGTH  = 30        # "codHomologacao" em TX_OBSERVACAO
+
+# Tipo de equipamento que pede a descrição digitada (CO_TIPO_EQUIPAMENTO).
+OTHER_EQUIPMENT_TYPE = "OUTROS"
 
 
 class TaggingFormData(BaseModel):
     """Agrupa os valores recebidos do formulário de teste e etiquetagem.
 
-    Os nomes dos campos são os atributos `name` do formulário. As listas de
-    emissões (`frequencies`, `bandwidth_ids`, `application_type_ids`) andam juntas:
-    o item N de cada uma forma a emissão N.
+    Os nomes dos campos são os atributos `name` do formulário. Listas paralelas
+    andam juntas, o item N de cada uma formando o registro N: as emissões
+    (`frequencies`, `bandwidths`, `application_type_ids`) e os responsáveis
+    novos (`responsible_names` e as demais `responsible_*`).
+
+    A permissão não vem do formulário: é a do lote em que as etiquetas caem.
 
     Args:
         opened_at (str): Momento de abertura do formulário, em ISO 8601.
@@ -32,17 +40,24 @@ class TaggingFormData(BaseModel):
         entity_profile (str): Perfil da nova entidade (CO_PERFIL).
         entity_name (str): Nome ou razão social da nova entidade.
         entity_document (str): CPF, CNPJ ou documento estrangeiro.
-        entity_contact (str): Responsável pelo contato.
-        entity_phone (str): Telefone.
-        entity_email (str): E-mail.
-        equipment_type (str): Descrição do tipo de equipamento.
+        responsible_ids (list[str]): Pessoas já cadastradas a vincular à
+            entidade no evento.
+        responsible_names (list[str]): Nomes dos responsáveis novos.
+        responsible_documents (list[str]): CPF, ou documento estrangeiro.
+        responsible_foreign (list[str]): 1 se o documento é estrangeiro, 0 se CPF.
+        responsible_phones (list[str]): Telefones.
+        responsible_emails (list[str]): E-mails.
+        equipment_type (str): Código do tipo de equipamento (CO_TIPO_EQUIPAMENTO).
+        equipment_type_other (str): Tipo digitado quando o código é "OUTROS".
         quantity (str): Quantidade de equipamentos.
         type_approved (str): 1 se o equipamento é homologado, 0 se não.
+        approval_number (str): Número de homologação, quando homologado.
         license (str): Código da licença.
-        permission (str): Código da permissão da etiqueta.
-        labels (list[str]): Números das etiquetas afixadas.
+        permission (str): Permissão das etiquetas (CO_PERMISSAO); define em
+            quais lotes do evento as etiquetas são procuradas.
+        labels (list[str]): Números das etiquetas afixadas, como impressos.
         frequencies (list[str]): Frequências em MHz.
-        bandwidth_ids (list[str]): Larguras de banda (ID_BW).
+        bandwidths (list[str]): Larguras de banda em kHz, como digitadas.
         application_type_ids (list[str]): Tipos de aplicação (ID_TIPO_APLICACAO).
         notes (str): Observações.
 
@@ -57,17 +72,22 @@ class TaggingFormData(BaseModel):
     entity_profile: str = ""
     entity_name: str = ""
     entity_document: str = ""
-    entity_contact: str = ""
-    entity_phone: str = ""
-    entity_email: str = ""
+    responsible_ids: list[str] = []
+    responsible_names: list[str] = []
+    responsible_documents: list[str] = []
+    responsible_foreign: list[str] = []
+    responsible_phones: list[str] = []
+    responsible_emails: list[str] = []
     equipment_type: str = ""
+    equipment_type_other: str = ""
     quantity: str = "1"
     type_approved: str = "0"
+    approval_number: str = ""
     license: str = ""
     permission: str = ""
     labels: list[str] = []
     frequencies: list[str] = []
-    bandwidth_ids: list[str] = []
+    bandwidths: list[str] = []
     application_type_ids: list[str] = []
     notes: str = ""
 
@@ -96,13 +116,13 @@ class TaggingError(ValueError):
 class Entity:
     """Entidade nova, dona do equipamento (TB_ENTIDADE).
 
+    A entidade não guarda dados de contato: quem a representa em cada evento
+    fica em TB_RESPONSAVEL, ligado por TB_RESPONSAVEL_VINCULO.
+
     Args:
-        profile (str): CO_PERFIL.
+        profile (str): CO_PERFIL (PF, PJ ou ESTRANGEIRO).
         name (str): NO_ENTIDADE.
-        document (str | None): CO_CPF_CNPJ, só dígitos para CPF/CNPJ.
-        contact (str | None): NO_RESPONSAVEL_CONTATO.
-        phone (str | None): CO_TELEFONE.
-        email (str | None): ED_EMAIL.
+        document (str | None): CO_DOCUMENTO; sem pontuação para CPF/CNPJ.
 
     Returns:
         Entity: Entidade validada.
@@ -113,9 +133,6 @@ class Entity:
     profile: str
     name: str
     document: str | None = None
-    contact: str | None = None
-    phone: str | None = None
-    email: str | None = None
 
     def columns(self) -> dict[str, object]:
         """Monta as colunas de TB_ENTIDADE.
@@ -129,8 +146,48 @@ class Entity:
         return {
             "CO_PERFIL": self.profile,
             "NO_ENTIDADE": self.name,
-            "CO_CPF_CNPJ": self.document,
-            "NO_RESPONSAVEL_CONTATO": self.contact,
+            "CO_DOCUMENTO": self.document,
+        }
+
+
+@dataclass(frozen=True)
+class Responsible:
+    """Pessoa nova que representa a entidade no evento (TB_RESPONSAVEL).
+
+    Args:
+        name (str): NO_RESPONSAVEL.
+        document (str | None): CO_DOCUMENTO; CPF sem pontuação, ou passaporte
+            ou outra identificação quando `foreign` é 1.
+        foreign (int): IC_ESTRANGEIRO, 1 se o documento é estrangeiro.
+        phone (str | None): CO_TELEFONE.
+        email (str | None): ED_EMAIL.
+
+    Returns:
+        Responsible: Responsável validado.
+    """
+
+    TABLE: ClassVar[str] = "TB_RESPONSAVEL"
+    LINK_TABLE: ClassVar[str] = "TB_RESPONSAVEL_VINCULO"
+
+    name: str
+    document: str | None = None
+    foreign: int = 0
+    phone: str | None = None
+    email: str | None = None
+
+    def columns(self) -> dict[str, object]:
+        """Monta as colunas de TB_RESPONSAVEL.
+
+        Args:
+            None.
+
+        Returns:
+            dict[str, object]: Colunas e valores; ID e DH_CRIACAO vêm do banco.
+        """
+        return {
+            "NO_RESPONSAVEL": self.name,
+            "CO_DOCUMENTO": self.document,
+            "IC_ESTRANGEIRO": self.foreign,
             "CO_TELEFONE": self.phone,
             "ED_EMAIL": self.email,
         }
@@ -140,18 +197,20 @@ class Entity:
 class TaggingTest:
     """Dados próprios do teste (TB_TESTE_ETIQUETAGEM).
 
-    O tipo de equipamento chega como descrição; o handler resolve o código
-    (reaproveita o existente ou cria um novo) antes de gravar.
-
     Args:
         event_id (int): ID_EVENTO.
         location (str): DE_LOCAL.
-        equipment_type (str): Descrição do tipo de equipamento.
+        equipment_type (str): CO_TIPO_EQUIPAMENTO.
         quantity (int): QT_EQUIPAMENTO.
         type_approved (int): IC_EQUIPAMENTO_HOMOLOGADO, 0 ou 1.
         license (str): CO_LICENCA.
-        permission (str): CO_PERMISSAO.
-        notes (str | None): TX_OBSERVACAO.
+        permission (str): CO_PERMISSAO, escolhida no formulário; todas as
+            etiquetas vêm de lotes com essa permissão.
+        notes (str | None): Texto livre das observações.
+        approval_number (str | None): Número de homologação, só quando
+            `type_approved` é 1.
+        equipment_type_other (str | None): Tipo digitado, só quando
+            `equipment_type` é "OUTROS".
         created_at (datetime | None): DH_CRIACAO; None usa o padrão do banco.
 
     Returns:
@@ -168,16 +227,17 @@ class TaggingTest:
     license: str
     permission: str
     notes: str | None = None
+    approval_number: str | None = None
+    equipment_type_other: str | None = None
     created_at: datetime | None = None
 
-    def columns(self, entity_id: int, equipment_type_code: str) -> dict[str, object]:
+    def columns(self, entity_id: int) -> dict[str, object]:
         """Monta as colunas editáveis de TB_TESTE_ETIQUETAGEM.
 
         ID_EVENTO e DH_CRIACAO ficam de fora: só são gravados na inclusão.
 
         Args:
             entity_id (int): ID_ENTIDADE escolhida ou recém-criada.
-            equipment_type_code (str): CO_TIPO_EQUIPAMENTO resolvido.
 
         Returns:
             dict[str, object]: Colunas e valores.
@@ -185,13 +245,33 @@ class TaggingTest:
         return {
             "ID_ENTIDADE": entity_id,
             "CO_LICENCA": self.license,
-            "CO_TIPO_EQUIPAMENTO": equipment_type_code,
+            "CO_TIPO_EQUIPAMENTO": self.equipment_type,
             "CO_PERMISSAO": self.permission,
             "DE_LOCAL": self.location,
             "IC_EQUIPAMENTO_HOMOLOGADO": self.type_approved,
             "QT_EQUIPAMENTO": self.quantity,
-            "TX_OBSERVACAO": self.notes,
+            "TX_OBSERVACAO": self.observation(),
         }
+
+    def observation(self) -> Jsonb | None:
+        """Monta TX_OBSERVACAO (JSONB) com homologação, tipo "Outros" e o texto.
+
+        O JSONB é um campo coringa: cada informação fixa do teste ganha uma
+        chave própria (hoje `codHomologacao` e `tpEquipamento`) ao lado do texto livre
+        (`textObservacao`). Novas chaves entram aqui sem mudar o banco.
+
+        Returns:
+            Jsonb | None: Objeto só com as chaves preenchidas (ex.:
+                {"codHomologacao": "01234-20-01234"}), ou None se todas
+                estiverem vazias.
+        """
+        values = {
+            "codHomologacao": self.approval_number,
+            "tpEquipamento": self.equipment_type_other,
+            "textObservacao": self.notes,
+        }
+        filled = {key: value for key, value in values.items() if value}
+        return Jsonb(filled) if filled else None
 
 
 @dataclass(frozen=True)
@@ -200,7 +280,7 @@ class TaggingFrequency:
 
     Args:
         frequency (Decimal): VR_FREQUENCIA_MHZ.
-        bandwidth_id (int): ID_BW, uma largura de TB_BW.
+        bandwidth (Decimal): VR_BW_KHZ, a largura de banda em kHz.
         application_type_id (int): ID_TIPO_APLICACAO, um tipo de TB_TIPO_APLICACAO.
 
     Returns:
@@ -210,7 +290,7 @@ class TaggingFrequency:
     TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM_FREQUENCIA"
 
     frequency: Decimal
-    bandwidth_id: int
+    bandwidth: Decimal
     application_type_id: int
 
     def columns(self, test_id: int) -> dict[str, object]:
@@ -225,7 +305,7 @@ class TaggingFrequency:
         return {
             "ID_TESTE_ETIQUETAGEM": test_id,
             "VR_FREQUENCIA_MHZ": self.frequency,
-            "ID_BW": self.bandwidth_id,
+            "VR_BW_KHZ": self.bandwidth,
             "ID_TIPO_APLICACAO": self.application_type_id,
         }
 
@@ -235,7 +315,8 @@ class TaggingLabel:
     """Uma etiqueta afixada no equipamento (TB_TESTE_ETIQUETAGEM_ETIQUETA).
 
     Args:
-        code (str): CO_ETIQUETA, o número da etiqueta.
+        code (str): CO_ETIQUETA, o número como impresso no rolo (ex.: "00015").
+        batch_id (int): ID_LOTE_ETIQUETA, o lote do evento em que o número cai.
 
     Returns:
         TaggingLabel: Etiqueta validada.
@@ -244,6 +325,7 @@ class TaggingLabel:
     TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM_ETIQUETA"
 
     code: str
+    batch_id: int
 
     def columns(self, test_id: int) -> dict[str, object]:
         """Monta as colunas de TB_TESTE_ETIQUETAGEM_ETIQUETA.
@@ -254,7 +336,11 @@ class TaggingLabel:
         Returns:
             dict[str, object]: Colunas e valores.
         """
-        return {"ID_TESTE_ETIQUETAGEM": test_id, "CO_ETIQUETA": self.code}
+        return {
+            "ID_TESTE_ETIQUETAGEM": test_id,
+            "ID_LOTE_ETIQUETA": self.batch_id,
+            "CO_ETIQUETA": self.code,
+        }
 
 
 @dataclass(frozen=True)
@@ -289,12 +375,16 @@ class TaggingRecord:
     """Teste validado com tudo o que é gravado junto, numa só transação.
 
     Junta uma instância de cada tabela: o teste, a entidade (escolhida pelo
-    ID ou nova) e as listas das tabelas anexas.
+    ID ou nova), os responsáveis da entidade no evento e as listas das tabelas
+    anexas. Os responsáveis são da entidade no evento, não do teste: valem
+    para todos os testes dela naquele evento.
 
     Args:
         test (TaggingTest): Linha de TB_TESTE_ETIQUETAGEM.
         entity_id (int | None): Entidade já cadastrada, ou None para gravar `entity`.
         entity (Entity | None): Entidade nova, quando não há `entity_id`.
+        responsible_ids (tuple[int, ...]): Pessoas já cadastradas a vincular.
+        responsibles (tuple[Responsible, ...]): Pessoas novas a gravar e vincular.
         frequencies (tuple[TaggingFrequency, ...]): Linhas de
             TB_TESTE_ETIQUETAGEM_FREQUENCIA.
         labels (tuple[TaggingLabel, ...]): Linhas de TB_TESTE_ETIQUETAGEM_ETIQUETA.
@@ -307,6 +397,8 @@ class TaggingRecord:
     test: TaggingTest
     entity_id: int | None = None
     entity: Entity | None = None
+    responsible_ids: tuple[int, ...] = ()
+    responsibles: tuple[Responsible, ...] = ()
     frequencies: tuple[TaggingFrequency, ...] = ()
     labels: tuple[TaggingLabel, ...] = ()
     fiscais: tuple[TaggingFiscal, ...] = ()

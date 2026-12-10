@@ -119,6 +119,36 @@ class Event:
 
 
 @dataclass(frozen=True)
+class EventGroup:
+    """Grupo de eventos, como as sedes da Copa do Mundo (TB_GRUPO_EVENTO).
+
+    O grupo é dono da numeração de etiquetas compartilhada pelas sedes.
+
+    Args:
+        id (int): ID_GRUPO_EVENTO.
+        name (str): NO_GRUPO_EVENTO.
+
+    Returns:
+        EventGroup: Grupo de eventos tipado.
+    """
+
+    id: int
+    name: str
+
+    @classmethod
+    def from_row(cls, row: DbRow) -> "EventGroup":
+        """Converte uma linha de TB_GRUPO_EVENTO.
+
+        Args:
+            row (DbRow): `ID_GRUPO_EVENTO` e `NO_GRUPO_EVENTO`.
+
+        Returns:
+            EventGroup: Grupo tipado.
+        """
+        return cls(id=row["ID_GRUPO_EVENTO"], name=row["NO_GRUPO_EVENTO"])
+
+
+@dataclass(frozen=True)
 class SuggestedTeam:
     """Equipe da ação do eFiscaliza, separada entre cadastrados e novos.
 
@@ -160,6 +190,9 @@ class EventFormData(BaseModel):
         longitude (str): Longitude em graus decimais ou texto vazio.
         responsible_fiscal_id (str): ID do responsável ou texto vazio.
         labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
+        in_group (str): 1 se o evento faz parte de um grupo de eventos, 0 se não.
+        event_group_id (str): ID_GRUPO_EVENTO escolhido, ou texto vazio. Só
+            vale quando `in_group` é 1.
         notes (str): Texto livre sobre o evento.
         fiscal_ids (list[str]): IDs dos fiscais selecionados.
         new_responsible_name (str): Nome do responsável ainda não cadastrado, vindo
@@ -180,6 +213,8 @@ class EventFormData(BaseModel):
     longitude: str = ""
     responsible_fiscal_id: str = ""
     labeling_test: str = "0"
+    in_group: str = "0"
+    event_group_id: str = ""
     notes: str = ""
     fiscal_ids: list[str] = []
     new_responsible_name: str = ""

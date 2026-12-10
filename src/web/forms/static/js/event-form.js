@@ -28,12 +28,16 @@ const eventForm = document.getElementById("formulario-evento");
 const isQueryMode = eventForm.dataset.modo === "consulta";
 
 // Dados do evento
-const eventName = document.getElementById("name");
+const eventName = eventForm.elements.namedItem("name");
 const startDateInput = document.getElementById("start_date");
 const endDateInput = document.getElementById("end_date");
 /** Editáveis à mão e preenchidos também pelo mapa. */
 const latitudeInput = document.getElementById("latitude");
 const longitudeInput = document.getElementById("longitude");
+
+const inGroupSelect = document.getElementById("in_group");
+const eventGroupField = document.getElementById("campo-grupo-evento");
+const eventGroupSelect = document.getElementById("event_group_id");
 
 // Mapa
 const openMapButton = document.getElementById("abrir-mapa-evento");
@@ -730,14 +734,16 @@ async function verifyAction() {
         const action = await response.json();
         if (lookup.signal.aborted) return;
 
+        applyActionSuggestions(action);
         setAction(action.identifier, action.receipt);
         verifiedCode = actionCodeInput.value;
-        applyActionSuggestions(action);
         showActionState("verificada", action.incomplete_team
             ? "Ação verificada. Revise a equipe: há fiscais sem correspondência no cadastro local."
             : "Ação verificada.");
-    } catch {
+    } catch (error) {
         if (!lookup.signal.aborted) {
+            // Registra a causa: a mensagem ao usuário é a mesma para falha de rede e erro do script.
+            console.error(error);
             showActionState("erro", "Não foi possível consultar a ação no eFiscaliza.");
         }
     } finally {
@@ -865,9 +871,21 @@ function confirmSubmit() {
     isSubmitConfirmed = false;
 }
 
+/** Sincroniza o campo de grupo com a resposta do usuário. */
+function toggleEventGroup() {
+    const inGroup = inGroupSelect.value === "1";
+    eventGroupField.hidden = !inGroup;
+    eventGroupSelect.disabled = !inGroup;
+    eventGroupSelect.required = inGroup;
+}
+
 // =============================================================================
 // 7. Inicialização
 // =============================================================================
+
+// O seletor de grupo é inicializado antes do mapa e da equipe.
+inGroupSelect.addEventListener("change", toggleEventGroup);
+toggleEventGroup();
 
 // Mapa. Sem o Leaflet (CDN fora do ar), o botão fica desabilitado.
 openMapButton.disabled = !window.L;

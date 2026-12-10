@@ -10,6 +10,7 @@ from psycopg import Error
 
 from src.infra.db_handler import DbRow
 from src.modules.events.action_receipt import ActionReceipt
+from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import EventFormData
 from src.modules.fiscais.fiscal_handler import FiscalHandler
@@ -27,13 +28,17 @@ def event_form_data() -> dict | None:
         None.
 
     Returns:
-        dict | None: `fiscais` (para responsável e equipe); None se o banco falhar.
+        dict | None: `fiscais` (para responsável e equipe) e `event_groups`
+            (grupos que o evento pode integrar); None se o banco falhar.
     """
     try:
-        with closing(FiscalHandler()) as handler:
-            return {"fiscais": handler.list_fiscais_for_event()}
+        with closing(FiscalHandler()) as fiscais, closing(EventHandler()) as events:
+            return {
+                "fiscais": fiscais.list_fiscais_for_event(),
+                "event_groups": events.list_event_groups(),
+            }
     except Error:
-        logger.exception("Falha ao carregar os fiscais do formulário de evento.")
+        logger.exception("Falha ao carregar os dados do formulário de evento.")
         return None
 
 
@@ -47,7 +52,8 @@ def event_form_context(request: Request, form: dict | None) -> dict:
             formulário sem fiscais.
 
     Returns:
-        dict: `fiscais`, `municipality_lookup_url` e `action_lookup_url`.
+        dict: `fiscais`, `event_groups`, `municipality_lookup_url` e
+            `action_lookup_url`.
     """
     # O navegador resolve o caminho relativo mesmo quando o proxy remove
     # o prefixo público antes de encaminhar a requisição ao FastAPI.
@@ -55,6 +61,7 @@ def event_form_context(request: Request, form: dict | None) -> dict:
     url_path_for = request.app.url_path_for
     return {
         "fiscais": form["fiscais"] if form else [],
+        "event_groups": form["event_groups"] if form else [],
         "municipality_lookup_url": relpath(
             url_path_for("lookup_municipality"), start=origin
         ),
@@ -85,6 +92,8 @@ def event_form_fields(event: DbRow) -> dict[str, object]:
         "municipality": event["MUNICIPIO"],
         "responsible_fiscal_id": _as_text(event["ID_FISCAL_RESPONSAVEL"]),
         "labeling_test": _as_text(event["IC_TESTE_ETIQUETAGEM"]),
+        "in_group": "0" if event["ID_GRUPO_EVENTO"] is None else "1",
+        "event_group_id": _as_text(event["ID_GRUPO_EVENTO"]),
         "notes": _as_text(event["TX_OBSERVACAO"]),
         "fiscal_ids": [str(fiscal) for fiscal in event["EQUIPE"]],
         "action_code": _as_text(event["CO_ACAO_INSPECAO"]),

@@ -16,11 +16,13 @@ from src.modules.events.models import EventPermissions
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.tagging.models import (
     Entity,
+    Responsible,
     TaggingFiscal,
     TaggingFrequency,
     TaggingLabel,
 )
 from src.modules.tagging.tagging_handler import TaggingHandler
+from src.web.forms.tagging_form import label_ranges
 
 FISCAL_ID = 42
 # Linhas devolvidas por cada método list_* do TaggingHandler.
@@ -31,10 +33,12 @@ OPTIONS = {
     ],
     "list_licenses": [{"CO_LICENCA": "OUTORGADO", "DE_LICENCA": "Outorgado"}],
     "list_permissions": [
-        {"CO_PERMISSAO": "TODOS", "DE_PERMISSAO": "Permitido em todos"}
+        {"CO_PERMISSAO": "TODOS", "DE_PERMISSAO": "Permitido em todos"},
+        {"CO_PERMISSAO": "NAO_PERMITIDO", "DE_PERMISSAO": "Não permitido"},
     ],
     "list_equipment_types": [
-        {"CO_TIPO_EQUIPAMENTO": "RADIO", "DE_TIPO_EQUIPAMENTO": "Rádio <portátil>"}
+        {"CO_TIPO_EQUIPAMENTO": "RADIO", "DE_TIPO_EQUIPAMENTO": "Rádio <portátil>"},
+        {"CO_TIPO_EQUIPAMENTO": "OUTROS", "DE_TIPO_EQUIPAMENTO": "Outros"},
     ],
     "list_application_types": [
         {
@@ -50,7 +54,33 @@ OPTIONS = {
             "VR_FREQ_FINAL_MHZ": None,
         },
     ],
-    "list_bandwidths": [{"ID_BW": 3, "VR_BW_KHZ": 25}],
+}
+# Lotes do evento 5: 00001-02000 permitido em todos e 21001-25000 não permitido.
+BATCHES = [
+    {
+        "ID_LOTE_ETIQUETA": 1,
+        "ID_GRUPO_EVENTO": 8,
+        "ID_EVENTO": None,
+        "CO_PERMISSAO": "TODOS",
+        "NU_INICIAL": 1,
+        "NU_FINAL": 2000,
+    },
+    {
+        "ID_LOTE_ETIQUETA": 2,
+        "ID_GRUPO_EVENTO": 8,
+        "ID_EVENTO": None,
+        "CO_PERMISSAO": "NAO_PERMITIDO",
+        "NU_INICIAL": 21001,
+        "NU_FINAL": 25000,
+    },
+]
+LINKED = {
+    "ID_RESPONSAVEL": 10,
+    "NO_RESPONSAVEL": "Carlos",
+    "CO_DOCUMENTO": "52998224725",
+    "IC_ESTRANGEIRO": 0,
+    "CO_TELEFONE": None,
+    "ED_EMAIL": None,
 }
 
 
@@ -85,6 +115,25 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     for method, rows in OPTIONS.items():
         monkeypatch.setattr(TaggingHandler, method, lambda self, rows=rows: rows)
     monkeypatch.setattr(
+        TaggingHandler, "list_responsibles", lambda self, event_id, entity_id: []
+    )
+    monkeypatch.setattr(
+        TaggingHandler,
+        "get_responsible",
+        lambda self, responsible_id: LINKED if responsible_id == 10 else None,
+    )
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_label_batches",
+        lambda self, event_id: BATCHES if event_id == 5 else [],
+    )
+    monkeypatch.setattr(
+        TaggingHandler, "list_used_labels", lambda self, batches, test: []
+    )
+    monkeypatch.setattr(
+        TaggingHandler, "list_event_frequencies", lambda self, event_id, test: []
+    )
+    monkeypatch.setattr(
         TaggingHandler,
         "list_team",
         lambda self, event_id: [
@@ -118,16 +167,29 @@ def test_form_shows_event_place_and_options(client: TestClient) -> None:
     assert 'value="Salvador (BA)"' in page
     assert 'value="-12.974612"' in page
     assert 'name="location"' in page
-    assert (
-        'value="PJ"' in page and 'value="OUTORGADO"' in page and 'value="TODOS"' in page
-    )
+    assert 'value="PJ"' in page and 'value="OUTORGADO"' in page
+    # Os contatos ficam no painel de responsáveis, não na entidade.
+    assert 'id="responsaveis"' in page and 'name="entity_contact"' not in page
     # O texto do banco é escapado no HTML.
-    assert '<option value="Rádio &lt;portátil&gt;">' in page
+    assert '<option value="RADIO">Rádio &lt;portátil&gt;</option>' in page
+    # O campo do tipo "Outros" só aparece com essa opção escolhida.
+    assert re.search(r'id="tipo-equipamento-outro-campo"[^>]*hidden', page)
     # O tipo de aplicação mostra a faixa só quando a tem.
     assert '<option value="1">SLP / UHF (360-470 MHz)</option>' in page
     assert '<option value="2">Radiação Restrita</option>' in page
-    assert '<option value="3">25</option>' in page
-    assert "js/tagging.js" in page
+    assert 'id="emissao-largura" class="form-control" type="text"' in page
+    assert "js/tagging-form-8.js" in page
+
+
+def test_form_offers_permissions_with_batch_ranges(client: TestClient) -> None:
+    """A permissão é escolhida no formulário e leva a numeração dos lotes dela."""
+    select_event(client)
+    page = " ".join(client.get("/cadastro/teste-e-etiquetagem").text.split())
+
+    assert (
+        'name="permission" value="TODOS" required data-faixas=\'[[1, 2000]]\'' in page
+    )
+    assert "data-faixas='[[21001, 25000]]'" in page
 
 
 def test_form_checks_current_fiscal(client: TestClient) -> None:
@@ -137,8 +199,9 @@ def test_form_checks_current_fiscal(client: TestClient) -> None:
 
     assert f'<input type="hidden" name="fiscal_ids" value="{FISCAL_ID}">' in page
     assert 'name="fiscal_ids" value="7"' not in page
-    assert '<option value="Daniel" data-id="7"></option>' in page
-    assert 'data-id="42"' not in page
+    # A busca lê a equipe inteira; o JS tira dos resultados quem já está no teste.
+    assert '<li data-id="7" data-nome="Daniel"></li>' in page
+    assert f'<li data-id="{FISCAL_ID}" data-nome=' in page
 
 
 def test_form_reports_database_failure(
@@ -165,14 +228,21 @@ VALID_FORM = {
     "entity_profile": "PJ",
     "entity_name": "Rádio Teste Ltda",
     "entity_document": "11.222.333/0001-81",
-    "equipment_type": "Rádio portátil",
+    "equipment_type": "RADIO",
     "quantity": "2",
     "type_approved": "1",
+    "approval_number": "01234-20-01234",
+    "notes": "Rádio reserva",
     "license": "OUTORGADO",
     "permission": "TODOS",
-    "labels": ["E1", "E1", "E2"],
-    "frequencies": ["433.925"],
-    "bandwidth_ids": ["3"],
+    "labels": ["00001", "00001", "00002"],
+    "responsible_names": ["João da Silva"],
+    "responsible_documents": ["529.982.247-25"],
+    "responsible_foreign": ["0"],
+    "responsible_phones": [""],
+    "responsible_emails": [""],
+    "frequencies": ["433.9251234"],
+    "bandwidths": ["12,5"],
     "application_type_ids": ["1"],
 }
 
@@ -195,7 +265,7 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> list:
 
     monkeypatch.setattr(TaggingHandler, "insert_test", insert)
     monkeypatch.setattr(
-        TaggingHandler, "get_entity_by_document", lambda self, document: None
+        TaggingHandler, "get_entity_by_document", lambda self, profile, document: None
     )
     monkeypatch.setattr(
         TaggingHandler,
@@ -205,10 +275,7 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> list:
                 "ID_ENTIDADE": 3,
                 "CO_PERFIL": "PJ",
                 "NO_ENTIDADE": "Globo",
-                "CO_CPF_CNPJ": None,
-                "NO_RESPONSAVEL_CONTATO": None,
-                "CO_TELEFONE": None,
-                "ED_EMAIL": None,
+                "CO_DOCUMENTO": None,
             }
             if entity_id == 3
             else None
@@ -232,9 +299,21 @@ def test_save_builds_record_and_keeps_entity(client: TestClient, saved: list) ->
     assert record.entity == Entity(
         profile="PJ", name="Rádio Teste Ltda", document="11222333000181"
     )
-    assert record.labels == (TaggingLabel("E1"), TaggingLabel("E2"))
-    assert record.frequencies == (TaggingFrequency(Decimal("433.925"), 3, 1),)
+    assert record.responsibles == (
+        Responsible(name="João da Silva", document="52998224725"),
+    )
+    # Etiquetas como impressas, ligadas ao lote da permissão escolhida.
+    assert record.labels == (TaggingLabel("00001", 1), TaggingLabel("00002", 1))
+    assert record.test.permission == "TODOS"
+    assert record.frequencies == (
+        TaggingFrequency(Decimal("433.9251234"), Decimal("12.5"), 1),
+    )
     assert (record.test.quantity, record.test.type_approved) == (2, 1)
+    # TX_OBSERVACAO é JSONB: o número de homologação fica separado do texto livre.
+    assert record.test.observation().obj == {
+        "codHomologacao": "01234-20-01234",
+        "textObservacao": "Rádio reserva",
+    }
 
     # O redirecionamento é relativo ao endereço do POST.
     page = client.get(
@@ -255,6 +334,38 @@ def test_save_reuses_chosen_entity(client: TestClient, saved: list) -> None:
     assert saved[0].entity_id == 3 and saved[0].entity is None
 
 
+def test_save_other_equipment_type_goes_to_notes(
+    client: TestClient, saved: list
+) -> None:
+    """Com "Outros", o tipo digitado vai para TX_OBSERVACAO (tpEquipamento)."""
+    select_event(client)
+    form = {
+        **VALID_FORM,
+        "equipment_type": "OUTROS",
+        "equipment_type_other": " Drone ",
+    }
+    client.post("/cadastro/teste-e-etiquetagem", data=form, follow_redirects=False)
+
+    test = saved[0].test
+    assert test.columns(55)["CO_TIPO_EQUIPAMENTO"] == "OUTROS"
+    assert test.observation().obj == {
+        "codHomologacao": "01234-20-01234",
+        "tpEquipamento": "Drone",
+        "textObservacao": "Rádio reserva",
+    }
+
+
+def test_save_ignores_other_text_for_listed_type(
+    client: TestClient, saved: list
+) -> None:
+    """Com um tipo da lista, o texto de "Outros" que sobrou não é gravado."""
+    select_event(client)
+    form = {**VALID_FORM, "equipment_type_other": "Drone"}
+    client.post("/cadastro/teste-e-etiquetagem", data=form, follow_redirects=False)
+
+    assert "tpEquipamento" not in saved[0].test.observation().obj
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -266,16 +377,42 @@ def test_save_reuses_chosen_entity(client: TestClient, saved: list) -> None:
         ({"fiscal_ids": ["7", "99"]}, "Só fiscais da equipe"),
         ({"fiscal_ids": []}, "ao menos um fiscal"),
         ({"license": "INVENTADA"}, "Escolha a licença"),
-        ({"bandwidth_ids": []}, "chegaram incompletas"),
-        ({"bandwidth_ids": ["99"]}, "Escolha a largura de banda"),
+        ({"approval_number": " "}, "Informe o número de homologação"),
+        ({"equipment_type": "INVENTADO"}, "Escolha o tipo de equipamento"),
+        ({"equipment_type": "OUTROS"}, "Informe qual é o tipo de equipamento"),
+        ({"bandwidths": []}, "chegaram incompletas"),
+        ({"bandwidths": ["0"]}, "largura de banda em kHz, maior que zero"),
+        ({"bandwidths": ["abc"]}, "largura de banda em kHz, maior que zero"),
         ({"application_type_ids": ["99"]}, "Escolha o tipo de aplicação"),
-        ({"frequencies": ["0"]}, "frequência maior que zero"),
+        ({"frequencies": ["0"]}, "frequência em MHz, maior que zero"),
         ({"entity_id": "8"}, "não existe mais"),
         (
             {"quantity": "3"},
             "Informe 3 etiquetas, uma por equipamento. Foram informadas 2.",
         ),
         ({"labels": []}, "Foram informadas 0"),
+        ({"labels": ["00001", "2A"]}, "deve ter só números"),
+        ({"labels": ["00001", "05000"]}, "não pertence a nenhum lote"),
+        ({"permission": ""}, "Escolha a permissão"),
+        ({"permission": "UM_LOCAL"}, "Escolha a permissão"),
+        (
+            {"labels": ["00001", "21001"]},
+            "21001 é de um lote Não permitido, e o teste está como Permitido em todos",
+        ),
+        (
+            {
+                "responsible_names": [],
+                "responsible_documents": [],
+                "responsible_foreign": [],
+                "responsible_phones": [],
+                "responsible_emails": [],
+            },
+            "ao menos um responsável",
+        ),
+        ({"responsible_documents": ["123"]}, "O CPF informado é inválido"),
+        ({"responsible_phones": []}, "chegaram incompletos"),
+        ({"responsible_emails": ["sem-arroba"]}, "e-mail válido"),
+        ({"responsible_ids": ["77"]}, "não existe mais"),
     ],
 )
 def test_save_rejects_invalid_data(
@@ -300,13 +437,81 @@ def test_save_blocks_repeated_document(
     monkeypatch.setattr(
         TaggingHandler,
         "get_entity_by_document",
-        lambda self, document: {"NO_ENTIDADE": "Globo"},
+        lambda self, profile, document: {"NO_ENTIDADE": "Globo"},
     )
     select_event(client)
     response = client.post("/cadastro/teste-e-etiquetagem", data=VALID_FORM)
 
     assert response.status_code == 400
     assert "já pertence à entidade Globo" in response.text
+
+
+def test_save_accepts_foreign_responsible_and_linked_one(
+    client: TestClient, saved: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Estrangeiro informa passaporte; entidade já representada dispensa novos."""
+    select_event(client)
+    foreign = {
+        **VALID_FORM,
+        "responsible_documents": ["AB123456"],
+        "responsible_foreign": ["1"],
+    }
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data=foreign, follow_redirects=False
+    )
+    assert response.status_code == 303
+    assert saved[0].responsibles[0].foreign == 1
+
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_responsibles",
+        lambda self, event_id, entity_id: [LINKED] if entity_id == 3 else [],
+    )
+    linked = {
+        **VALID_FORM,
+        "entity_id": "3",
+        "responsible_names": [],
+        "responsible_documents": [],
+        "responsible_foreign": [],
+        "responsible_phones": [],
+        "responsible_emails": [],
+    }
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data=linked, follow_redirects=False
+    )
+    assert response.status_code == 303
+    assert saved[1].responsibles == () and saved[1].responsible_ids == ()
+
+
+def test_save_blocks_used_label(
+    client: TestClient, saved: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Uma etiqueta já usada em outro teste do lote não é gravada de novo."""
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_used_labels",
+        lambda self, batches, test: [
+            {"ID_LOTE_ETIQUETA": 1, "CO_ETIQUETA": "00002", "ID_TESTE_ETIQUETAGEM": 12}
+        ],
+    )
+    select_event(client)
+    response = client.post("/cadastro/teste-e-etiquetagem", data=VALID_FORM)
+
+    assert response.status_code == 400
+    assert "A etiqueta 00002 já foi usada no teste 12" in response.text
+    assert saved == []
+
+
+def test_save_needs_label_batch(
+    client: TestClient, saved: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sem lote de etiquetas no evento, o teste não é gravado."""
+    monkeypatch.setattr(TaggingHandler, "list_label_batches", lambda self, event: [])
+    select_event(client)
+    response = client.post("/cadastro/teste-e-etiquetagem", data=VALID_FORM)
+
+    assert response.status_code == 400
+    assert "não tem lote de etiquetas" in response.text
 
 
 def test_save_needs_work_event(client: TestClient, saved: list) -> None:
@@ -324,33 +529,52 @@ def test_lookup_entities(client: TestClient, monkeypatch: pytest.MonkeyPatch) ->
             "ID_ENTIDADE": 3,
             "CO_PERFIL": "PJ",
             "NO_ENTIDADE": "Globo",
-            "CO_CPF_CNPJ": "1",
-            "NO_RESPONSAVEL_CONTATO": None,
-            "CO_TELEFONE": None,
-            "ED_EMAIL": None,
+            "CO_DOCUMENTO": "1",
         }
     ]
     monkeypatch.setattr(TaggingHandler, "find_entities", lambda self, term: found)
 
     assert client.get("/cadastro/teste-e-etiquetagem/entidades?q=g").json() == []
     result = client.get("/cadastro/teste-e-etiquetagem/entidades?q=glo").json()
-    assert result == [
+    assert result == [{"id": 3, "profile": "PJ", "name": "Globo", "document": "1"}]
+
+
+def test_lookup_responsibles(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A busca devolve em JSON quem já representa a entidade no evento."""
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_responsibles",
+        lambda self, event_id, entity_id: (
+            [LINKED] if (event_id, entity_id) == (5, 3) else []
+        ),
+    )
+    url = "/cadastro/teste-e-etiquetagem/responsaveis"
+
+    assert client.get(f"{url}?event_id=5&entity_id=3").json() == [
         {
-            "id": 3,
-            "profile": "PJ",
-            "name": "Globo",
-            "document": "1",
-            "contact": "",
+            "id": 10,
+            "name": "Carlos",
+            "document": "52998224725",
+            "foreign": False,
             "phone": "",
             "email": "",
         }
     ]
+    assert client.get(f"{url}?event_id=5&entity_id=0").status_code == 422
 
 
 def test_form_shows_opening_time_and_chosen_entity(
-    client: TestClient, saved: list
+    client: TestClient, saved: list, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """O formulário mostra DH_CRIACAO e, com entity_id, a entidade bloqueada."""
+    """O formulário mostra DH_CRIACAO e, com entity_id, a entidade bloqueada e
+    os responsáveis já vinculados no evento."""
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_responsibles",
+        lambda self, event_id, entity_id: [LINKED] if entity_id == 3 else [],
+    )
     select_event(client)
     page = client.get("/cadastro/teste-e-etiquetagem?entity_id=3").text
 
@@ -360,14 +584,7 @@ def test_form_shows_opening_time_and_chosen_entity(
     )
     assert 'name="entity_id" value="3"' in page
     assert re.search(r'id="entidade-nome"[^>]*disabled', page)
-
-
-def test_make_code() -> None:
-    """O código da dimensão vem da descrição, sem acentos e no limite da coluna."""
-    assert (
-        TaggingHandler.make_code("Rádio portátil VHF/UHF", 20) == "RADIO_PORTATIL_VHF_U"
-    )
-    assert TaggingHandler.make_code("!!!", 20) == "ITEM"
+    assert "<td>Carlos</td>" in page and "já vinculado" in page
 
 
 # --- Consulta ---
@@ -382,15 +599,18 @@ STORED_TEST = {
     "DE_LOCAL": "Cabine 01",
     "IC_EQUIPAMENTO_HOMOLOGADO": 1,
     "QT_EQUIPAMENTO": 1,
-    "TX_OBSERVACAO": None,
+    "TX_OBSERVACAO": {
+        "codHomologacao": "01234-20-01234",
+        "textObservacao": "Rádio reserva",
+    },
     "DH_CRIACAO": datetime(2026, 6, 20, 22, 30, tzinfo=UTC),
     "DE_TIPO_EQUIPAMENTO": "Rádio <portátil>",
-    "ETIQUETAS": ["E1"],
+    "ETIQUETAS": ["00001"],
     "FISCAIS": [42],
     "FREQUENCIAS": [
         {
             "VR_FREQUENCIA_MHZ": Decimal("433.925"),
-            "ID_BW": 3,
+            "VR_BW_KHZ": Decimal("12.500"),
             "ID_TIPO_APLICACAO": 1,
         }
     ],
@@ -467,8 +687,12 @@ def test_query_detail_is_read_only_then_editable(
     assert "form-somente-leitura" in page
     assert 'class="consulta-icone consulta-editar"' in page
     assert 'value="Cabine 01"' in page
-    # A emissão gravada mostra os textos da largura e do tipo e envia os IDs.
-    assert '<td>25<input type="hidden" name="bandwidth_ids" value="3"></td>' in page
+    # A homologação gravada volta no campo e na linha fixa das observações.
+    assert 'name="approval_number"' in page and 'value="01234-20-01234"' in page
+    assert '<strong id="observacao-homologacao-numero">01234-20-01234</strong>' in page
+    assert ">Rádio reserva</textarea>" in page
+    # A emissão gravada mostra a largura digitada e o texto do tipo, e envia o ID.
+    assert '<td>12.5<input type="hidden" name="bandwidths" value="12.5"></td>' in page
     assert (
         "<td>SLP / UHF (360-470 MHz)"
         '<input type="hidden" name="application_type_ids" value="1"></td>'
@@ -483,7 +707,7 @@ def test_query_detail_is_read_only_then_editable(
 def test_query_saves_changes(client: TestClient, stored: list) -> None:
     """Salvar valida pelas mesmas regras do cadastro e volta ao teste em leitura."""
     select_event(client)
-    form = {**VALID_FORM, "entity_id": "3", "quantity": "1", "labels": ["E9"]}
+    form = {**VALID_FORM, "entity_id": "3", "quantity": "1", "labels": ["00009"]}
     response = client.post(
         "/consulta/teste-e-etiquetagem/99", data=form, follow_redirects=False
     )
@@ -491,7 +715,7 @@ def test_query_saves_changes(client: TestClient, stored: list) -> None:
     assert response.status_code == 303
     assert response.headers["location"] == "99"
     test_id, record = stored[0]
-    assert test_id == 99 and record.labels == (TaggingLabel("E9"),)
+    assert test_id == 99 and record.labels == (TaggingLabel("00009", 1),)
 
     error = client.post("/consulta/teste-e-etiquetagem/99", data={**form, "labels": []})
     assert error.status_code == 400 and "uma por equipamento" in error.text
@@ -556,3 +780,140 @@ def test_page_reads_permissions_once(
 
     assert 'id="formulario-teste"' in page
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("labels", "expected"),
+    [
+        # Duas faixas para 20 equipamentos, fora de ordem e com zeros à esquerda.
+        (
+            [f"{n:05d}" for n in [*range(31, 41), *range(1, 11)]],
+            [
+                [f"{n:05d}" for n in range(1, 11)],
+                [f"{n:05d}" for n in range(31, 41)],
+            ],
+        ),
+        # A virada de dezena continua a faixa; outro número de dígitos, não.
+        (["00009", "00010", "11"], [["00009", "00010"], ["11"]]),
+        # Repetidas entram uma vez; não numéricas ficam sozinhas, no fim.
+        (["00002", "2A", "00001", "00002"], [["00001", "00002"], ["2A"]]),
+        ([], []),
+    ],
+)
+def test_label_ranges_group_sequences(
+    labels: list[str], expected: list[list[str]]
+) -> None:
+    """As etiquetas voltam à tela agrupadas em faixas seguidas."""
+    assert label_ranges(labels) == expected
+
+
+def test_form_shows_labels_as_ranges(client: TestClient) -> None:
+    """Com erro, as etiquetas enviadas voltam como faixas, uma etiqueta por campo."""
+    select_event(client)
+    labels = [f"{n:05d}" for n in [*range(1, 11), *range(31, 41)]]
+    page = client.post(
+        "/cadastro/teste-e-etiquetagem",
+        data={**VALID_FORM, "quantity": "20", "labels": labels, "location": ""},
+    ).text
+
+    assert "00001 a 00010 (10)" in page and "00031 a 00040 (10)" in page
+    assert page.count('name="labels"') == 20
+
+
+def test_save_ignores_approval_number_when_not_approved(
+    client: TestClient, saved: list
+) -> None:
+    """Sem homologação, o número enviado é descartado e não vai às observações."""
+    select_event(client)
+    form = {**VALID_FORM, "type_approved": "0", "notes": ""}
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data=form, follow_redirects=False
+    )
+
+    assert response.status_code == 303
+    assert saved[0].test.approval_number is None
+    assert saved[0].test.observation() is None
+
+
+def test_save_compares_used_labels_by_number(
+    client: TestClient, saved: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "2" gravada antes é a mesma etiqueta que "00002": não pode repetir."""
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_used_labels",
+        lambda self, batches, test: [
+            {"ID_LOTE_ETIQUETA": 1, "CO_ETIQUETA": "2", "ID_TESTE_ETIQUETAGEM": 12},
+            {"ID_LOTE_ETIQUETA": 1, "CO_ETIQUETA": "00003", "ID_TESTE_ETIQUETAGEM": 13},
+        ],
+    )
+    select_event(client)
+    response = client.post("/cadastro/teste-e-etiquetagem", data=VALID_FORM)
+
+    assert response.status_code == 400
+    assert "A etiqueta 2 já foi usada no teste 12" in response.text
+    assert saved == []
+
+
+def test_lookup_used_labels(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A consulta devolve as etiquetas da faixa que já estão em outros testes."""
+    calls = []
+
+    def used(self: TaggingHandler, batches: list[int], test: int | None) -> list:
+        calls.append((batches, test))
+        return [
+            {"ID_LOTE_ETIQUETA": 1, "CO_ETIQUETA": "00012", "ID_TESTE_ETIQUETAGEM": 3},
+            {"ID_LOTE_ETIQUETA": 1, "CO_ETIQUETA": "00005", "ID_TESTE_ETIQUETAGEM": 4},
+            {"ID_LOTE_ETIQUETA": 1, "CO_ETIQUETA": "00500", "ID_TESTE_ETIQUETAGEM": 4},
+        ]
+
+    monkeypatch.setattr(TaggingHandler, "list_used_labels", used)
+    url = "/cadastro/teste-e-etiquetagem/etiquetas-usadas"
+    select_event(client)
+
+    assert client.get(f"{url}?event_id=5&first=1&count=20&test_id=99").json() == [
+        {"code": "00005", "test_id": 4},
+        {"code": "00012", "test_id": 3},
+    ]
+    # Só os lotes em que a faixa cai são lidos, sem as etiquetas do teste em edição.
+    assert calls == [([1], 99)]
+    assert client.get(f"{url}?event_id=5&first=1&count=0").status_code == 422
+
+
+def test_form_sends_event_emissions_for_overlap_warning(
+    client: TestClient, stored: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As emissões dos outros testes do evento vão à tabela para o aviso de sobreposição."""
+    calls = []
+
+    def frequencies(self: TaggingHandler, event_id: int, test: int | None) -> list:
+        calls.append((event_id, test))
+        return [
+            {
+                "ID_TESTE_ETIQUETAGEM": 12,
+                "VR_FREQUENCIA_MHZ": Decimal("2400.000"),
+                "VR_BW_KHZ": Decimal("40000.000"),
+            }
+        ]
+
+    monkeypatch.setattr(TaggingHandler, "list_event_frequencies", frequencies)
+    select_event(client)
+    page = client.get("/cadastro/teste-e-etiquetagem").text
+
+    assert (
+        "data-emissoes-evento='"
+        '[{"bandwidth": "40000", "frequency": "2400", "test_id": 12}]\''
+    ) in page
+    assert "Faixa ocupada (MHz)" in page and 'colspan="5"' in page
+    assert (
+        'data-url="http://testserver/cadastro/teste-e-etiquetagem/etiquetas-usadas"'
+        in page
+    )
+
+    # Na edição, as emissões do próprio teste ficam de fora da lista do evento.
+    page = client.get("/consulta/teste-e-etiquetagem/99?edit=1").text
+    assert calls[-1] == (5, 99)
+    assert 'data-teste="99"' in page
+    assert '<td class="teste-emissao-faixa"></td>' in page

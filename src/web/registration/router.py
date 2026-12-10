@@ -35,6 +35,7 @@ from src.web.forms.tagging_form import (
     TIMEZONE,
     chosen_entity_id,
     entity_json,
+    responsible_json,
     tagging_form_context,
     tagging_form_data,
 )
@@ -417,8 +418,7 @@ def lookup_entities(request: Request, q: str = Query("", max_length=200)) -> lis
         q (str): Texto digitado; menos de 2 caracteres não busca.
 
     Returns:
-        list[dict]: Até 10 entidades com `id`, `profile`, `name`, `document`,
-            `contact`, `phone` e `email`.
+        list[dict]: Até 10 entidades com `id`, `profile`, `name` e `document`.
 
     Raises:
         HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
@@ -434,6 +434,86 @@ def lookup_entities(request: Request, q: str = Query("", max_length=200)) -> lis
     except Error as error:
         raise HTTPException(503, "Não foi possível consultar as entidades.") from error
     return [entity_json(row) for row in rows]
+
+
+@router.get("/cadastro/teste-e-etiquetagem/responsaveis", name="lookup_responsibles")
+def lookup_responsibles(
+    request: Request,
+    event_id: int = Query(ge=1, le=2_147_483_647),
+    entity_id: int = Query(ge=1, le=2_147_483_647),
+) -> list[dict]:
+    """Lista quem já representa a entidade no evento.
+
+    Usado quando o fiscal escolhe uma entidade na busca: os responsáveis já
+    vinculados valem para o teste e não precisam ser informados de novo.
+
+    Args:
+        request (Request): Requisição com o fiscal da sessão.
+        event_id (int): Evento do teste.
+        entity_id (int): Entidade escolhida.
+
+    Returns:
+        list[dict]: Responsáveis com `id`, `name`, `document`, `foreign`,
+            `phone` e `email`.
+
+    Raises:
+        HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
+    """
+    if request.session.get("fiscal_id") is None:
+        raise HTTPException(401, "Sua identidade não foi reconhecida.")
+    try:
+        with closing(TaggingHandler()) as handler:
+            rows = handler.list_responsibles(event_id, entity_id)
+    except Error as error:
+        raise HTTPException(
+            503, "Não foi possível consultar os responsáveis."
+        ) from error
+    return [responsible_json(row) for row in rows]
+
+
+@router.get("/cadastro/teste-e-etiquetagem/etiquetas-usadas", name="lookup_used_labels")
+def lookup_used_labels(
+    request: Request,
+    event_id: int = Query(ge=1, le=2_147_483_647),
+    first: int = Query(ge=0, le=2_147_483_647),
+    count: int = Query(ge=1, le=100_000),
+    test_id: int | None = Query(None, ge=1, le=2_147_483_647),
+) -> list[dict]:
+    """Lista as etiquetas de uma faixa que já estão em outros testes.
+
+    Usado quando o fiscal adiciona uma faixa de etiquetas: as repetidas ficam
+    em vermelho e impedem o envio. A numeração é única no evento e no grupo
+    de eventos; o servidor confere de novo ao gravar.
+
+    Args:
+        request (Request): Requisição com o fiscal da sessão.
+        event_id (int): Evento do teste.
+        first (int): Número da primeira etiqueta da faixa.
+        count (int): Quantas etiquetas seguem a partir da primeira.
+        test_id (int | None): Teste em edição, cujas etiquetas não contam.
+
+    Returns:
+        list[dict]: Etiquetas repetidas com `code` (como gravada) e `test_id`.
+
+    Raises:
+        HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
+    """
+    if request.session.get("fiscal_id") is None:
+        raise HTTPException(401, "Sua identidade não foi reconhecida.")
+    try:
+        with closing(TaggingHandler()) as handler:
+            rows = TaggingRegistration.find_used_labels(
+                list(range(first, first + count)),
+                handler.list_label_batches(event_id),
+                handler,
+                test_id,
+            )
+    except Error as error:
+        raise HTTPException(503, "Não foi possível consultar as etiquetas.") from error
+    return [
+        {"code": row["CO_ETIQUETA"], "test_id": row["ID_TESTE_ETIQUETAGEM"]}
+        for row in rows
+    ]
 
 
 def _tagging_registration_context(

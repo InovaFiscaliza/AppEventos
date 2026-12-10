@@ -1,13 +1,14 @@
 """Consulta e grava testes de etiquetagem e suas tabelas anexas."""
 
 import re
-import unicodedata
 from typing import cast
 
 from src.infra.db_handler import DbRow
 from src.infra.events_db import EventsDb
 from src.modules.tagging.models import (
+    OTHER_EQUIPMENT_TYPE,
     Entity,
+    Responsible,
     TaggingFiscal,
     TaggingFrequency,
     TaggingLabel,
@@ -15,19 +16,24 @@ from src.modules.tagging.models import (
     TaggingTest,
 )
 
-# Tamanho de CO_TIPO_EQUIPAMENTO, o código gerado para um tipo novo.
-_EQUIPMENT_TYPE_CODE_LENGTH = 20
-
 # Tabelas anexas, que devem ser apagadas antes do teste no contexto de deletar um teste
 _CHILD_TABLES = (TaggingFrequency.TABLE, TaggingLabel.TABLE, TaggingFiscal.TABLE)
-_ENTITY_COLUMNS = (
-    "ID_ENTIDADE",
-    "CO_PERFIL",
-    "NO_ENTIDADE",
-    "CO_CPF_CNPJ",
-    "NO_RESPONSAVEL_CONTATO",
+_ENTITY_COLUMNS = ("ID_ENTIDADE", "CO_PERFIL", "NO_ENTIDADE", "CO_DOCUMENTO")
+_RESPONSIBLE_COLUMNS = (
+    "ID_RESPONSAVEL",
+    "NO_RESPONSAVEL",
+    "CO_DOCUMENTO",
+    "IC_ESTRANGEIRO",
     "CO_TELEFONE",
     "ED_EMAIL",
+)
+_BATCH_COLUMNS = (
+    "ID_LOTE_ETIQUETA",
+    "ID_GRUPO_EVENTO",
+    "ID_EVENTO",
+    "CO_PERMISSAO",
+    "NU_INICIAL",
+    "NU_FINAL",
 )
 MAX_ENTITY_RESULTS = 10
 
@@ -99,22 +105,26 @@ class TaggingHandler(EventsDb):
         )
 
     def list_equipment_types(self) -> list[DbRow]:
-        """Lista os tipos de equipamento já usados em testes.
+        """Lista os tipos de equipamento oferecidos no formulário.
 
         Args:
             None.
 
         Returns:
             list[DbRow]: `CO_TIPO_EQUIPAMENTO` e `DE_TIPO_EQUIPAMENTO` em ordem
-                de descrição.
+                de descrição, com "Outros" por último.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
-        return self._select_batch(
+        rows = self._select_batch(
             "TB_TIPO_EQUIPAMENTO",
             columns=("CO_TIPO_EQUIPAMENTO", "DE_TIPO_EQUIPAMENTO"),
             order_by=(("DE_TIPO_EQUIPAMENTO", "ASC"),),
+        )
+        # sorted é estável: só "Outros" muda de lugar.
+        return sorted(
+            rows, key=lambda row: row["CO_TIPO_EQUIPAMENTO"] == OTHER_EQUIPMENT_TYPE
         )
 
     def list_application_types(self) -> list[DbRow]:
@@ -140,22 +150,6 @@ class TaggingHandler(EventsDb):
                 "VR_FREQ_FINAL_MHZ",
             ),
             order_by=(("DE_TIPO_APLICACAO", "ASC"),),
-        )
-
-    def list_bandwidths(self) -> list[DbRow]:
-        """Lista as larguras de banda que uma emissão pode ter.
-
-        Args:
-            None.
-
-        Returns:
-            list[DbRow]: `ID_BW` e `VR_BW_KHZ` da menor para a maior largura.
-
-        Raises:
-            psycopg.Error: Se a consulta ao PostgreSQL falhar.
-        """
-        return self._select_batch(
-            "TB_BW", columns=("ID_BW", "VR_BW_KHZ"), order_by=(("VR_BW_KHZ", "ASC"),)
         )
 
     def list_team(self, event_id: int) -> list[DbRow]:
@@ -189,7 +183,8 @@ class TaggingHandler(EventsDb):
         """Procura entidades pelo nome ou pelo começo do documento.
 
         Args:
-            term (str): Texto digitado. Só dígitos procura também no CPF/CNPJ.
+            term (str): Texto digitado. Com algum dígito, procura também pelo
+                começo do documento, ignorando pontos, traços, barras e espaços.
 
         Returns:
             list[DbRow]: Até MAX_ENTITY_RESULTS entidades em ordem de nome.
@@ -207,10 +202,10 @@ class TaggingHandler(EventsDb):
             found = self._select_batch(
                 "TB_ENTIDADE", {"NO_ENTIDADE__ilike": f"%{pattern}%"}, **options
             )
-            digits = re.sub(r"\D", "", term)
-            if digits:
+            document = re.sub(r"[.\-/\s]", "", pattern)
+            if re.search(r"\d", document):
                 by_document = self._select_batch(
-                    "TB_ENTIDADE", {"CO_CPF_CNPJ__like": f"{digits}%"}, **options
+                    "TB_ENTIDADE", {"CO_DOCUMENTO__ilike": f"{document}%"}, **options
                 )
                 known = {row["ID_ENTIDADE"] for row in found}
                 found += [row for row in by_document if row["ID_ENTIDADE"] not in known]
@@ -223,7 +218,7 @@ class TaggingHandler(EventsDb):
             entity_id (int): Identificador da entidade.
 
         Returns:
-            DbRow | None: Colunas de contato da entidade, ou None se não existir.
+            DbRow | None: Perfil, nome e documento da entidade, ou None se não existir.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
@@ -232,10 +227,11 @@ class TaggingHandler(EventsDb):
             "TB_ENTIDADE", {"ID_ENTIDADE": entity_id}, columns=_ENTITY_COLUMNS
         )
 
-    def get_entity_by_document(self, document: str) -> DbRow | None:
-        """Localiza a entidade que já usa um CPF/CNPJ.
+    def get_entity_by_document(self, profile: str, document: str) -> DbRow | None:
+        """Localiza a entidade do mesmo perfil que já usa um documento.
 
         Args:
+            profile (str): CO_PERFIL da entidade nova.
             document (str): Documento normalizado.
 
         Returns:
@@ -245,7 +241,189 @@ class TaggingHandler(EventsDb):
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
         return self._select_row(
-            "TB_ENTIDADE", {"CO_CPF_CNPJ": document}, columns=_ENTITY_COLUMNS
+            "TB_ENTIDADE",
+            {"CO_PERFIL": profile, "CO_DOCUMENTO": document},
+            columns=_ENTITY_COLUMNS,
+        )
+
+    # --- Responsáveis ---
+
+    def list_responsibles(self, event_id: int, entity_id: int) -> list[DbRow]:
+        """Lista quem representa a entidade no evento.
+
+        Args:
+            event_id (int): Evento.
+            entity_id (int): Entidade.
+
+        Returns:
+            list[DbRow]: Colunas de TB_RESPONSAVEL em ordem de nome. Vazia se a
+                entidade ainda não tiver responsável no evento.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        with self._unit_of_work():
+            links = self._select_batch(
+                Responsible.LINK_TABLE,
+                {"ID_EVENTO": event_id, "ID_ENTIDADE": entity_id},
+                columns=("ID_RESPONSAVEL",),
+            )
+            ids = [cast(int, row["ID_RESPONSAVEL"]) for row in links]
+            return self._select_batch(
+                Responsible.TABLE,
+                {"ID_RESPONSAVEL__in": ids},
+                columns=_RESPONSIBLE_COLUMNS,
+                order_by=(("NO_RESPONSAVEL", "ASC"), ("ID_RESPONSAVEL", "ASC")),
+            )
+
+    def get_responsible(self, responsible_id: int) -> DbRow | None:
+        """Lê um responsável.
+
+        Args:
+            responsible_id (int): Identificador do responsável.
+
+        Returns:
+            DbRow | None: Colunas de TB_RESPONSAVEL, ou None se não existir.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        return self._select_row(
+            Responsible.TABLE,
+            {"ID_RESPONSAVEL": responsible_id},
+            columns=_RESPONSIBLE_COLUMNS,
+        )
+
+    def get_responsible_by_document(self, document: str) -> DbRow | None:
+        """Localiza a pessoa que já usa um CPF.
+
+        Documento estrangeiro não é procurado: não tem formato garantido.
+
+        Args:
+            document (str): CPF só com dígitos.
+
+        Returns:
+            DbRow | None: O responsável encontrado, ou None.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        return self._select_row(
+            Responsible.TABLE,
+            {"CO_DOCUMENTO": document, "IC_ESTRANGEIRO": 0},
+            columns=_RESPONSIBLE_COLUMNS,
+        )
+
+    # --- Lotes de etiqueta ---
+
+    def list_label_batches(self, event_id: int) -> list[DbRow]:
+        """Lista os lotes cujas etiquetas podem ser usadas no evento.
+
+        Valem os lotes do próprio evento (de sede ou de evento isolado) e, se
+        o evento estiver em um grupo, os lotes do grupo inteiro (ex.: ALL).
+
+        Args:
+            event_id (int): Evento do teste.
+
+        Returns:
+            list[DbRow]: Colunas de TB_LOTE_ETIQUETA em ordem de numeração.
+                Vazia se o evento não existir ou não tiver lotes.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        table, order = "TB_LOTE_ETIQUETA", (("NU_INICIAL", "ASC"),)
+        with self._unit_of_work():
+            event = self._select_row(
+                "TB_EVENTO", {"ID_EVENTO": event_id}, columns=("ID_GRUPO_EVENTO",)
+            )
+            if event is None:
+                return []
+            batches = self._select_batch(
+                table, {"ID_EVENTO": event_id}, columns=_BATCH_COLUMNS, order_by=order
+            )
+            group_id = event["ID_GRUPO_EVENTO"]
+            if group_id is not None:
+                batches += self._select_batch(
+                    table,
+                    {"ID_GRUPO_EVENTO": group_id, "ID_EVENTO": None},
+                    columns=_BATCH_COLUMNS,
+                    order_by=order,
+                )
+        return sorted(batches, key=lambda row: cast(int, row["NU_INICIAL"]))
+
+    def list_used_labels(
+        self, batch_ids: list[int], exclude_test_id: int | None
+    ) -> list[DbRow]:
+        """Lista as etiquetas já gravadas nos lotes, em qualquer teste.
+
+        Serve para recusar etiquetas repetidas antes que o índice único do
+        banco recuse a gravação. Lê todas as etiquetas dos lotes, e não só as
+        informadas, porque a comparação é pelo número: "015" e "15" são a mesma
+        etiqueta, mas o índice único compara o texto. Como os lotes de um grupo
+        não se sobrepõem, isso cobre todas as sedes que compartilham a numeração.
+
+        Args:
+            batch_ids (list[int]): Lotes em que as etiquetas informadas caem.
+            exclude_test_id (int | None): Teste em edição, cujas etiquetas não
+                contam como repetidas; None na inclusão.
+
+        Returns:
+            list[DbRow]: `ID_LOTE_ETIQUETA`, `CO_ETIQUETA` e
+                `ID_TESTE_ETIQUETAGEM` de cada etiqueta já usada.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        if not batch_ids:
+            return []
+        where: dict[str, object] = {"ID_LOTE_ETIQUETA__in": batch_ids}
+        if exclude_test_id is not None:
+            where["ID_TESTE_ETIQUETAGEM__ne"] = exclude_test_id
+        return self._select_batch(
+            TaggingLabel.TABLE,
+            where,
+            columns=("ID_LOTE_ETIQUETA", "CO_ETIQUETA", "ID_TESTE_ETIQUETAGEM"),
+        )
+
+    def list_event_frequencies(
+        self, event_id: int, exclude_test_id: int | None
+    ) -> list[DbRow]:
+        """Lista as emissões de RF já gravadas nos testes do evento.
+
+        A tela compara as faixas ocupadas (frequência central ± metade da
+        largura) com as do teste em edição e avisa das sobreposições.
+
+        Args:
+            event_id (int): Evento dos testes.
+            exclude_test_id (int | None): Teste em edição, cujas emissões já
+                estão na tabela da tela; None na inclusão.
+
+        Returns:
+            list[DbRow]: `ID_TESTE_ETIQUETAGEM`, `VR_FREQUENCIA_MHZ` e
+                `VR_BW_KHZ`, em ordem de frequência.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        table = TaggingFrequency.TABLE
+        where: dict[str, object] = {}
+        if exclude_test_id is not None:
+            where["ID_TESTE_ETIQUETAGEM__ne"] = exclude_test_id
+        return self._select_batch(
+            table,
+            where,
+            columns={
+                name: (table, name)
+                for name in ("ID_TESTE_ETIQUETAGEM", "VR_FREQUENCIA_MHZ", "VR_BW_KHZ")
+            },
+            join=(
+                "TB_TESTE_ETIQUETAGEM",
+                "ID_TESTE_ETIQUETAGEM",
+                "ID_TESTE_ETIQUETAGEM",
+            ),
+            joined_where={"ID_EVENTO": event_id},
+            order_by=(("VR_FREQUENCIA_MHZ", "ASC"),),
         )
 
     # --- CRUD do teste ---
@@ -294,8 +472,8 @@ class TaggingHandler(EventsDb):
 
         Returns:
             DbRow | None: Colunas do teste, `ENTIDADE` (linha da entidade),
-                `DE_TIPO_EQUIPAMENTO`, `FREQUENCIAS` (`VR_FREQUENCIA_MHZ`,
-                `ID_BW` e `ID_TIPO_APLICACAO`),
+                `RESPONSAVEIS` (da entidade no evento), `DE_TIPO_EQUIPAMENTO`,
+                `FREQUENCIAS` (`VR_FREQUENCIA_MHZ`, `VR_BW_KHZ` e `ID_TIPO_APLICACAO`),
                 `ETIQUETAS` (códigos) e `FISCAIS` (IDs). None se não existir.
 
         Raises:
@@ -316,7 +494,7 @@ class TaggingHandler(EventsDb):
             frequencies = self._select_batch(
                 TaggingFrequency.TABLE,
                 where,
-                columns=("VR_FREQUENCIA_MHZ", "ID_BW", "ID_TIPO_APLICACAO"),
+                columns=("VR_FREQUENCIA_MHZ", "VR_BW_KHZ", "ID_TIPO_APLICACAO"),
                 order_by=(("VR_FREQUENCIA_MHZ", "ASC"),),
             )
             labels = self._select_batch(
@@ -331,9 +509,13 @@ class TaggingHandler(EventsDb):
                 columns=("ID_FISCAL",),
                 order_by=(("ID_FISCAL", "ASC"),),
             )
+            entity_id = cast(int, test["ID_ENTIDADE"])
             return {
                 **test,
-                "ENTIDADE": self.get_entity(cast(int, test["ID_ENTIDADE"])),
+                "ENTIDADE": self.get_entity(entity_id),
+                "RESPONSAVEIS": self.list_responsibles(
+                    cast(int, test["ID_EVENTO"]), entity_id
+                ),
                 "DE_TIPO_EQUIPAMENTO": kind["DE_TIPO_EQUIPAMENTO"] if kind else None,
                 "FREQUENCIAS": frequencies,
                 "ETIQUETAS": [row["CO_ETIQUETA"] for row in labels],
@@ -341,7 +523,7 @@ class TaggingHandler(EventsDb):
             }
 
     def insert_test(self, record: TaggingRecord) -> tuple[int, int]:
-        """Grava o teste, a entidade nova, as dimensões novas e as tabelas anexas.
+        """Grava o teste, a entidade nova, os responsáveis e as tabelas anexas.
 
         Tudo ocorre em uma única transação: uma falha não deixa nada gravado.
 
@@ -369,13 +551,17 @@ class TaggingHandler(EventsDb):
                     "A inserção do teste não retornou seu identificador."
                 )
             test_id = cast(int, row["ID_TESTE_ETIQUETAGEM"])
+            entity_id = cast(int, columns["ID_ENTIDADE"])
+            self._link_responsibles(record.test.event_id, entity_id, record)
             self._insert_children(test_id, record)
-        return test_id, cast(int, columns["ID_ENTIDADE"])
+        return test_id, entity_id
 
     def update_test(self, test_id: int, record: TaggingRecord) -> bool:
         """Atualiza o teste e substitui o conteúdo das tabelas anexas.
 
-        O evento e o DH_CRIACAO originais são mantidos.
+        O evento e o DH_CRIACAO originais são mantidos. Responsáveis novos são
+        vinculados; os vínculos existentes ficam, porque valem para os outros
+        testes da entidade no evento.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
@@ -389,17 +575,22 @@ class TaggingHandler(EventsDb):
         """
         with self._unit_of_work():
             where = {"ID_TESTE_ETIQUETAGEM": test_id}
-            if not self._update_row(
-                TaggingTest.TABLE, self._test_columns(record), where
-            ):
+            columns = self._test_columns(record)
+            if not self._update_row(TaggingTest.TABLE, columns, where):
                 return False
+            self._link_responsibles(
+                record.test.event_id, cast(int, columns["ID_ENTIDADE"]), record
+            )
             for table in _CHILD_TABLES:
                 self._delete_batch(table, where)
             self._insert_children(test_id, record)
         return True
 
     def delete_test(self, test_id: int) -> bool:
-        """Exclui o teste e as tabelas anexas. A entidade e as dimensões ficam.
+        """Exclui o teste e as tabelas anexas.
+
+        A entidade, os responsáveis e seus vínculos com o evento e as dimensões
+        ficam: pertencem à entidade no evento, não ao teste.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
@@ -416,30 +607,10 @@ class TaggingHandler(EventsDb):
                 self._delete_batch(table, where)
             return bool(self._delete_row(TaggingTest.TABLE, where))
 
-    # --- Códigos de dimensão ---
-
-    @staticmethod
-    def make_code(label: str, length: int) -> str:
-        """Gera um código de dimensão a partir da descrição.
-
-        Args:
-            label (str): Descrição, como "Rádio portátil".
-            length (int): Tamanho máximo da coluna de código.
-
-        Returns:
-            str: Maiúsculas sem acento, com `_` entre palavras, como "RADIO_PORTATIL".
-                "ITEM" quando o texto não tem letras nem números.
-        """
-        ascii_text = (
-            unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode()
-        )
-        code = re.sub(r"[^A-Z0-9]+", "_", ascii_text.upper()).strip("_")
-        return code[:length].rstrip("_") or "ITEM"
-
     # --- Auxiliares de gravação ---
 
     def _test_columns(self, record: TaggingRecord) -> dict[str, object]:
-        """Monta as colunas de TB_TESTE_ETIQUETAGEM, criando entidade e tipo se preciso.
+        """Monta as colunas de TB_TESTE_ETIQUETAGEM, criando a entidade se preciso.
 
         Args:
             record (TaggingRecord): Teste validado.
@@ -447,10 +618,7 @@ class TaggingHandler(EventsDb):
         Returns:
             dict[str, object]: Colunas editáveis do teste.
         """
-        return record.test.columns(
-            self._resolve_entity(record),
-            self._resolve_equipment_type(record.test.equipment_type),
-        )
+        return record.test.columns(self._resolve_entity(record))
 
     def _resolve_entity(self, record: TaggingRecord) -> int:
         """Devolve a entidade escolhida ou grava a nova.
@@ -476,36 +644,55 @@ class TaggingHandler(EventsDb):
             raise RuntimeError("A inserção da entidade não retornou seu identificador.")
         return cast(int, row["ID_ENTIDADE"])
 
-    def _resolve_equipment_type(self, label: str) -> str:
-        """Devolve o código de um tipo de equipamento, criando-o se ainda não existir.
+    def _link_responsibles(
+        self, event_id: int, entity_id: int, record: TaggingRecord
+    ) -> None:
+        """Grava os responsáveis novos e vincula todos à entidade no evento.
 
-        Descrições iguais sem diferença de maiúsculas reaproveitam o mesmo código.
-        O código novo vem do texto ("Rádio portátil" → "RADIO_PORTATIL") e
-        ganha sufixo numérico se já estiver em uso.
+        Um responsável novo com CPF já cadastrado reaproveita a pessoa
+        existente, em vez de duplicá-la. Vínculos que já existem não são
+        repetidos.
 
         Args:
-            label (str): Descrição validada do tipo.
+            event_id (int): Evento do teste.
+            entity_id (int): Entidade do teste.
+            record (TaggingRecord): Teste com `responsible_ids` e `responsibles`.
 
         Returns:
-            str: CO_TIPO_EQUIPAMENTO existente ou recém-criado.
+            None.
+
+        Raises:
+            RuntimeError: Se o insert de um responsável não devolver o identificador.
         """
-        table, code_column = "TB_TIPO_EQUIPAMENTO", "CO_TIPO_EQUIPAMENTO"
-        found = self._select_row(
-            table, {"DE_TIPO_EQUIPAMENTO__lower_eq": label}, columns=(code_column,)
+        ids = list(record.responsible_ids)
+        for person in record.responsibles:
+            found = (
+                self.get_responsible_by_document(person.document)
+                if person.document and not person.foreign
+                else None
+            )
+            if found is None:
+                found = self._insert_row(
+                    Responsible.TABLE, person.columns(), returning=("ID_RESPONSAVEL",)
+                )
+                if found is None:
+                    raise RuntimeError(
+                        "A inserção do responsável não retornou seu identificador."
+                    )
+            ids.append(cast(int, found["ID_RESPONSAVEL"]))
+
+        where = {"ID_EVENTO": event_id, "ID_ENTIDADE": entity_id}
+        linked = {
+            row["ID_RESPONSAVEL"]
+            for row in self._select_batch(
+                Responsible.LINK_TABLE, where, columns=("ID_RESPONSAVEL",)
+            )
+        }
+        new_ids = list(dict.fromkeys(item for item in ids if item not in linked))
+        self._insert_batch(
+            Responsible.LINK_TABLE,
+            [{**where, "ID_RESPONSAVEL": item} for item in new_ids],
         )
-        if found is not None:
-            return cast(str, found[code_column])
-        code = self.make_code(label, _EQUIPMENT_TYPE_CODE_LENGTH)
-        candidate, suffix = code, 1
-        while (
-            self._select_row(table, {code_column: candidate}, columns=(code_column,))
-            is not None
-        ):
-            suffix += 1
-            tail = f"_{suffix}"
-            candidate = code[: _EQUIPMENT_TYPE_CODE_LENGTH - len(tail)] + tail
-        self._insert_row(table, {code_column: candidate, "DE_TIPO_EQUIPAMENTO": label})
-        return candidate
 
     def _insert_children(self, test_id: int, record: TaggingRecord) -> None:
         """Grava frequências, etiquetas e fiscais do teste.

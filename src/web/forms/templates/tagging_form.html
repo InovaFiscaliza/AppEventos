@@ -1,11 +1,10 @@
 {# Formulário de teste e etiquetagem, compartilhado por registration/tagging_reg.html e #}
 {# query/tagging_query_detail.html. Quem inclui define mode ("cadastro" ou "consulta"), #}
 {# form_action e read_only, além de form, opened_at, error, event, team, options, #}
-{# chosen_fiscais e entity. Somente leitura desabilita todos os painéis. #}
+{# chosen_fiscais, entity e responsibles. Somente leitura desabilita todos os painéis. #}
 {% set disabled = " disabled" if read_only else "" %}
 
 {# Textos das emissões, usados nas opções dos campos e nas linhas da tabela. #}
-{% macro bandwidth_label(item) %}{{ item.VR_BW_KHZ }}{% endmacro %}
 {% macro application_type_label(item) -%}
 {{ item.DE_TIPO_APLICACAO }}
 {%- if item.VR_FREQ_INICIAL_MHZ is not none %} ({{ "%g" | format(item.VR_FREQ_INICIAL_MHZ) }}-{{ "%g" | format(item.VR_FREQ_FINAL_MHZ) }} MHz){% endif %}
@@ -16,51 +15,85 @@
     <p id="teste-form-erro" class="form-erro" role="alert" tabindex="-1">{{ error }}</p>
     {% endif %}
 
-    {# Mesma grade do formulário de evento: em telas largas, data e local e entidade dividem #}
-    {# a primeira linha, os fiscais ocupam a terceira coluna (como "Equipe envolvida") e o #}
-    {# equipamento fica sob os dois primeiros painéis. #}
-    <div class="form-campos">
+    {# Duas linhas de painéis lado a lado, com a mesma altura (teste-linha): data e local #}
+    {# com os fiscais, entidade com os responsáveis. Sem espaço, empilham na mesma ordem. #}
+    {# Equipamento, emissões e observações ocupam a largura toda. #}
+    <div class="teste-linha">
         {# Município e coordenadas vêm do evento; o fiscal descreve o ponto. #}
-        <fieldset class="wf-panel"{{ disabled }}>
+        <fieldset class="wf-panel teste-local"{{ disabled }}>
             <legend>Data e local</legend>
             <div class="form-grade">
-                <div class="form-field">
+                <div class="form-field form-campo-largo">
                     <label for="teste-data-hora">Data e hora do registro</label>
                     {# DH_CRIACAO: no cadastro, o momento em que a página foi aberta (horário de Brasília). #}
                     <input id="teste-data-hora" class="form-control" type="text" readonly
                            value="{{ opened_at.strftime('%d/%m/%Y %H:%M') }}">
                     <input type="hidden" name="opened_at" value="{{ opened_at.isoformat() }}">
                 </div>
-                <div class="form-field">
+                <div class="form-field form-campo-largo">
                     <label for="teste-local">Local do teste <span class="obrigatorio">*</span></label>
                     <input id="teste-local" name="location" class="form-control" type="text"
                            maxlength="200" placeholder="Ex.: Cabine de apoio 01" required
                            value="{{ form.location }}">
                 </div>
-                <div class="form-field">
-                    <label for="teste-latitude">Latitude</label>
-                    <input id="teste-latitude" class="form-control" type="text" readonly
-                           value="{{ event.VR_LATITUDE if event.VR_LATITUDE is not none else '' }}">
-                </div>
-                <div class="form-field">
-                    <label for="teste-longitude">Longitude</label>
-                    <input id="teste-longitude" class="form-control" type="text" readonly
-                           value="{{ event.VR_LONGITUDE if event.VR_LONGITUDE is not none else '' }}">
-                </div>
-                <div class="form-field form-campo-largo">
-                    <label for="teste-municipio">Município</label>
-                    <input id="teste-municipio" class="form-control" type="text" readonly
-                           value="{{ event.MUNICIPIO or 'Não informado no evento' }}">
-                </div>
             </div>
         </fieldset>
 
+        {# Fiscais: mesmo painel da "Equipe envolvida" do evento, limitado à equipe do evento de trabalho. #}
+        <fieldset class="wf-panel equipe teste-fiscais"{{ disabled }}>
+            <legend>Fiscais envolvidos</legend>
+            {% if team %}
+            <div class="equipe-colunas">
+                {# Mesmo formato da "Equipe envolvida" do evento: a busca mostra os fiscais da #}
+                {# equipe que ainda não estão no teste, cada um com o botão "+". #}
+                <div class="equipe-selecao teste-entrada">
+                    <div class="form-field equipe-busca">
+                        <label class="equipe-subtitulo" for="fiscal-nome">Buscar fiscal</label>
+                        <input id="fiscal-nome" class="form-control" type="search" autocomplete="off"
+                               placeholder="Digite o nome para adicionar" aria-controls="fiscais-resultados">
+                        <p id="fiscal-status" class="equipe-status" role="status"></p>
+                        <ul id="fiscais-resultados" class="equipe-lista equipe-resultados"
+                            aria-label="Resultados da busca"></ul>
+                    </div>
+                    {# A equipe do evento, lida pelo JS do formulário; não é exibida. #}
+                    <ul id="fiscais-equipe" hidden>
+                        {% for fiscal in team %}
+                        <li data-id="{{ fiscal.ID_FISCAL }}" data-nome="{{ fiscal.NO_FISCAL }}"></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+
+                <div class="equipe-painel">
+                    {% set chosen_count = team | selectattr("ID_FISCAL", "in", chosen_fiscais) | list | length %}
+                    <h2 class="equipe-subtitulo">Fiscais no teste <span class="obrigatorio">*</span>
+                        <span id="fiscais-total" class="teste-contagem">{% if chosen_count %}({{ chosen_count }}){% endif %}</span></h2>
+                    <p id="fiscais-vazio" class="equipe-status"{% if chosen_count %} hidden{% endif %}>Nenhum fiscal adicionado.</p>
+                    {# Cada linha leva um input hidden name="fiscal_ids". Quem cadastra já vem incluído. #}
+                    <ul id="fiscais-lista" class="equipe-lista" aria-label="Fiscais no teste" aria-live="polite">
+                        {%- for fiscal in team if fiscal.ID_FISCAL in chosen_fiscais -%}
+                        <li class="fiscal-linha" data-nome="{{ fiscal.NO_FISCAL }}">
+                            <span>{{ fiscal.NO_FISCAL }}</span>
+                            <input type="hidden" name="fiscal_ids" value="{{ fiscal.ID_FISCAL }}">
+                            <button type="button" class="btn btn-secondary fiscal-remover teste-remover"
+                                    aria-label="Remover {{ fiscal.NO_FISCAL }}" title="Remover {{ fiscal.NO_FISCAL }}">×</button>
+                        </li>
+                        {%- endfor -%}
+                    </ul>
+                </div>
+            </div>
+            {% else %}
+            <p class="teste-vazio">O evento ainda não tem equipe cadastrada.</p>
+            {% endif %}
+        </fieldset>
+    </div>
+
+    <div class="teste-linha">
         {# Entidade: reaproveita uma já cadastrada (busca) ou cadastra uma nova. #}
+        {# Os contatos ficam no painel de responsáveis: a entidade guarda só quem ela é. #}
         {% set entity_values = entity or {
             "profile": form.entity_profile, "name": form.entity_name, "document": form.entity_document,
-            "contact": form.entity_contact, "phone": form.entity_phone, "email": form.entity_email,
         } %}
-        <fieldset class="wf-panel"{{ disabled }}>
+        <fieldset class="wf-panel teste-entidade"{{ disabled }}>
             <legend>Entidade</legend>
             {# O primeiro elemento após a legenda precisa ser visível: é ele que desce abaixo dela (clear). #}
             <div class="form-grade">
@@ -85,7 +118,7 @@
                 {% set locked = " disabled" if entity else "" %}
                 <div id="entidade-campos" class="form-grade form-campo-largo teste-entidade-campos">
                     <fieldset class="teste-opcoes form-campo-largo">
-                        <legend class="sr-only">Perfil da entidade</legend>
+                        <legend>Perfil <span class="obrigatorio">*</span></legend>
                         {% for profile in options.profiles %}
                         <label class="teste-opcao">
                             <input type="radio" name="entity_profile" value="{{ profile.CO_PERFIL }}" required
@@ -99,95 +132,119 @@
                         <input id="entidade-nome" name="entity_name" class="form-control" type="text"
                                maxlength="200" required value="{{ entity_values.name }}"{{ locked }}>
                     </div>
-                    <div class="form-field">
-                        <label for="entidade-documento">CNPJ / CPF</label>
+                    <div class="form-field form-campo-largo">
+                        {# O JS do formulário troca o rótulo pelo documento do perfil: CPF, CNPJ ou passaporte. #}
+                        <label for="entidade-documento" id="entidade-documento-rotulo">Documento</label>
                         <input id="entidade-documento" name="entity_document" class="form-control" type="text"
                                maxlength="20" value="{{ entity_values.document }}"{{ locked }}>
-                    </div>
-                    <div class="form-field">
-                        <label for="entidade-responsavel">Responsável</label>
-                        <input id="entidade-responsavel" name="entity_contact" class="form-control" type="text"
-                               maxlength="200" value="{{ entity_values.contact }}"{{ locked }}>
-                    </div>
-                    <div class="form-field">
-                        <label for="entidade-telefone">Telefone</label>
-                        <input id="entidade-telefone" name="entity_phone" class="form-control" type="tel"
-                               maxlength="30" value="{{ entity_values.phone }}"{{ locked }}>
-                    </div>
-                    <div class="form-field">
-                        <label for="entidade-email">E-mail</label>
-                        <input id="entidade-email" name="entity_email" class="form-control" type="email"
-                               maxlength="254" value="{{ entity_values.email }}"{{ locked }}>
                     </div>
                 </div>
             </div>
         </fieldset>
-    </div>
 
-    {# Fiscais: mesmo painel da "Equipe envolvida" do evento, limitado à equipe do evento de trabalho. #}
-    <fieldset class="wf-panel equipe"{{ disabled }}>
-        <legend>Fiscais envolvidos</legend>
-        {% if team %}
-        <div class="equipe-colunas">
-            <div class="equipe-selecao teste-entrada">
+        {# Responsáveis: quem representa a entidade neste evento (TB_RESPONSAVEL_VINCULO). Valem #}
+        {# para todos os testes da entidade no evento. Os já vinculados (data-vinculado) só são #}
+        {# exibidos; cada novo leva inputs hidden responsible_names, responsible_documents, #}
+        {# responsible_foreign, responsible_phones e responsible_emails. #}
+        <fieldset id="responsaveis" class="wf-panel teste-responsaveis"{{ disabled }}
+                  data-url="{{ url_for('lookup_responsibles') }}" data-evento="{{ event.ID_EVENTO }}">
+            <legend>Responsáveis pela entidade no evento <span class="obrigatorio">*</span>
+                <span id="responsaveis-contagem" class="teste-contagem"></span></legend>
+            {# Duas linhas de campos, metade cada: nome e documento; e-mail e telefone. #}
+            <div class="teste-grade teste-entrada">
                 <div class="form-field">
-                    <label class="equipe-subtitulo" for="fiscal-nome">Buscar fiscal</label>
-                    <div class="form-campo-com-icone">
-                        <input id="fiscal-nome" class="form-control" type="text" list="fiscais-equipe"
-                               placeholder="Digite o nome para adicionar" autocomplete="off">
-                        <button type="button" id="fiscal-adicionar" class="form-campo-acao teste-acao-adicionar"
-                                aria-label="Adicionar fiscal" title="Adicionar fiscal">
-                            <span aria-hidden="true"></span>
-                        </button>
+                    <label for="responsavel-nome">Nome</label>
+                    <input id="responsavel-nome" class="form-control" type="text" maxlength="200" autocomplete="off">
+                </div>
+                <div class="form-field">
+                    {# A caixa fica na linha do rótulo, para o campo alinhar com o nome. #}
+                    {# Sem name: o JS do formulário grava a escolha em responsible_foreign. #}
+                    <div class="teste-rotulo-opcao">
+                        <label for="responsavel-documento">CPF/Passaporte</label>
+                        <label class="teste-opcao">
+                            <input id="responsavel-estrangeiro" type="checkbox">
+                            Passaporte
+                        </label>
                     </div>
-                    {# Sugestões ao digitar ou clicar; tagging.js tira delas quem já foi incluído. #}
-                    <datalist id="fiscais-equipe">
-                        {% for fiscal in team if fiscal.ID_FISCAL not in chosen_fiscais %}
-                        <option value="{{ fiscal.NO_FISCAL }}" data-id="{{ fiscal.ID_FISCAL }}"></option>
-                        {% endfor %}
-                    </datalist>
-                    <p id="fiscal-erro" class="teste-erro" role="alert"></p>
+                    <input id="responsavel-documento" class="form-control" type="text" maxlength="20"
+                           autocomplete="off" placeholder="CPF, só números">
+                </div>
+                <div class="form-field">
+                    <label for="responsavel-email">E-mail</label>
+                    <input id="responsavel-email" class="form-control" type="email" maxlength="254">
+                </div>
+                <div class="form-field">
+                    <label for="responsavel-telefone">Telefone</label>
+                    <input id="responsavel-telefone" class="form-control" type="tel" maxlength="30">
+                </div>
+                <div class="form-campo-largo teste-linha-direita acoes">
+                    <p id="responsavel-erro" class="teste-erro" role="alert"></p>
+                    {# Só existe para pessoa física: copia o nome e o CPF da entidade. O JS do #}
+                    {# formulário o mostra quando o perfil marcado é PF. #}
+                    <button type="button" id="responsavel-propria" class="btn btn-secondary" hidden>O responsável é a própria entidade</button>
+                    <button type="button" id="responsavel-adicionar" class="btn btn-secondary">Adicionar responsável</button>
                 </div>
             </div>
 
-            <div class="equipe-painel">
-                {% set chosen_count = team | selectattr("ID_FISCAL", "in", chosen_fiscais) | list | length %}
-                <h2 class="equipe-subtitulo">Fiscais no teste <span class="obrigatorio">*</span>
-                    <span id="fiscais-total" class="teste-contagem">{% if chosen_count %}({{ chosen_count }}){% endif %}</span></h2>
-                <p id="fiscais-vazio" class="equipe-status"{% if chosen_count %} hidden{% endif %}>Nenhum fiscal adicionado.</p>
-                {# Cada linha leva um input hidden name="fiscal_ids". Quem cadastra já vem incluído. #}
-                <ul id="fiscais-lista" class="equipe-lista" aria-label="Fiscais no teste" aria-live="polite">
-                    {%- for fiscal in team if fiscal.ID_FISCAL in chosen_fiscais -%}
-                    <li class="fiscal-linha" data-nome="{{ fiscal.NO_FISCAL }}">
-                        <span>{{ fiscal.NO_FISCAL }}</span>
-                        <input type="hidden" name="fiscal_ids" value="{{ fiscal.ID_FISCAL }}">
-                        <button type="button" class="btn btn-secondary fiscal-remover teste-remover"
-                                aria-label="Remover {{ fiscal.NO_FISCAL }}" title="Remover {{ fiscal.NO_FISCAL }}">×</button>
-                    </li>
-                    {%- endfor -%}
-                </ul>
-            </div>
-        </div>
-        {% else %}
-        <p class="teste-vazio">O evento ainda não tem equipe cadastrada.</p>
-        {% endif %}
-    </fieldset>
+            <table class="teste-emissoes">
+                <thead>
+                    <tr>
+                        <th scope="col">Nome</th>
+                        <th scope="col">CPF/Passaporte</th>
+                        <th scope="col">E-mail</th>
+                        <th scope="col">Telefone</th>
+                        <th scope="col"><span class="sr-only">Ações</span></th>
+                    </tr>
+                </thead>
+                <tbody id="responsaveis-lista">
+                    <tr class="teste-emissoes-vazio"><td colspan="5">Nenhum responsável informado.</td></tr>
+                    {% for person in responsibles %}
+                    <tr data-responsavel data-vinculado>
+                        <td>{{ person.name }}</td>
+                        <td>{{ person.document }}{% if person.foreign %} (passaporte){% endif %}</td>
+                        <td>{{ person.email }}</td>
+                        <td>{{ person.phone }}</td>
+                        <td>já vinculado</td>
+                    </tr>
+                    {% endfor %}
+                    {% for name in form.responsible_names %}
+                    {% set index = loop.index0 %}
+                    {% set document = form.responsible_documents[index] if index < form.responsible_documents | length else '' %}
+                    {% set foreign = form.responsible_foreign[index] if index < form.responsible_foreign | length else '0' %}
+                    {% set phone = form.responsible_phones[index] if index < form.responsible_phones | length else '' %}
+                    {% set email = form.responsible_emails[index] if index < form.responsible_emails | length else '' %}
+                    <tr data-responsavel>
+                        <td>{{ name }}<input type="hidden" name="responsible_names" value="{{ name }}"></td>
+                        <td>{{ document }}{% if foreign == "1" %} (passaporte){% endif %}<input type="hidden" name="responsible_documents" value="{{ document }}"><input type="hidden" name="responsible_foreign" value="{{ foreign }}"></td>
+                        <td>{{ email }}<input type="hidden" name="responsible_emails" value="{{ email }}"></td>
+                        <td>{{ phone }}<input type="hidden" name="responsible_phones" value="{{ phone }}"></td>
+                        <td><button type="button" class="teste-remover" aria-label="Remover responsável {{ name }}"
+                                    title="Remover responsável {{ name }}">×</button></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </fieldset>
+    </div>
 
-    {# Equipamento, licença, permissão e etiquetas afixadas. #}
+    {# Equipamento, licença e etiquetas afixadas, com a permissão que escolhe os lotes. #}
+    {# Grade de duas colunas: tipo e quantidade; "Outros" (linha inteira); licença e #}
+    {# homologação; permissão e número de homologação; etiquetas. #}
     <fieldset class="wf-panel teste-equipamento"{{ disabled }}>
         <legend>Equipamento</legend>
         <div class="teste-grade">
-            <div class="form-field teste-campo-duplo">
+            <div class="form-field">
                 <label for="tipo-equipamento">Tipo <span class="obrigatorio">*</span></label>
-                {# A lista sugere os tipos já usados; um texto novo cria um tipo ao salvar. #}
-                <input id="tipo-equipamento" name="equipment_type" class="form-control" type="text"
-                       maxlength="100" list="tipos-equipamento" autocomplete="off" required
-                       placeholder="Escolha um tipo ou digite um novo" value="{{ form.equipment_type }}">
-                <datalist id="tipos-equipamento">
+                {# Lista fixa de TB_TIPO_EQUIPAMENTO; "Outros" abre o campo abaixo. #}
+                <select id="tipo-equipamento" name="equipment_type" class="form-control" required>
+                    <option value="">Selecione o tipo</option>
                     {% for item in options.equipment_types %}
-                    <option value="{{ item.DE_TIPO_EQUIPAMENTO }}"></option>
+                    <option value="{{ item.CO_TIPO_EQUIPAMENTO }}"
+                            {%- if form.equipment_type == item.CO_TIPO_EQUIPAMENTO %} selected{% endif %}>
+                        {{- item.DE_TIPO_EQUIPAMENTO -}}
+                    </option>
                     {% endfor %}
-                </datalist>
+                </select>
             </div>
             <div class="form-field">
                 <label for="quantidade-equipamento">Quantidade <span class="obrigatorio">*</span></label>
@@ -195,8 +252,17 @@
                        min="1" step="1" value="{{ form.quantity }}" required>
             </div>
 
-            {# Três colunas de seletores: licença, permissão e homologação. #}
-            <fieldset class="teste-opcoes teste-opcoes-coluna">
+            {# Só com "Outros": o tipo digitado vai para as observações (chave tpEquipamento), #}
+            {# como o número de homologação, e aparece fixo no topo delas. #}
+            {% set other_type = form.equipment_type == "OUTROS" %}
+            <div id="tipo-equipamento-outro-campo" class="form-field form-campo-largo"{% if not other_type %} hidden{% endif %}>
+                <label for="tipo-equipamento-outro">Qual tipo de equipamento? <span class="obrigatorio">*</span></label>
+                <input id="tipo-equipamento-outro" name="equipment_type_other" class="form-control" type="text"
+                       maxlength="100" autocomplete="off" placeholder="Ex.: Drone"
+                       value="{{ form.equipment_type_other }}"{% if other_type %} required{% endif %}>
+            </div>
+
+            <fieldset class="teste-opcoes">
                 <legend>Licença <span class="obrigatorio">*</span></legend>
                 {% for item in options.licenses %}
                 <label class="teste-opcao">
@@ -207,19 +273,8 @@
                 {% endfor %}
             </fieldset>
 
-            <fieldset class="teste-opcoes teste-opcoes-coluna">
-                <legend>Permissão da etiqueta <span class="obrigatorio">*</span></legend>
-                {% for item in options.permissions %}
-                <label class="teste-opcao">
-                    <input type="radio" name="permission" value="{{ item.CO_PERMISSAO }}" required
-                           {%- if form.permission == item.CO_PERMISSAO %} checked{% endif %}>
-                    {{ item.DE_PERMISSAO }}
-                </label>
-                {% endfor %}
-            </fieldset>
-
             {# IC_EQUIPAMENTO_HOMOLOGADO: 1 = sim, 0 = não (padrão). #}
-            <fieldset class="teste-opcoes teste-opcoes-coluna">
+            <fieldset class="teste-opcoes">
                 <legend>Equipamento homologado</legend>
                 <label class="teste-opcao">
                     <input type="radio" name="type_approved" value="1"
@@ -233,31 +288,81 @@
                 </label>
             </fieldset>
 
-            <div class="form-field form-campo-largo">
-                <label for="etiqueta-numero">Etiquetas afixadas <span class="obrigatorio">*</span>
-                    {# Uma etiqueta por equipamento: tagging.js compara com a quantidade. #}
-                    <span id="etiquetas-contagem" class="teste-contagem" aria-live="polite"></span></label>
-                <div class="form-campo-com-icone teste-entrada">
-                    <input id="etiqueta-numero" class="form-control" type="text" maxlength="30"
-                           placeholder="Número da etiqueta" autocomplete="off">
-                    <button type="button" id="etiqueta-adicionar" class="form-campo-acao teste-acao-adicionar"
-                            aria-label="Adicionar etiqueta" title="Adicionar etiqueta">
-                        <span aria-hidden="true"></span>
-                    </button>
+            {# Permissão na coluna da esquerda, lado a lado com o número de homologação. #}
+            {# A permissão define em quais lotes do evento as etiquetas são procuradas. #}
+            {# data-faixas leva os pares [inicial, final] desses lotes, para o JS mostrar #}
+            {# a faixa aceita e conferir antes de enviar. Sem lote, a opção fica desabilitada. #}
+            <fieldset class="teste-opcoes">
+                <legend>Permissão <span class="obrigatorio">*</span></legend>
+                {% for item in options.permissions %}
+                {% set ranges = permission_batches.get(item.CO_PERMISSAO, []) %}
+                <label class="teste-opcao">
+                    <input type="radio" name="permission" value="{{ item.CO_PERMISSAO }}" required
+                           data-faixas='{{ ranges | tojson }}'
+                           {%- if form.permission == item.CO_PERMISSAO %} checked{% endif %}
+                           {%- if not ranges %} disabled{% endif %}>
+                    {{ item.DE_PERMISSAO }}{% if not ranges %} (sem lote no evento){% endif %}
+                </label>
+                {% endfor %}
+                <p id="etiqueta-faixa" class="equipe-status teste-faixa" aria-live="polite"></p>
+            </fieldset>
+
+            {# Só com "Sim": na coluna da direita, ao lado da permissão e sob "Equipamento #}
+            {# homologado". O número aparece fixo no topo das observações e só é apagado aqui. #}
+            {% set approved = form.type_approved == "1" %}
+            <div id="homologacao-campo" class="form-field teste-coluna-direita"{% if not approved %} hidden{% endif %}>
+                <label for="homologacao-numero">Número de homologação <span class="obrigatorio">*</span></label>
+                <input id="homologacao-numero" name="approval_number" class="form-control" type="text"
+                       maxlength="30" autocomplete="off" placeholder="Ex.: 01234-20-01234"
+                       value="{{ form.approval_number }}"{% if approved %} required{% endif %}>
+            </div>
+
+            {# Etiquetas por faixa: a primeira e quantas seguem dela (ex.: 00001 + 10 e 00031 + 10). #}
+            {# O total precisa bater com a quantidade de equipamentos; o servidor confere cada #}
+            {# número contra os lotes do evento com a permissão escolhida. Os dois campos #}
+            {# seguem as colunas de Tipo e Quantidade; o "+" fica dentro do campo, como na #}
+            {# busca de fiscais. #}
+            <fieldset class="teste-etiquetas-painel form-campo-largo">
+                <legend>Etiquetas afixadas <span class="obrigatorio">*</span>
+                    <span id="etiquetas-contagem" class="teste-contagem" aria-live="polite"></span></legend>
+                <div class="teste-grade teste-entrada">
+                    <div class="form-field">
+                        <label for="etiqueta-numero">Primeira etiqueta</label>
+                        <input id="etiqueta-numero" class="form-control" type="text" maxlength="15"
+                               inputmode="numeric" pattern="[0-9]+"
+                               placeholder="Como impressa, ex.: 00001" autocomplete="off">
+                    </div>
+                    <div class="form-field">
+                        <label for="etiqueta-quantidade">Quantidade</label>
+                        <div class="form-campo-com-icone">
+                            <input id="etiqueta-quantidade" class="form-control" type="number" min="1" step="1">
+                            <button type="button" id="etiqueta-adicionar" class="form-campo-acao teste-acao-adicionar"
+                                    aria-label="Adicionar etiquetas" title="Adicionar etiquetas">
+                                <span aria-hidden="true"></span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
                 <p id="etiqueta-erro" class="teste-erro" role="alert"></p>
-                {# Cada item leva um input hidden name="labels". #}
-                <ul id="etiquetas-lista" class="teste-etiquetas" aria-live="polite">
-                    {% for label in form.labels %}
+                <p id="etiquetas-repetidas" class="teste-erro" role="alert"></p>
+                {# Cada faixa é um item com um input hidden name="labels" por etiqueta. O JS #}
+                {# consulta data-url e marca de vermelho (teste-etiqueta-usada) as faixas com #}
+                {# etiquetas já usadas em outro teste do evento ou do grupo; data-teste é o #}
+                {# teste em edição, cujas etiquetas não contam. #}
+                <ul id="etiquetas-lista" class="teste-etiquetas" aria-live="polite"
+                    data-url="{{ url_for('lookup_used_labels') }}" data-evento="{{ event.ID_EVENTO }}"
+                    data-teste="{{ test_id | default('', true) }}">
+                    {% for codes in label_ranges %}
+                    {% set text = codes[0] if codes | length == 1 else codes[0] ~ " a " ~ codes[-1] ~ " (" ~ codes | length ~ ")" %}
                     <li>
-                        <span>{{ label }}</span>
-                        <input type="hidden" name="labels" value="{{ label }}">
-                        <button type="button" class="teste-remover" aria-label="Remover etiqueta {{ label }}"
-                                title="Remover etiqueta {{ label }}">×</button>
+                        <span>{{ text }}</span>
+                        {% for code in codes %}<input type="hidden" name="labels" value="{{ code }}">{% endfor %}
+                        <button type="button" class="teste-remover" aria-label="Remover etiquetas {{ text }}"
+                                title="Remover etiquetas {{ text }}">×</button>
                     </li>
                     {% endfor %}
                 </ul>
-            </div>
+            </fieldset>
         </div>
     </fieldset>
 
@@ -269,19 +374,14 @@
             <div class="form-field">
                 <label for="emissao-frequencia">Frequência (MHz)</label>
                 <input id="emissao-frequencia" class="form-control" type="number"
-                       min="0.001" step="0.001" inputmode="decimal">
+                       step="any" inputmode="decimal">
             </div>
-            {# Largura e tipo de aplicação vêm de listas fixas (TB_BW e TB_TIPO_APLICACAO). #}
+            {# A largura é digitada em kHz (VR_BW_KHZ), com vírgula ou ponto; o tipo de #}
+            {# aplicação vem da lista fixa TB_TIPO_APLICACAO. #}
             <div class="form-field">
                 <label for="emissao-largura">Largura de banda (kHz)</label>
-                <div class="select-shell">
-                    <select id="emissao-largura" class="form-control">
-                        <option value="">Selecione a largura</option>
-                        {% for item in options.bandwidths %}
-                        <option value="{{ item.ID_BW }}">{{ bandwidth_label(item) }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
+                <input id="emissao-largura" class="form-control" type="text" inputmode="decimal"
+                       maxlength="13" autocomplete="off" placeholder="Ex.: 12,5">
             </div>
             <div class="form-field">
                 <label for="emissao-tipo-aplicacao">Tipo de aplicação</label>
@@ -300,27 +400,31 @@
             </div>
         </div>
 
-        <table class="teste-emissoes">
+        {# data-emissoes-evento: emissões dos outros testes do evento. O JS preenche a faixa #}
+        {# ocupada de cada linha (frequência ± metade da largura) e avisa das sobreposições, #}
+        {# com as outras linhas e com esses testes; o aviso não impede o cadastro. #}
+        <table class="teste-emissoes" data-emissoes-evento='{{ event_emissions | default([], true) | tojson }}'>
             <thead>
                 <tr>
                     <th scope="col">Frequência (MHz)</th>
                     <th scope="col">Largura de banda (kHz)</th>
+                    <th scope="col">Faixa ocupada (MHz)</th>
                     <th scope="col">Tipo de aplicação</th>
                     <th scope="col"><span class="sr-only">Ações</span></th>
                 </tr>
             </thead>
-            {# Cada linha leva inputs hidden frequencies, bandwidth_ids e application_type_ids; #}
-            {# as células mostram o texto da largura e do tipo escolhidos. #}
+            {# Cada linha leva inputs hidden frequencies, bandwidths e application_type_ids; #}
+            {# as células mostram a largura digitada e o texto do tipo escolhido. #}
             <tbody id="emissoes-lista">
-                <tr class="teste-emissoes-vazio"><td colspan="4">Nenhuma emissão adicionada.</td></tr>
+                <tr class="teste-emissoes-vazio"><td colspan="5">Nenhuma emissão adicionada.</td></tr>
                 {% for frequency in form.frequencies %}
-                {% set bandwidth_id = form.bandwidth_ids[loop.index0] if loop.index0 < form.bandwidth_ids | length else '' %}
+                {% set bandwidth = form.bandwidths[loop.index0] if loop.index0 < form.bandwidths | length else '' %}
                 {% set application_type_id = form.application_type_ids[loop.index0] if loop.index0 < form.application_type_ids | length else '' %}
-                {% set bandwidth = options.bandwidths | selectattr("ID_BW", "equalto", bandwidth_id | int) | first %}
                 {% set application_type = options.application_types | selectattr("ID_TIPO_APLICACAO", "equalto", application_type_id | int) | first %}
                 <tr data-emissao>
                     <td>{{ frequency }}<input type="hidden" name="frequencies" value="{{ frequency }}"></td>
-                    <td>{{ bandwidth_label(bandwidth) if bandwidth else bandwidth_id }}<input type="hidden" name="bandwidth_ids" value="{{ bandwidth_id }}"></td>
+                    <td>{{ bandwidth }}<input type="hidden" name="bandwidths" value="{{ bandwidth }}"></td>
+                    <td class="teste-emissao-faixa"></td>
                     <td>{{ application_type_label(application_type) if application_type else application_type_id }}<input type="hidden" name="application_type_ids" value="{{ application_type_id }}"></td>
                     <td><button type="button" class="teste-remover" aria-label="Remover emissão {{ frequency }} MHz"
                                 title="Remover emissão {{ frequency }} MHz">×</button></td>
@@ -332,8 +436,20 @@
 
     <fieldset class="wf-panel"{{ disabled }}>
         <legend>Observações</legend>
-        <textarea id="teste-observacao" name="notes" class="form-control" rows="3" aria-label="Observações"
-                  placeholder="Informações adicionais sobre o teste">{{ form.notes }}</textarea>
+        {# Uma caixa com aparência de campo: as linhas fixas (homologação e tipo "Outros", #}
+        {# preenchidas pelos seus campos) e, abaixo, o texto livre. #}
+        {% set approval_line = form.approval_number if form.type_approved == "1" else "" %}
+        {% set other_type_line = form.equipment_type_other if form.equipment_type == "OUTROS" else "" %}
+        <div class="teste-observacao-caixa">
+            <p id="observacao-tipo-equipamento" class="teste-observacao-fixa"{% if not other_type_line %} hidden{% endif %}>
+                Tipo de equipamento: <strong id="observacao-tipo-equipamento-texto">{{ other_type_line }}</strong>
+            </p>
+            <p id="observacao-homologacao" class="teste-observacao-fixa"{% if not approval_line %} hidden{% endif %}>
+                Número de homologação: <strong id="observacao-homologacao-numero">{{ approval_line }}</strong>
+            </p>
+            <textarea id="teste-observacao" name="notes" class="form-control" rows="3" aria-label="Observações"
+                      placeholder="Informações adicionais sobre o teste">{{ form.notes }}</textarea>
+        </div>
     </fieldset>
 
     {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
@@ -345,4 +461,4 @@
     </div>
     {% endif %}
 </form>
-<script src="{{ url_for('forms_static', path='js/tagging.js') }}?v=11" defer></script>
+<script src="{{ url_for('forms_static', path='js/tagging-form-8.js') }}" defer></script>

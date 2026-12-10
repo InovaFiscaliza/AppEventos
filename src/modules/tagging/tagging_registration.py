@@ -5,20 +5,24 @@ from collections.abc import Collection, Iterator, Mapping
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from typing import cast
 
 from psycopg import Error
-from psycopg.errors import ForeignKeyViolation
+from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 from src.infra.db_handler import DbRow
 from src.modules.tagging.models import (
-    MAX_DESCRIPTION_LENGTH,
+    MAX_APPROVAL_NUMBER_LENGTH,
     MAX_DOCUMENT_LENGTH,
     MAX_EMAIL_LENGTH,
     MAX_ENTITY_NAME_LENGTH,
     MAX_LABEL_LENGTH,
     MAX_LOCATION_LENGTH,
+    MAX_OTHER_EQUIPMENT_LENGTH,
     MAX_PHONE_LENGTH,
+    OTHER_EQUIPMENT_TYPE,
     Entity,
+    Responsible,
     TaggingError,
     TaggingFiscal,
     TaggingFormData,
@@ -30,12 +34,19 @@ from src.modules.tagging.models import (
 from src.modules.tagging.tagging_handler import TaggingHandler
 
 _MAX_INTEGER = 2_147_483_647  # Limite do tipo INTEGER do PostgreSQL.
-_MAX_NUMERIC = Decimal("999999999.999")  # Limite de NUMERIC(12, 3).
 # Abertura do formulário aceita como DH_CRIACAO; fora disso vale o momento da gravação.
 _MAX_FORM_AGE = timedelta(hours=12)
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-# Perfis cujo documento tem formato e dígitos verificadores conhecidos.
-_DOCUMENT_DIGITS = {"PF": 11, "PJ": 14}
+# Perfis cujo documento tem formato e dígitos verificadores conhecidos. O CNPJ
+# pode ter letras nas 12 primeiras posições (CNPJ alfanumérico, desde julho de
+# 2026); os 2 verificadores são sempre dígitos.
+_DOCUMENT_FORMATS = {
+    "PF": ("CPF", re.compile(r"[0-9]{11}")),
+    "PJ": ("CNPJ", re.compile(r"[0-9A-Z]{12}[0-9]{2}")),
+}
+# Pontuação aceita na digitação do CPF/CNPJ e removida antes de gravar.
+_DOCUMENT_PUNCTUATION = re.compile(r"[.\-/\s]")
+_LABEL = re.compile(r"[0-9]+")
 
 
 class TaggingRegistration:
@@ -74,7 +85,7 @@ class TaggingRegistration:
             TaggingError: Se os dados forem inválidos ou o banco falhar.
         """
         with self._translate_db_error(), closing(TaggingHandler()) as handler:
-            record = self._validate(data, event_id, team, options, handler)
+            record = self._validate(data, event_id, team, options, handler, None)
             return handler.insert_test(record)
 
     def update(
@@ -103,7 +114,7 @@ class TaggingRegistration:
                 ou o banco falhar.
         """
         with self._translate_db_error(), closing(TaggingHandler()) as handler:
-            record = self._validate(data, event_id, team, options, handler)
+            record = self._validate(data, event_id, team, options, handler, test_id)
             found = handler.update_test(test_id, record)
         if not found:
             raise TaggingError("O teste não existe mais.")
@@ -134,6 +145,7 @@ class TaggingRegistration:
         team: Collection[int],
         options: Mapping[str, list[DbRow]],
         handler: TaggingHandler,
+        test_id: int | None,
     ) -> TaggingRecord:
         """Confere todos os campos e monta o registro a gravar.
 
@@ -142,7 +154,9 @@ class TaggingRegistration:
             event_id (int): Evento de trabalho.
             team (Collection[int]): IDs da equipe do evento.
             options (Mapping[str, list[DbRow]]): Valores válidos das listas.
-            handler (TaggingHandler): Handler para conferir entidades.
+            handler (TaggingHandler): Handler para conferir entidades,
+                responsáveis e lotes.
+            test_id (int | None): Teste em edição, ou None na inclusão.
 
         Returns:
             TaggingRecord: Teste validado.
@@ -155,23 +169,37 @@ class TaggingRegistration:
         )
         fiscal_ids = self._validate_fiscais(data.fiscal_ids, team)
         entity_id, entity = self._validate_entity(data, options, handler)
-        equipment_type = self._required(
-            data.equipment_type,
-            "Informe o tipo de equipamento.",
-            MAX_DESCRIPTION_LENGTH,
+        responsible_ids, responsibles = self._validate_responsibles(
+            data, event_id, entity_id, handler
         )
+        type_approved = self._choice(
+            data.type_approved, {"0", "1"}, "Informe se o equipamento é homologado."
+        )
+        approval_number = None
+        if type_approved == "1":
+            approval_number = self._required(
+                data.approval_number,
+                "Informe o número de homologação do equipamento.",
+                MAX_APPROVAL_NUMBER_LENGTH,
+            )
+        equipment_type = self._choice(
+            data.equipment_type,
+            self._values(options["equipment_types"], "CO_TIPO_EQUIPAMENTO"),
+            "Escolha o tipo de equipamento.",
+        )
+        equipment_type_other = None
+        if equipment_type == OTHER_EQUIPMENT_TYPE:
+            equipment_type_other = self._required(
+                data.equipment_type_other,
+                "Informe qual é o tipo de equipamento.",
+                MAX_OTHER_EQUIPMENT_LENGTH,
+            )
         test = TaggingTest(
             event_id=event_id,
             location=location,
             equipment_type=equipment_type,
             quantity=self._validate_quantity(data.quantity),
-            type_approved=int(
-                self._choice(
-                    data.type_approved,
-                    {"0", "1"},
-                    "Informe se o equipamento é homologado.",
-                )
-            ),
+            type_approved=int(type_approved),
             license=self._choice(
                 data.license,
                 self._values(options["licenses"], "CO_LICENCA"),
@@ -180,24 +208,31 @@ class TaggingRegistration:
             permission=self._choice(
                 data.permission,
                 self._values(options["permissions"], "CO_PERMISSAO"),
-                "Escolha a permissão da etiqueta.",
+                "Escolha a permissão das etiquetas.",
             ),
             notes=data.notes.strip() or None,
+            approval_number=approval_number,
+            equipment_type_other=equipment_type_other,
             created_at=self._parse_opened_at(data.opened_at),
         )
-        labels = self._validate_labels(data.labels)
-        if len(labels) != test.quantity:
+        codes = self._parse_labels(data.labels)
+        if len(codes) != test.quantity:
             plural = "etiqueta" if test.quantity == 1 else "etiquetas"
             raise TaggingError(
                 f"Informe {test.quantity} {plural}, uma por equipamento. "
-                f"Foram informadas {len(labels)}."
+                f"Foram informadas {len(codes)}."
             )
+        labels = self._validate_labels(
+            codes, event_id, test.permission, options, handler, test_id
+        )
         return TaggingRecord(
             test=test,
             entity_id=entity_id,
             entity=entity,
+            responsible_ids=responsible_ids,
+            responsibles=responsibles,
             frequencies=self._validate_frequencies(data, options),
-            labels=tuple(TaggingLabel(code) for code in labels),
+            labels=labels,
             fiscais=tuple(TaggingFiscal(fiscal) for fiscal in fiscal_ids),
         )
 
@@ -309,8 +344,10 @@ class TaggingRegistration:
     ) -> tuple[int | None, Entity | None]:
         """Confere a entidade escolhida na busca ou os dados da nova.
 
-        Uma entidade nova não pode repetir o CPF/CNPJ de outra: nesse caso o
-        usuário deve escolhê-la na busca, evitando cadastros duplicados.
+        Uma entidade nova não pode repetir o CPF/CNPJ de outra do mesmo perfil:
+        nesse caso o usuário deve escolhê-la na busca, evitando cadastros
+        duplicados. Documento estrangeiro não tem formato garantido e não é
+        comparado. Os contatos ficam nos responsáveis, não na entidade.
 
         Args:
             data (TaggingFormData): Valores recebidos.
@@ -349,26 +386,132 @@ class TaggingRegistration:
             MAX_ENTITY_NAME_LENGTH,
         )
         document = self._validate_document(data.entity_document, profile)
-        if document:
-            existing = handler.get_entity_by_document(document)
+        if document and profile in _DOCUMENT_FORMATS:
+            existing = handler.get_entity_by_document(profile, document)
             if existing is not None:
                 raise TaggingError(
                     f"O documento {document} já pertence à entidade "
                     f"{existing['NO_ENTIDADE']}. "
                     'Escolha-a em "Buscar entidade cadastrada".'
                 )
-        email = self._optional(data.entity_email, "O e-mail", MAX_EMAIL_LENGTH)
-        if email and not _EMAIL.fullmatch(email):
-            raise TaggingError("Informe um e-mail válido para a entidade.")
-        return None, Entity(
-            profile=profile,
-            name=name,
-            document=document,
-            contact=self._optional(
-                data.entity_contact, "O responsável", MAX_ENTITY_NAME_LENGTH
-            ),
-            phone=self._optional(data.entity_phone, "O telefone", MAX_PHONE_LENGTH),
-            email=email,
+        return None, Entity(profile=profile, name=name, document=document)
+
+    def _validate_responsibles(
+        self,
+        data: TaggingFormData,
+        event_id: int,
+        entity_id: int | None,
+        handler: TaggingHandler,
+    ) -> tuple[tuple[int, ...], tuple[Responsible, ...]]:
+        """Confere os responsáveis escolhidos e os novos.
+
+        A entidade precisa de ao menos um responsável no evento: um já
+        vinculado (entidade cadastrada), um escolhido ou um novo.
+
+        Args:
+            data (TaggingFormData): Valores recebidos.
+            event_id (int): Evento do teste.
+            entity_id (int | None): Entidade escolhida, ou None se for nova.
+            handler (TaggingHandler): Handler para ler responsáveis.
+
+        Returns:
+            tuple[tuple[int, ...], tuple[Responsible, ...]]: IDs das pessoas já
+                cadastradas e as pessoas novas.
+
+        Raises:
+            TaggingError: Se faltar responsável ou algum dado for inválido.
+        """
+        try:
+            ids = tuple(dict.fromkeys(int(value) for value in data.responsible_ids))
+        except ValueError as error:
+            raise TaggingError("Um dos responsáveis escolhidos é inválido.") from error
+        for responsible_id in ids:
+            if (
+                not 0 < responsible_id <= _MAX_INTEGER
+                or handler.get_responsible(responsible_id) is None
+            ):
+                raise TaggingError(
+                    "Um dos responsáveis escolhidos não existe mais. "
+                    "Recarregue a página."
+                )
+
+        rows = (
+            data.responsible_names,
+            data.responsible_documents,
+            data.responsible_foreign,
+            data.responsible_phones,
+            data.responsible_emails,
+        )
+        if len({len(values) for values in rows}) != 1:
+            raise TaggingError(
+                "Os responsáveis chegaram incompletos. Adicione-os novamente."
+            )
+        people: list[Responsible] = []
+        for name, document, foreign, phone, email in zip(*rows):
+            person = self._validate_responsible(name, document, foreign, phone, email)
+            if person.document and any(
+                (item.document, item.foreign) == (person.document, person.foreign)
+                for item in people
+            ):
+                raise TaggingError(
+                    f"O documento {person.document} foi informado em dois responsáveis."
+                )
+            people.append(person)
+
+        linked = (
+            handler.list_responsibles(event_id, entity_id)
+            if entity_id is not None
+            else []
+        )
+        if not (ids or people or linked):
+            raise TaggingError("Informe ao menos um responsável pela entidade.")
+        return ids, tuple(people)
+
+    def _validate_responsible(
+        self, name: str, document: str, foreign: str, phone: str, email: str
+    ) -> Responsible:
+        """Confere um responsável novo.
+
+        Brasileiro informa CPF; estrangeiro, passaporte ou outra identificação.
+
+        Args:
+            name (str): Nome.
+            document (str): CPF ou documento estrangeiro.
+            foreign (str): "1" se o documento é estrangeiro, "0" se CPF.
+            phone (str): Telefone.
+            email (str): E-mail.
+
+        Returns:
+            Responsible: Responsável validado.
+
+        Raises:
+            TaggingError: Se algum dado for inválido.
+        """
+        text = self._required(
+            name, "Informe o nome do responsável.", MAX_ENTITY_NAME_LENGTH
+        )
+        is_foreign = self._choice(
+            foreign, {"0", "1"}, f"Informe se {text} tem documento estrangeiro."
+        )
+        if is_foreign == "1":
+            code = self._required(
+                document,
+                f"Informe o passaporte ou outro documento de {text}.",
+                MAX_DOCUMENT_LENGTH,
+            )
+        else:
+            code = self._validate_document(document, "PF")
+            if code is None:
+                raise TaggingError(f"Informe o CPF de {text}.")
+        address = self._optional(email, "O e-mail", MAX_EMAIL_LENGTH)
+        if address and not _EMAIL.fullmatch(address):
+            raise TaggingError(f"Informe um e-mail válido para {text}.")
+        return Responsible(
+            name=text,
+            document=code,
+            foreign=int(is_foreign),
+            phone=self._optional(phone, "O telefone", MAX_PHONE_LENGTH),
+            email=address,
         )
 
     def _validate_document(self, value: str, profile: str) -> str | None:
@@ -376,50 +519,55 @@ class TaggingRegistration:
 
         Args:
             value (str): Documento digitado, com ou sem pontuação.
-            profile (str): Perfil da entidade.
+            profile (str): Perfil da entidade; "PF" também confere o CPF de
+                um responsável.
 
         Returns:
-            str | None: Só os dígitos para CPF/CNPJ, o texto para estrangeiro,
-                ou None se vazio.
+            str | None: CPF/CNPJ sem pontuação e em maiúsculas, o texto para
+                estrangeiro, ou None se vazio.
 
         Raises:
             TaggingError: Se o CPF/CNPJ for inválido ou o texto for longo demais.
         """
-        size = _DOCUMENT_DIGITS.get(profile)
-        if size is None:
+        if profile not in _DOCUMENT_FORMATS:
             return self._optional(value, "O documento", MAX_DOCUMENT_LENGTH)
-        digits = re.sub(r"\D", "", value)
-        if not digits:
+        kind, pattern = _DOCUMENT_FORMATS[profile]
+        code = _DOCUMENT_PUNCTUATION.sub("", value).upper()
+        if not code:
             return None
-        kind = "CPF" if profile == "PF" else "CNPJ"
         if (
-            len(digits) != size
-            or len(set(digits)) == 1
-            or not self._check_digits(digits)
+            not pattern.fullmatch(code)
+            or len(set(code)) == 1
+            or not self._check_digits(code)
         ):
             raise TaggingError(f"O {kind} informado é inválido. Confira os dígitos.")
-        return digits
+        return code
 
     @staticmethod
-    def _check_digits(digits: str) -> bool:
+    def _check_digits(code: str) -> bool:
         """Confere os dois dígitos verificadores de um CPF ou CNPJ.
 
+        No CNPJ alfanumérico cada caractere vale o código ASCII menos 48: os
+        dígitos valem eles mesmos e as letras de A (17) a Z (42).
+
         Args:
-            digits (str): 11 (CPF) ou 14 (CNPJ) dígitos.
+            code (str): CPF (11 dígitos) ou CNPJ (14 caracteres).
 
         Returns:
             bool: True se os dígitos verificadores conferem.
         """
-        for position in (len(digits) - 2, len(digits) - 1):
-            body = digits[:position]
-            if len(digits) == 11:
+        for position in (len(code) - 2, len(code) - 1):
+            body = code[:position]
+            if len(code) == 11:
                 weights = range(position + 1, 1, -1)
             else:
                 # CNPJ: pesos de 2 a 9 da direita para a esquerda, recomeçando em 2.
                 weights = [(index % 8) + 2 for index in range(position)][::-1]
-            total = sum(int(digit) * weight for digit, weight in zip(body, weights))
+            total = sum(
+                (ord(char) - 48) * weight for char, weight in zip(body, weights)
+            )
             check = 0 if total % 11 < 2 else 11 - total % 11
-            if int(digits[position]) != check:
+            if int(code[position]) != check:
                 return False
         return True
 
@@ -445,17 +593,20 @@ class TaggingRegistration:
         return quantity
 
     @staticmethod
-    def _validate_labels(values: list[str]) -> tuple[str, ...]:
-        """Confere as etiquetas afixadas, sem repetição.
+    def _parse_labels(values: list[str]) -> tuple[str, ...]:
+        """Lê as etiquetas afixadas, sem vazias nem repetidas.
+
+        A etiqueta é gravada como impressa no rolo, com os zeros à esquerda
+        (ex.: "00015"), por isso só dígitos são aceitos.
 
         Args:
             values (list[str]): Números recebidos.
 
         Returns:
-            tuple[str, ...]: Etiquetas na ordem recebida, sem vazias nem repetidas.
+            tuple[str, ...]: Etiquetas na ordem recebida.
 
         Raises:
-            TaggingError: Se alguma etiqueta for longa demais.
+            TaggingError: Se alguma etiqueta for longa demais ou não for numérica.
         """
         labels: list[str] = []
         for value in values:
@@ -465,9 +616,154 @@ class TaggingRegistration:
                     f"A etiqueta {label[:MAX_LABEL_LENGTH]}… passa de "
                     f"{MAX_LABEL_LENGTH} caracteres."
                 )
+            if label and not _LABEL.fullmatch(label):
+                raise TaggingError(
+                    f"A etiqueta {label} deve ter só números, como impressa no rolo."
+                )
             if label and label not in labels:
                 labels.append(label)
         return tuple(labels)
+
+    @staticmethod
+    def _validate_labels(
+        codes: tuple[str, ...],
+        event_id: int,
+        permission: str,
+        options: Mapping[str, list[DbRow]],
+        handler: TaggingHandler,
+        test_id: int | None,
+    ) -> tuple[TaggingLabel, ...]:
+        """Liga cada etiqueta ao lote da permissão escolhida em que ela cai.
+
+        Valem os lotes do evento e, se ele estiver em um grupo, os do grupo
+        inteiro, mas só os da permissão do teste: é ela que define a faixa de
+        números aceita. Nenhuma etiqueta pode estar em outro teste.
+
+        Args:
+            codes (tuple[str, ...]): Etiquetas lidas por `_parse_labels`.
+            event_id (int): Evento do teste.
+            permission (str): CO_PERMISSAO escolhida no formulário.
+            options (Mapping[str, list[DbRow]]): Permissões, para as mensagens.
+            handler (TaggingHandler): Handler para ler lotes e etiquetas usadas.
+            test_id (int | None): Teste em edição, ou None na inclusão.
+
+        Returns:
+            tuple[TaggingLabel, ...]: Etiquetas com o lote de cada uma.
+
+        Raises:
+            TaggingError: Se o evento não tiver lotes da permissão, uma
+                etiqueta cair fora deles ou já estiver em uso.
+        """
+        names = {
+            str(row["CO_PERMISSAO"]): str(row["DE_PERMISSAO"])
+            for row in options["permissions"]
+        }
+        all_batches = handler.list_label_batches(event_id)
+        if not all_batches:
+            raise TaggingError(
+                "O evento não tem lote de etiquetas cadastrado. "
+                "Peça a um administrador para cadastrá-lo."
+            )
+        batches = [row for row in all_batches if row["CO_PERMISSAO"] == permission]
+        if not batches:
+            raise TaggingError(
+                "O evento não tem lote de etiquetas com a permissão "
+                f"{names.get(permission, permission)}."
+            )
+        labels: list[TaggingLabel] = []
+        for code in codes:
+            batch = TaggingRegistration._find_batch(batches, int(code))
+            if batch is None:
+                other = TaggingRegistration._find_batch(all_batches, int(code))
+                if other is None:
+                    raise TaggingError(
+                        f"A etiqueta {code} não pertence a nenhum lote deste evento."
+                    )
+                found = str(other["CO_PERMISSAO"])
+                raise TaggingError(
+                    f"A etiqueta {code} é de um lote {names.get(found, found)}, "
+                    f"e o teste está como {names.get(permission, permission)}."
+                )
+            labels.append(TaggingLabel(code, cast(int, batch["ID_LOTE_ETIQUETA"])))
+
+        used = TaggingRegistration.find_used_labels(
+            [int(label.code) for label in labels], all_batches, handler, test_id
+        )
+        if used:
+            listed = ", ".join(
+                f"{row['CO_ETIQUETA']} (teste {row['ID_TESTE_ETIQUETAGEM']})"
+                for row in used[:5]
+            )
+            raise TaggingError(
+                f"A etiqueta {used[0]['CO_ETIQUETA']} já foi usada no teste "
+                f"{used[0]['ID_TESTE_ETIQUETAGEM']}."
+                if len(used) == 1
+                else f"Etiquetas já usadas em outros testes: {listed}"
+                + ("…" if len(used) > 5 else ".")
+            )
+        return tuple(labels)
+
+    @staticmethod
+    def find_used_labels(
+        numbers: list[int],
+        batches: list[DbRow],
+        handler: TaggingHandler,
+        test_id: int | None,
+    ) -> list[DbRow]:
+        """Procura, pelo número, etiquetas já gravadas em outros testes.
+
+        A comparação é numérica: "015" e "15" são a mesma etiqueta. Valem
+        todos os lotes do evento e do grupo, de qualquer permissão, porque a
+        numeração é única no conglomerado.
+
+        Args:
+            numbers (list[int]): Números das etiquetas informadas.
+            batches (list[DbRow]): Lotes lidos por list_label_batches.
+            handler (TaggingHandler): Handler para ler as etiquetas gravadas.
+            test_id (int | None): Teste em edição, ou None na inclusão.
+
+        Returns:
+            list[DbRow]: `ID_LOTE_ETIQUETA`, `CO_ETIQUETA` e
+                `ID_TESTE_ETIQUETAGEM` das etiquetas repetidas, em ordem
+                numérica.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        wanted = set(numbers)
+        batch_ids = {
+            cast(int, batch["ID_LOTE_ETIQUETA"])
+            for number in wanted
+            if (batch := TaggingRegistration._find_batch(batches, number))
+        }
+        rows = handler.list_used_labels(sorted(batch_ids), test_id)
+        used = [
+            row
+            for row in rows
+            if str(row["CO_ETIQUETA"]).isdigit()
+            and int(str(row["CO_ETIQUETA"])) in wanted
+        ]
+        return sorted(used, key=lambda row: int(str(row["CO_ETIQUETA"])))
+
+    @staticmethod
+    def _find_batch(batches: list[DbRow], number: int) -> DbRow | None:
+        """Procura o lote cuja numeração contém o número.
+
+        Args:
+            batches (list[DbRow]): Lotes com NU_INICIAL e NU_FINAL.
+            number (int): Número da etiqueta.
+
+        Returns:
+            DbRow | None: O lote, ou None se o número não cair em nenhum.
+        """
+        return next(
+            (
+                row
+                for row in batches
+                if cast(int, row["NU_INICIAL"]) <= number <= cast(int, row["NU_FINAL"])
+            ),
+            None,
+        )
 
     def _validate_frequencies(
         self, data: TaggingFormData, options: Mapping[str, list[DbRow]]
@@ -476,7 +772,7 @@ class TaggingRegistration:
 
         Args:
             data (TaggingFormData): Valores recebidos.
-            options (Mapping[str, list[DbRow]]): Larguras e tipos de aplicação.
+            options (Mapping[str, list[DbRow]]): Tipos de aplicação.
 
         Returns:
             tuple[TaggingFrequency, ...]: Emissões sem repetição de frequência e
@@ -485,25 +781,24 @@ class TaggingRegistration:
         Raises:
             TaggingError: Se as listas não andarem juntas ou um valor for inválido.
         """
-        rows = (data.frequencies, data.bandwidth_ids, data.application_type_ids)
+        rows = (data.frequencies, data.bandwidths, data.application_type_ids)
         if len({len(values) for values in rows}) != 1:
             raise TaggingError(
                 "As emissões de RF chegaram incompletas. Adicione-as novamente."
             )
-        bandwidths = self._values(options["bandwidths"], "ID_BW")
         application_types = self._values(
             options["application_types"], "ID_TIPO_APLICACAO"
         )
         frequencies: list[TaggingFrequency] = []
-        for frequency, bandwidth_id, application_type_id in zip(*rows):
+        for frequency, bandwidth, application_type_id in zip(*rows):
             emission = TaggingFrequency(
-                frequency=self._parse_frequency(frequency),
-                bandwidth_id=int(
-                    self._choice(
-                        bandwidth_id,
-                        bandwidths,
-                        "Escolha a largura de banda de cada emissão.",
-                    )
+                frequency=self._parse_measure(
+                    frequency,
+                    "Informe a frequência em MHz, maior que zero.",
+                ),
+                bandwidth=self._parse_measure(
+                    bandwidth,
+                    "Informe a largura de banda em kHz, maior que zero.",
                 ),
                 application_type_id=int(
                     self._choice(
@@ -514,8 +809,8 @@ class TaggingRegistration:
                 ),
             )
             if any(
-                (item.frequency, item.bandwidth_id)
-                == (emission.frequency, emission.bandwidth_id)
+                (item.frequency, item.bandwidth)
+                == (emission.frequency, emission.bandwidth)
                 for item in frequencies
             ):
                 raise TaggingError(
@@ -525,28 +820,26 @@ class TaggingRegistration:
         return tuple(frequencies)
 
     @staticmethod
-    def _parse_frequency(value: str) -> Decimal:
-        """Converte uma frequência positiva em MHz com até 3 casas decimais.
+    def _parse_measure(value: str, message: str) -> Decimal:
+        """Converte uma medida positiva, sem limite de casas decimais.
+
+        Vale para a frequência (MHz) e a largura de banda (kHz), ambas NUMERIC.
 
         Args:
             value (str): Valor recebido, com ponto ou vírgula decimal.
+            message (str): Mensagem para valor inválido.
 
         Returns:
-            Decimal: Valor dentro do limite de NUMERIC(12, 3).
+            Decimal: Valor maior que zero.
 
         Raises:
             TaggingError: Se o valor for inválido.
         """
-        message = "Informe a frequência maior que zero, com até 3 casas decimais."
         try:
             number = Decimal(value.strip().replace(",", "."))
         except InvalidOperation as error:
             raise TaggingError(message) from error
-        if (
-            not number.is_finite()
-            or not 0 < number <= _MAX_NUMERIC
-            or number != number.quantize(Decimal("0.001"))
-        ):
+        if not number.is_finite() or number <= 0:
             raise TaggingError(message)
         return number
 
@@ -588,6 +881,11 @@ class TaggingRegistration:
         """
         try:
             yield
+        except UniqueViolation as error:
+            raise TaggingError(
+                "Uma etiqueta ou um documento acabou de ser gravado em outro "
+                "cadastro. Confira os dados e tente novamente."
+            ) from error
         except ForeignKeyViolation as error:
             raise TaggingError(
                 "Um dos valores escolhidos não existe mais. "

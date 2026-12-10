@@ -69,6 +69,15 @@
     grid-column: 1 / -1;
 }
 
+/* A opção selecionada controla a visibilidade mesmo sem JavaScript. */
+.form-grade:has(#in_group option[value="0"]:checked) > .evento-grupo {
+    display: none;
+}
+
+.form-grade:has(#in_group option[value="1"]:checked) > .evento-grupo[hidden] {
+    display: block;
+}
+
 /* Campo somente leitura: preenchido pelo sistema. */
 .form-registro .form-control[readonly] {
     background: var(--wf-surface-soft);
@@ -93,8 +102,8 @@
     }
 }
 
-/* Monitores largos: a equipe ocupa a terceira coluna, e as observações (ou o
-   equipamento, no teste), o espaço sob as outras duas. */
+/* Monitores largos: a equipe ocupa a terceira coluna, e as observações, o
+   espaço sob as outras duas. O teste tem arranjo próprio, na seção 6. */
 @media (min-width: 1200px) {
     .form-registro {
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -107,8 +116,7 @@
         min-height: 28rem;
     }
 
-    .form-registro > .evento-observacoes,
-    .teste-form > .teste-equipamento {
+    .form-registro > .evento-observacoes {
         grid-column: span 2;
     }
 }
@@ -228,12 +236,13 @@
     border-radius: 9px;
 }
 
-/* Os resultados flutuam sobre a equipe, sem empurrar a tela enquanto se digita. */
+/* Os resultados flutuam sobre a equipe, sem empurrar a tela enquanto se digita.
+   Vale para a busca de fiscais do evento e do teste. */
 .equipe-busca {
     position: relative;
 }
 
-#resultados-fiscais-evento:not(:empty) {
+.equipe-resultados:not(:empty) {
     position: absolute;
     z-index: 2;
     inset: calc(100% + 0.25rem) 0 auto;
@@ -580,10 +589,37 @@
 
 /* ===== 6. Teste e etiquetagem ===== */
 
-/* Grade de três colunas; cai para duas e depois uma em telas estreitas. */
+/* Painéis em pares, na mesma altura (align-items: stretch) e na mesma largura:
+   data e local com os fiscais, entidade com os responsáveis. Quando os dois não
+   cabem, o flex-wrap os empilha. Sem ponto de quebra fixo: vale a largura
+   disponível, com ou sem menu lateral. */
+.teste-linha {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--form-painel-espaco);
+}
+
+.teste-linha > .wf-panel {
+    flex: 1 1 26rem;
+}
+
+/* Fiscais: como a "Equipe envolvida" do evento, a busca em cima e a lista
+   embaixo. Fica no fluxo, sem a posição absoluta da equipe do evento (seção 3,
+   telas largas), para a altura do painel acompanhar a do vizinho. */
+.teste-fiscais .equipe-colunas {
+    position: static;
+    grid-template: auto / minmax(0, 1fr);
+}
+
+.teste-fiscais #fiscais-lista:not(:empty) {
+    max-height: 16rem;
+}
+
+/* Grade de duas colunas iguais; uma só em telas estreitas. */
 .teste-grade {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
     align-items: start;
 }
@@ -592,14 +628,14 @@
     margin: 0;
 }
 
-.teste-campo-duplo {
-    grid-column: span 2;
+/* Item sempre na coluna da direita (ex.: número de homologação ao lado da
+   permissão). Com o campo oculto, a coluna fica vazia sem deslocar o resto. */
+.teste-coluna-direita {
+    grid-column: 2;
 }
 
-@media (max-width: 900px) {
-    .teste-grade {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+.teste-form .form-field[hidden] {
+    display: none;
 }
 
 @media (max-width: 600px) {
@@ -607,13 +643,15 @@
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .teste-campo-duplo {
+    .teste-coluna-direita {
         grid-column: auto;
     }
 }
 
-/* Grupo de rádios ou caixas de seleção lado a lado. */
-.teste-form .teste-opcoes {
+/* Grupo de rádios ou caixas de seleção lado a lado. As classes form-opcoes e
+   form-opcao valem em qualquer formulário (ex.: grupo de eventos no evento). */
+.teste-form .teste-opcoes,
+.form-opcoes {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem 1.5rem;
@@ -623,7 +661,10 @@
     border: 0;
 }
 
-.teste-form .teste-opcoes > legend {
+/* Sem .sr-only: a legenda oculta (ex.: "Perfil da entidade") fica com 1px; com
+   width: 100% ela saía da tela e criava rolagem horizontal. */
+.teste-form .teste-opcoes > legend:not(.sr-only),
+.form-opcoes > legend:not(.sr-only) {
     width: 100%;
     margin-bottom: 0.3rem;
     padding: 0;
@@ -632,7 +673,8 @@
     font-weight: 700;
 }
 
-.teste-form .teste-opcao {
+.teste-form .teste-opcao,
+.form-opcao {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -645,7 +687,8 @@
 
 /* O tema zera a aparência de todo input (appearance: none) e some com rádios e
    caixas de seleção; aqui eles voltam ao desenho nativo, na cor do sistema. */
-.teste-form .teste-opcao input {
+.teste-form .teste-opcao input,
+.form-opcao input {
     -webkit-appearance: auto;
     appearance: auto;
     flex: none;
@@ -656,10 +699,39 @@
     cursor: pointer;
 }
 
-/* Seletores empilhados dentro de uma coluna da grade. */
-.teste-form .teste-opcoes-coluna {
-    flex-direction: column;
-    gap: 0.5rem;
+/* Rótulo com uma caixa de seleção à direita (CPF/Passaporte). */
+.teste-rotulo-opcao {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 0.75rem;
+}
+
+.teste-rotulo-opcao > label:first-child {
+    margin-right: auto;
+}
+
+/* Faixa aceita pela permissão: linha própria, abaixo dos rádios. */
+.teste-form .teste-opcoes > .teste-faixa {
+    flex-basis: 100%;
+}
+
+/* Etiquetas afixadas: grupo dentro da grade do equipamento, sem moldura. */
+.teste-etiquetas-painel {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.teste-etiquetas-painel > legend {
+    width: 100%;
+    margin-bottom: 0.5rem;
+    padding: 0;
+    color: var(--azul);
+    font-size: 0.875rem;
+    font-weight: 700;
 }
 
 /* Botão "+" dentro do campo, no padrão de .form-campo-acao. */
@@ -678,6 +750,12 @@
 .teste-linha-direita > .btn {
     min-height: 38px;
     flex: none;
+}
+
+/* O .btn do tema define display e anula o atributo hidden (ex.: "O responsável
+   é a própria entidade" fora de pessoa física). */
+.teste-form .btn[hidden] {
+    display: none;
 }
 
 .teste-erro {
@@ -751,6 +829,17 @@
     font-weight: 600;
 }
 
+/* Faixa com etiqueta já usada em outro teste do evento ou do grupo: impede o envio. */
+.teste-etiquetas > li.teste-etiqueta-usada {
+    outline: 1px solid #b3261e;
+    background: #fdeeed;
+    color: #b3261e;
+}
+
+.teste-etiquetas > li.teste-etiqueta-usada > span::before {
+    content: "\26A0\FE0E  ";
+}
+
 .teste-remover {
     width: 1.75rem;
     height: 1.75rem;
@@ -816,8 +905,70 @@
     color: var(--wf-text-muted);
 }
 
+/* A linha "Nenhum..." tem uma célula só, que também é a última: sem isto, ela
+   herdaria o alinhamento à direita da coluna de ações. */
+.teste-emissoes .teste-emissoes-vazio td {
+    width: auto;
+    text-align: left;
+}
+
 .teste-vazio {
     margin: 0;
+}
+
+/* Faixa ocupada pela emissão; com sobreposição, a linha fica em âmbar e o aviso
+   aparece abaixo da faixa. É só um aviso: o cadastro segue. */
+.teste-emissao-faixa {
+    white-space: nowrap;
+}
+
+.teste-emissoes tr.teste-emissao-sobreposta > td {
+    background: #fff6e0;
+}
+
+.teste-emissoes tr.teste-emissao-sobreposta > td:first-child {
+    box-shadow: inset 4px 0 0 #8a5a00;
+}
+
+.teste-emissao-aviso {
+    display: block;
+    margin-top: 0.2rem;
+    color: #8a5a00;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: normal;
+}
+
+.teste-emissao-aviso::before {
+    content: "\26A0\FE0E  ";
+}
+
+/* Observações: uma caixa com aparência de campo. No topo, a linha fixa do
+   número de homologação (não faz parte do texto); abaixo, o texto livre. */
+.teste-observacao-caixa {
+    overflow: hidden;
+    border: 1px solid var(--wf-border-strong);
+    border-radius: 8px;
+    background: var(--wf-surface);
+}
+
+.teste-observacao-caixa:focus-within {
+    border-color: var(--wf-accent);
+}
+
+.teste-observacao-fixa {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--wf-border);
+    background: var(--wf-surface-soft);
+    color: var(--azul);
+    font-size: 0.875rem;
+}
+
+.teste-observacao-caixa > textarea.form-control {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
 }
 
 /* Teste em leitura: some o que só serve para editar. */
