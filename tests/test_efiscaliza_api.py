@@ -20,7 +20,10 @@ from src.utils import efiscaliza_api
 def test_fetch_action_uses_basic_auth_and_reads_responsible_and_participants(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entry: str
 ) -> None:
-    """Consulta por GET e distingue o responsável dos demais fiscais da equipe.
+    """Consulta por GET e reúne a equipe dos contextos das atividades.
+
+    A equipe de todas as atividades é unida sem nomes vazios, sem repetições
+    e sem o responsável.
 
     Args:
         monkeypatch (pytest.MonkeyPatch): Substitui o cliente HTTP e a credencial.
@@ -36,6 +39,11 @@ def test_fetch_action_uses_basic_auth_and_reads_responsible_and_participants(
     monkeypatch.delenv("EFISCALIZA_CA_FILE", raising=False)
     payload = {
         "resultado": {"sucesso": True},
+        "usuario": {
+            "nome": "Responsável  selecionado",
+            "email": "responsavel@example.test",
+            "unidade": "GR01",
+        },
         "acaoInspecao": [
             {
                 "coInspecAcao": {"value": "ACAO_2026_00162"},
@@ -46,31 +54,63 @@ def test_fetch_action_uses_basic_auth_and_reads_responsible_and_participants(
                     "value": [{"Id": "71", "Label": "Responsável selecionado"}],
                     "possible_values": [
                         {"Id": "71", "Label": "Responsável selecionado"},
-                        {"Id": "72", "Label": "Outro fiscal"},
+                        {"Id": "72", "Label": "Fora da equipe"},
                     ],
                 },
+                "atividadesInspecao": [
+                    {"idInspecAtividade": "10099"},
+                    {"idInspecAtividade": "10100"},
+                    {"idInspecAtividade": "../10101"},
+                ],
             }
         ],
     }
+    responses = {
+        "/acoes/248368": payload,
+        "/atividades/10099/contexto": {
+            "atividade": {
+                "responsaveis": {
+                    "principal": "Responsável selecionado",
+                    "equipe": ["Responsável selecionado", "Fiscal A", "", "  "],
+                }
+            }
+        },
+        "/atividades/10100/contexto": {
+            "atividade": {"responsaveis": {"equipe": ["fiscal a", " Fiscal  B ", ""]}}
+        },
+    }
+
+    def respond(request: Request, timeout: int) -> io.BytesIO:
+        path = next(key for key in responses if request.full_url.endswith(key))
+        return io.BytesIO(json.dumps(responses[path]).encode())
+
     client = Mock()
-    client.open.return_value = io.BytesIO(json.dumps(payload).encode())
+    client.open.side_effect = respond
     monkeypatch.setattr(efiscaliza_api, "_create_client", Mock(return_value=client))
 
     action = efiscaliza_api.fetch_action(248368)
 
-    request = client.open.call_args.args[0]
-    assert request.get_method() == "GET"
-    assert request.full_url.endswith("/acoes/248368")
-    scheme, value = request.get_header("Authorization").split()
-    assert scheme == "Basic"
-    assert base64.b64decode(value) == b"fiscal-teste:"
+    requests = [call.args[0] for call in client.open.call_args_list]
+    assert [request.full_url.rsplit("/rest/servico", 1)[1] for request in requests] == [
+        "/acoes/248368",
+        "/atividades/10099/contexto",
+        "/atividades/10100/contexto",
+    ]
+    for request in requests:
+        assert request.get_method() == "GET"
+        scheme, value = request.get_header("Authorization").split()
+        assert scheme == "Basic"
+        assert base64.b64decode(value) == b"fiscal-teste:"
     assert action == efiscaliza_api.InspectionAction(
         "ACAO_2026_00162",
         ("Responsável selecionado",),
-        ("Outro fiscal",),
+        ("Fiscal A", "Fiscal B"),
         "São João de Natal",
         date(2026, 4, 1),
         date(2026, 9, 30),
+        efiscaliza_api.ResponsibleProfile(
+            "Responsável selecionado", "responsavel@example.test", "GR01"
+        ),
     )
 
 
@@ -93,6 +133,38 @@ def test_missing_or_invalid_date_becomes_none(value: object) -> None:
         is None
     )
     assert efiscaliza_api._read_date({}, "dtInicioDesejado") is None
+
+
+@pytest.mark.parametrize(
+    ("user", "responsible", "expected"),
+    [
+        (
+            {"nome": "Fiscal", "email": "Sem arroba", "unidade": " GR01 "},
+            ("fiscal",),
+            efiscaliza_api.ResponsibleProfile("Fiscal", None, "GR01"),
+        ),
+        ({"nome": "Outro", "email": "a@b", "unidade": "GR01"}, ("Fiscal",), None),
+        ({"nome": "Fiscal", "email": "a@b", "unidade": "GR01"}, ("Fiscal", "B"), None),
+        ({"nome": "Fiscal", "email": "", "unidade": None}, ("Fiscal",), None),
+        (None, ("Fiscal",), None),
+    ],
+)
+def test_responsible_profile_comes_only_from_the_responsible(
+    user: object,
+    responsible: tuple[str, ...],
+    expected: efiscaliza_api.ResponsibleProfile | None,
+) -> None:
+    """Aceita o bloco `usuario` só quando é do único responsável da ação.
+
+    Args:
+        user (object): Bloco `usuario` da resposta.
+        responsible (tuple[str, ...]): Responsáveis selecionados na ação.
+        expected (ResponsibleProfile | None): Perfil esperado.
+
+    Returns:
+        None.
+    """
+    assert efiscaliza_api._read_responsible_profile(user, responsible) == expected
 
 
 def test_explicit_action_not_found_response() -> None:

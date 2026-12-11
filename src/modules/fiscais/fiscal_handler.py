@@ -24,6 +24,74 @@ class FiscalHandler(EventsDb):
             order_by=(("NO_FISCAL", "ASC"), ("ID_FISCAL", "ASC")),
         )
 
+    def get_fiscal(self, fiscal_id: int) -> DbRow | None:
+        """Lê o nome de um fiscal.
+
+        Args:
+            fiscal_id (int): Identificador do fiscal.
+
+        Returns:
+            DbRow | None: ID_FISCAL e NO_FISCAL, ou None se o fiscal não existir.
+
+        Raises:
+            psycopg.Error: Se a consulta falhar.
+        """
+        return self._select_row(
+            "TB_FISCAL", {"ID_FISCAL": fiscal_id}, columns=("ID_FISCAL", "NO_FISCAL")
+        )
+
+    def complete_minimal_fiscal(
+        self, fiscal_id: int, email: str | None, department: str | None
+    ) -> bool:
+        """Completa o e-mail e a lotação de um fiscal que só tem o nome.
+
+        Fiscais com e-mail, cargo, lotação ou local preenchidos ficam como estão.
+        Se o e-mail já pertencer a outro fiscal, nada é gravado: provavelmente é a
+        mesma pessoa cadastrada com outra grafia do nome.
+
+        Args:
+            fiscal_id (int): Identificador do fiscal.
+            email (str | None): E-mail a gravar, se houver.
+            department (str | None): Sigla da lotação a gravar, se houver.
+
+        Returns:
+            bool: True quando o cadastro foi completado.
+
+        Raises:
+            psycopg.Error: Se a consulta ou a gravação falhar.
+        """
+        data = {
+            column: value
+            for column, value in (
+                ("NA_FISCAL_EMAIL", email),
+                ("NA_DEPARTMENT", department),
+            )
+            if value is not None
+        }
+        if not data:
+            return False
+        with self._unit_of_work():
+            if email is not None and self._select_row(
+                "TB_FISCAL",
+                {"NA_FISCAL_EMAIL__lower_eq": email},
+                columns=("ID_FISCAL",),
+            ):
+                return False
+            # A condição de fiscal mínimo vai no próprio UPDATE.
+            updated = self._update_row(
+                "TB_FISCAL",
+                data,
+                {
+                    "ID_FISCAL": fiscal_id,
+                    "NA_FISCAL_EMAIL": None,
+                    "NA_JOB_TITLE": None,
+                    "NA_DEPARTMENT": None,
+                    "NA_LOCATION": None,
+                },
+                touch_field="DT_UPDATED_AT",
+            )
+        return updated == 1
+
     def sync_fiscal(self, profile: dict) -> int:
         """Insere ou atualiza o fiscal identificado pelo nome do perfil.
 

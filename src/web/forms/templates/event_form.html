@@ -209,7 +209,7 @@
 {% include "layout/notice_dialog.html" %}
 {% endif %}
 
-{# Aberto por event.js quando a ação verificada já pertence a outro evento ativo. #}
+{# Aberto por event-form-2.js quando a ação verificada já pertence a outro evento ativo. #}
 <dialog id="acao-cadastrada-evento" class="wf-panel aviso aviso-alerta"
         aria-labelledby="titulo-acao-cadastrada-evento" aria-describedby="texto-acao-cadastrada-evento">
     <form method="dialog">
@@ -225,6 +225,18 @@
         <button class="btn btn-secondary">Voltar</button>
         <a id="consultar-acao-cadastrada-evento" class="btn btn-primary" href="" autofocus>Consultar evento</a>
     </form>
+</dialog>
+
+{# Aberto por event-form-2.js durante a consulta da ação: bloqueia o formulário até a resposta. #}
+{# Esc ou Cancelar interrompem a consulta. #}
+<dialog id="carregando-acao-evento" class="wf-panel aviso aviso-carregando"
+        aria-labelledby="titulo-carregando-acao-evento" aria-describedby="texto-carregando-acao-evento">
+    <span class="aviso-icone" aria-hidden="true"></span>
+    <h2 id="titulo-carregando-acao-evento">Consultando o eFiscaliza</h2>
+    <p id="texto-carregando-acao-evento">Buscando a ação e a equipe das atividades de inspeção…</p>
+    <div class="aviso-acoes">
+        <button type="button" id="cancelar-consulta-acao-evento" class="btn btn-secondary" autofocus>Cancelar</button>
+    </div>
 </dialog>
 
 <dialog id="confirmacao-evento" class="wf-panel dialogo-confirmacao"
@@ -290,4 +302,4 @@
         src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin="anonymous"></script>
-<script data-cfasync="false" defer src="{{ url_for('forms_static', path='js/event-form.js') }}?v=1"></script>
+<script data-cfasync="false" defer src="{{ url_for('forms_static', path='js/event-form-2.js') }}"></script>

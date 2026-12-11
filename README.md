@@ -57,7 +57,7 @@ src/
 │       ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
 │       ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
 │       ├── templates/      # event_form.html, tagging_form.html
-│       └── static/         # registration-forms-15.css, event-form.js, tagging-form-10.js
+│       └── static/         # registration-forms-16.css, event-form-2.js, tagging-form-10.js
 ├── modules/                # Regras por entidade do domínio
 │   ├── events/
 │   │   ├── models.py               # Formulário, erros, permissões e perfis

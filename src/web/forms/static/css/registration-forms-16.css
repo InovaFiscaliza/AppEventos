@@ -423,6 +423,27 @@
     font: 1rem/1 FontAwesome;
 }
 
+/* Diálogo da consulta da ação em andamento, com o ícone girando. */
+.aviso-carregando {
+    --cor-aviso: var(--wf-accent);
+    --fundo-aviso: #eaf1fb;
+    --icone-aviso: "\f110";
+}
+
+.aviso-carregando .aviso-icone::before {
+    animation: evento-acao-girar 1s linear infinite;
+}
+
+@keyframes evento-acao-girar {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .aviso-carregando .aviso-icone::before {
+        animation: none;
+    }
+}
+
 /* Situação da verificação da ação: verde, âmbar ou vermelho, com ícone e texto. */
 #campo-acao-evento[data-estado="verificada"],
 .evento-acao-status[data-estado="verificada"] {

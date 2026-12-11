@@ -9,14 +9,14 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 # Limites das colunas do banco, repetidos no formulário.
-MAX_LOCATION_LENGTH         = 200       # DE_LOCAL
-MAX_ENTITY_NAME_LENGTH      = 200       # NO_ENTIDADE e NO_RESPONSAVEL
-MAX_DOCUMENT_LENGTH         = 20        # CO_DOCUMENTO da entidade e do responsável
-MAX_PHONE_LENGTH            = 30        # CO_TELEFONE do responsável
-MAX_EMAIL_LENGTH            = 254       # ED_EMAIL do responsável
-MAX_LABEL_LENGTH            = 30        # CO_ETIQUETA
-MAX_OTHER_EQUIPMENT_LENGTH  = 100       # "tpEquipamento" em TX_OBSERVACAO
-MAX_APPROVAL_NUMBER_LENGTH  = 30        # "codHomologacao" em TX_OBSERVACAO
+MAX_LOCATION_LENGTH = 200  # DE_LOCAL
+MAX_ENTITY_NAME_LENGTH = 200  # NO_ENTIDADE e NO_RESPONSAVEL
+MAX_DOCUMENT_LENGTH = 20  # CO_DOCUMENTO da entidade e do responsável
+MAX_PHONE_LENGTH = 30  # CO_TELEFONE do responsável
+MAX_EMAIL_LENGTH = 254  # ED_EMAIL do responsável
+MAX_LABEL_LENGTH = 30  # CO_ETIQUETA
+MAX_OTHER_EQUIPMENT_LENGTH = 100  # "tpEquipamento" em TX_OBSERVACAO
+MAX_APPROVAL_NUMBER_LENGTH = 30  # "codHomologacao" em TX_OBSERVACAO
 
 # Tipo de equipamento que pede a descrição digitada (CO_TIPO_EQUIPAMENTO).
 OTHER_EQUIPMENT_TYPE = "OUTROS"

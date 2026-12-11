@@ -85,6 +85,21 @@ class TeamSuggestion:
         }
         return all(self._normalize_name(name) in team for name in names)
 
+    def is_responsible(self, action: InspectionAction, name: str) -> bool:
+        """Confere se o nome é o do único responsável da ação.
+
+        Args:
+            action (InspectionAction): Ação retornada pelo eFiscaliza.
+            name (str): Nome a conferir.
+
+        Returns:
+            bool: True quando a ação tem um só responsável e o nome é o dele,
+                sem diferença de acento, caixa ou espaçamento.
+        """
+        return len(action.responsible) == 1 and self._normalize_name(
+            name
+        ) == self._normalize_name(action.responsible[0])
+
     @staticmethod
     def _normalize_name(name: str) -> str:
         """Remove diferenças de acento, caixa e espaçamento de um nome.

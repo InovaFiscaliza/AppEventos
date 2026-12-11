@@ -86,6 +86,9 @@ const actionReceiptInput = document.getElementById("comprovante-acao-evento");
 const registeredActionDialog = document.getElementById("acao-cadastrada-evento");
 const registeredActionMessage = document.getElementById("mensagem-acao-cadastrada-evento");
 const registeredActionLink = document.getElementById("consultar-acao-cadastrada-evento");
+// Consulta em andamento: diálogo modal que bloqueia o formulário até a resposta
+const actionLoadingDialog = document.getElementById("carregando-acao-evento");
+const cancelActionLookupButton = document.getElementById("cancelar-consulta-acao-evento");
 
 // Confirmação
 const confirmationDialog = document.getElementById("confirmacao-evento");
@@ -682,6 +685,8 @@ function changeActionCode() {
  * @param {URL} queryUrl Endereço da consulta do evento.
  */
 function showRegisteredAction(message, queryUrl) {
+    // Fecha o carregamento antes, para o foco ficar no novo diálogo.
+    actionLoadingDialog.close();
     registeredActionMessage.textContent = message;
     registeredActionLink.href = queryUrl;
     registeredActionDialog.showModal();
@@ -705,6 +710,7 @@ async function verifyAction() {
     actionLookup = lookup;
     setAction();
     showActionState("consultando", "Verificando ação…");
+    actionLoadingDialog.showModal();
 
     const params = new URLSearchParams({ code: actionCodeInput.value });
     // Na edição, a ação do próprio evento não conta como já cadastrada.
@@ -747,8 +753,21 @@ async function verifyAction() {
             showActionState("erro", "Não foi possível consultar a ação no eFiscaliza.");
         }
     } finally {
-        if (actionLookup === lookup) actionLookup = undefined;
+        // Uma consulta cancelada já fechou o diálogo e não deve fechar o de outra.
+        if (actionLookup === lookup) {
+            actionLookup = undefined;
+            actionLoadingDialog.close();
+        }
     }
+}
+
+/** Interrompe a consulta em andamento, por Esc ou pelo botão Cancelar do diálogo. */
+function cancelActionLookup() {
+    actionLoadingDialog.close();
+    if (!actionLookup) return;
+    actionLookup.abort();
+    actionLookup = undefined;
+    showActionState("pendente", "Consulta cancelada. Verifique a ação novamente.");
 }
 
 /** Mostra a situação inicial do código, inclusive quando o formulário volta com erro. */
@@ -911,6 +930,9 @@ updateTeam();
 restoreActionSuggestions();
 actionCodeInput.addEventListener("input", changeActionCode);
 verifyActionButton.addEventListener("click", verifyAction);
+// Só Esc e Cancelar disparam estes eventos; o fechamento pelo script, não.
+actionLoadingDialog.addEventListener("cancel", cancelActionLookup);
+cancelActionLookupButton.addEventListener("click", cancelActionLookup);
 showInitialActionState();
 
 // Confirmação

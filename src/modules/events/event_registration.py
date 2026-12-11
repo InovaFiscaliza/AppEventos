@@ -1,5 +1,6 @@
 """Valida, registra e atualiza um evento com sua equipe e seu município."""
 
+import logging
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import date
@@ -16,6 +17,8 @@ from src.modules.events.team_suggestion import TeamSuggestion
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.utils import efiscaliza_api, municipalities_api
 from src.utils.efiscaliza_api import InspectionAction
+
+logger = logging.getLogger(__name__)
 
 _MAX_INTEGER = 2_147_483_647  # Limite do tipo INTEGER do PostgreSQL.
 
@@ -176,11 +179,15 @@ class EventRegistration:
             psycopg.Error: Se a leitura do cadastro de municípios falhar.
             RuntimeError: Se a gravação não retornar o ID do evento.
         """
-        columns, team, new_team, municipality = self._validate(data, fiscal_id, None)
+        columns, team, new_team, municipality, action = self._validate(
+            data, fiscal_id, None
+        )
         with self._translate_db_error(municipality):
             self._insert_new_fiscais(columns, team, new_team)
             with closing(EventHandler()) as handler:
-                return handler.insert_event(columns, team)
+                event_id = handler.insert_event(columns, team)
+        self._complete_responsible(columns["ID_FISCAL_RESPONSAVEL"], action)
+        return event_id
 
     def update(self, current: DbRow, data: EventFormData, fiscal_id: int) -> None:
         """Valida os dados e atualiza o evento e a equipe em uma transação.
@@ -200,13 +207,16 @@ class EventRegistration:
                 mais ou uma dependência falhar.
             psycopg.Error: Se a leitura do cadastro de municípios falhar.
         """
-        columns, team, new_team, municipality = self._validate(data, fiscal_id, current)
+        columns, team, new_team, municipality, action = self._validate(
+            data, fiscal_id, current
+        )
         with self._translate_db_error(municipality):
             self._insert_new_fiscais(columns, team, new_team)
             with closing(EventHandler()) as handler:
                 found = handler.update_event(int(current["ID_EVENTO"]), columns, team)
         if not found:
             raise RegistrationError("O evento não existe mais.", municipality)
+        self._complete_responsible(columns["ID_FISCAL_RESPONSAVEL"], action)
 
     def deactivate(self, event_id: int) -> None:
         """Exclui o evento sem apagá-lo: grava IC_ATIVO = 0.
@@ -262,7 +272,13 @@ class EventRegistration:
 
     def _validate(
         self, data: EventFormData, fiscal_id: int, current: DbRow | None
-    ) -> tuple[DbRow, set[int], tuple[str | None, list[str]], str | None]:
+    ) -> tuple[
+        DbRow,
+        set[int],
+        tuple[str | None, list[str]],
+        str | None,
+        InspectionAction | None,
+    ]:
         """Aplica as regras comuns ao cadastro e à edição.
 
         Args:
@@ -271,9 +287,11 @@ class EventRegistration:
             current (DbRow | None): Evento gravado, ou None em um novo cadastro.
 
         Returns:
-            tuple[DbRow, set[int], tuple[str | None, list[str]], str | None]:
-                Colunas de TB_EVENTO, IDs da equipe cadastrada, nomes do
-                responsável e dos demais fiscais novos, e município para exibição.
+            tuple[DbRow, set[int], tuple[str | None, list[str]], str | None,
+                InspectionAction | None]: Colunas de TB_EVENTO, IDs da equipe
+                cadastrada, nomes do responsável e dos demais fiscais novos,
+                município para exibição e ação consultada agora no eFiscaliza
+                (None quando a edição conserva a ação gravada).
 
         Raises:
             RegistrationError: Se os dados forem inválidos ou uma consulta externa
@@ -324,7 +342,7 @@ class EventRegistration:
             "TX_ACAO_INSPECAO": action_text,
             "ID_GRUPO_EVENTO": group_id,
         }
-        return columns, team, new_team, municipality
+        return columns, team, new_team, municipality, action
 
     @staticmethod
     def _validate_name(name: str) -> str:
@@ -709,6 +727,38 @@ class EventRegistration:
         team.update(ids)
         if responsible:
             columns["ID_FISCAL_RESPONSAVEL"] = ids[0]
+
+    @staticmethod
+    def _complete_responsible(
+        fiscal_id: int | None, action: InspectionAction | None
+    ) -> None:
+        """Completa o cadastro mínimo do responsável com os dados do eFiscaliza.
+
+        Só age quando o responsável do evento é o da ação e ainda tem apenas o
+        nome em TB_FISCAL. O evento já está gravado: uma falha aqui é registrada
+        no log e não desfaz o cadastro.
+
+        Args:
+            fiscal_id (int | None): Responsável gravado no evento.
+            action (InspectionAction | None): Ação consultada agora, ou None.
+
+        Returns:
+            None.
+        """
+        profile = action.responsible_profile if action else None
+        if fiscal_id is None or action is None or profile is None:
+            return
+        try:
+            with closing(FiscalHandler()) as handler:
+                fiscal = handler.get_fiscal(fiscal_id)
+                if fiscal and TeamSuggestion().is_responsible(
+                    action, str(fiscal["NO_FISCAL"])
+                ):
+                    handler.complete_minimal_fiscal(
+                        fiscal_id, profile.email, profile.department
+                    )
+        except Error:
+            logger.exception("Falha ao completar o cadastro do fiscal responsável.")
 
     @staticmethod
     @contextmanager
