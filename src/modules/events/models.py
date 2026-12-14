@@ -4,12 +4,15 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
+from pydantic import Field
 
 from src.infra.db_handler import DbRow
+from src.modules.tagging.models import LabelFieldsData
 
 # Limite de NO_EVENTO, também aplicado ao nome sugerido pela ação.
 MAX_NAME_LENGTH = 200
+# Limite de NO_GRUPO_EVENTO.
+MAX_GROUP_NAME_LENGTH = 200
 
 # As chaves são os valores enviados pelo menu de perfis e guardados na sessão;
 # os rótulos são exibidos ao usuário. Os papéis globais vêm de TB_ROLES.NA_ROLE
@@ -127,6 +130,7 @@ class EventGroup:
     Args:
         id (int): ID_GRUPO_EVENTO.
         name (str): NO_GRUPO_EVENTO.
+        has_labeling_test (bool): IC_TESTE_ETIQUETAGEM.
 
     Returns:
         EventGroup: Grupo de eventos tipado.
@@ -134,18 +138,41 @@ class EventGroup:
 
     id: int
     name: str
+    has_labeling_test: bool = False
 
     @classmethod
     def from_row(cls, row: DbRow) -> "EventGroup":
         """Converte uma linha de TB_GRUPO_EVENTO.
 
         Args:
-            row (DbRow): `ID_GRUPO_EVENTO` e `NO_GRUPO_EVENTO`.
+            row (DbRow): `ID_GRUPO_EVENTO`, `NO_GRUPO_EVENTO` e
+                `IC_TESTE_ETIQUETAGEM`.
 
         Returns:
             EventGroup: Grupo tipado.
         """
-        return cls(id=row["ID_GRUPO_EVENTO"], name=row["NO_GRUPO_EVENTO"])
+        return cls(
+            id=row["ID_GRUPO_EVENTO"],
+            name=row["NO_GRUPO_EVENTO"],
+            has_labeling_test=row["IC_TESTE_ETIQUETAGEM"] == 1,
+        )
+
+
+class EventGroupFormData(LabelFieldsData):
+    """Campos do formulário de grupo de eventos, como texto.
+
+    As etiquetas de LabelFieldsData são as que valem em todos os eventos.
+
+    Args:
+        name (str): Nome do grupo.
+        labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
+
+    Returns:
+        EventGroupFormData: Valores recebidos, ainda sem validação.
+    """
+
+    name: str = ""
+    labeling_test: str = "0"
 
 
 @dataclass(frozen=True)
@@ -177,10 +204,12 @@ class SuggestedTeam:
     is_incomplete: bool
 
 
-class EventFormData(BaseModel):
+class EventFormData(LabelFieldsData):
     """Agrupa os valores recebidos para cadastrar o evento.
 
-    Os nomes dos campos são os atributos `name` do formulário de evento.
+    Os nomes dos campos são os atributos `name` do formulário de evento. As
+    etiquetas de LabelFieldsData só valem no cadastro; as de uso não permitido,
+    só no evento fora de grupo, porque num grupo elas são do grupo.
 
     Args:
         name (str): Nome do evento.
@@ -216,9 +245,9 @@ class EventFormData(BaseModel):
     in_group: str = "0"
     event_group_id: str = ""
     notes: str = ""
-    fiscal_ids: list[str] = []
+    fiscal_ids: list[str] = Field(default_factory=list)
     new_responsible_name: str = ""
-    new_fiscal_names: list[str] = []
+    new_fiscal_names: list[str] = Field(default_factory=list)
     action_code: str = ""
     action_receipt: str = ""
 
@@ -255,7 +284,8 @@ class EventPermissions:
     Todos os eventos podem ser consultados por qualquer usuário identificado.
     Os fiscais da equipe registram incidentes, emissões e testes, e o
     coordenador do evento também o edita. No modo elevado (Administrador ou
-    Desenvolvedor), tudo vale para qualquer evento, e só ele exclui eventos.
+    Desenvolvedor), tudo vale para qualquer evento, e só ele cadastra e exclui
+    eventos.
 
     Args:
         roles (dict[str, str]): Identificadores e rótulos dos modos disponíveis.
@@ -316,5 +346,27 @@ class EventPermissions:
 
         Returns:
             bool: True no modo Administrador ou Desenvolvedor, em qualquer evento.
+        """
+        return self.is_elevated
+
+    def can_create_event(self) -> bool:
+        """Indica se o usuário pode cadastrar eventos e grupos de eventos.
+
+        Args:
+            None.
+
+        Returns:
+            bool: True no modo Administrador ou Desenvolvedor.
+        """
+        return self.is_elevated
+
+    def can_manage_label_batches(self) -> bool:
+        """Indica se o usuário pode cadastrar, ligar e excluir lotes de etiquetas.
+
+        Args:
+            None.
+
+        Returns:
+            bool: True no modo Administrador ou Desenvolvedor.
         """
         return self.is_elevated

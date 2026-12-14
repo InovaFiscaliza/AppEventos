@@ -1,7 +1,7 @@
 """Valida, registra e atualiza um evento com sua equipe e seu município."""
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -15,6 +15,8 @@ from src.modules.events.event_handler import EventHandler
 from src.modules.events.models import MAX_NAME_LENGTH, EventFormData, RegistrationError
 from src.modules.events.team_suggestion import TeamSuggestion
 from src.modules.fiscais.fiscal_handler import FiscalHandler
+from src.modules.tagging.label_batch_builder import LabelBatchBuilder
+from src.modules.tagging.models import BatchOverlapError, LabelBatch, TaggingError
 from src.utils import efiscaliza_api, municipalities_api
 from src.utils.efiscaliza_api import InspectionAction
 
@@ -34,7 +36,7 @@ _REMOVED_FISCAL_ERRORS = {
         "O grupo de eventos escolhido não está mais disponível."
     ),
     # Um lote de etiquetas de sede amarra o evento ao grupo do lote.
-    "FK_TB_LOTE_ETIQUETA_TB_EVENTO_GRUPO": (
+    "FK_TB_ETIQUETA_LOTE_TB_EVENTO_GRUPO": (
         "O evento já tem lote de etiquetas do grupo atual e não pode trocar de grupo."
     ),
 }
@@ -164,12 +166,15 @@ class EventRegistration:
 
     # --- Cadastro, edição e exclusão ---
 
-    def register(self, data: EventFormData, fiscal_id: int) -> int:
+    def register(
+        self, data: EventFormData, fiscal_id: int, images: Mapping[str, bytes]
+    ) -> int:
         """Valida os dados e grava o evento e a equipe em uma transação.
 
         Args:
             data (EventFormData): Valores recebidos para o cadastro.
             fiscal_id (int): Fiscal da sessão.
+            images (Mapping[str, bytes]): Arquivos das etiquetas, pelo campo.
 
         Returns:
             int: Identificador do evento cadastrado.
@@ -182,10 +187,14 @@ class EventRegistration:
         columns, team, new_team, municipality, action = self._validate(
             data, fiscal_id, None
         )
+        batches = self._validate_label_batches(data, images, columns, municipality)
         with self._translate_db_error(municipality):
             self._insert_new_fiscais(columns, team, new_team)
             with closing(EventHandler()) as handler:
-                event_id = handler.insert_event(columns, team)
+                try:
+                    event_id = handler.insert_event(columns, team, batches)
+                except BatchOverlapError as error:
+                    raise RegistrationError(str(error), municipality) from error
         self._complete_responsible(columns["ID_FISCAL_RESPONSAVEL"], action)
         return event_id
 
@@ -210,6 +219,16 @@ class EventRegistration:
         columns, team, new_team, municipality, action = self._validate(
             data, fiscal_id, current
         )
+        if columns["ID_GRUPO_EVENTO"] != current["ID_GRUPO_EVENTO"]:
+            # A numeração das etiquetas é única no grupo: trocar de grupo poderia
+            # repetir números ou deixar etiquetas usadas sem lote válido.
+            with closing(EventHandler()) as handler:
+                has_labels = handler.has_labels(int(current["ID_EVENTO"]))
+            if has_labels:
+                raise RegistrationError(
+                    "O evento já tem lote ou etiquetas e não pode mudar de grupo.",
+                    municipality,
+                )
         with self._translate_db_error(municipality):
             self._insert_new_fiscais(columns, team, new_team)
             with closing(EventHandler()) as handler:
@@ -504,6 +523,42 @@ class EventRegistration:
         if flag not in ("0", "1"):
             raise RegistrationError("Informe se o evento possui teste de etiquetagem.")
         return int(flag)
+
+    @staticmethod
+    def _validate_label_batches(
+        data: EventFormData,
+        images: Mapping[str, bytes],
+        columns: DbRow,
+        municipality: str | None,
+    ) -> list[LabelBatch]:
+        """Monta os lotes de etiquetas de um evento novo.
+
+        A numeração é opcional: o evento de um grupo pode usar só as etiquetas
+        gerais, e a faixa pode ser definida depois, na página do evento. Num
+        grupo, as etiquetas de uso não permitido são do grupo inteiro.
+
+        Args:
+            data (EventFormData): Valores recebidos do formulário.
+            images (Mapping[str, bytes]): Arquivos das etiquetas, pelo campo.
+            columns (DbRow): Colunas já validadas de TB_EVENTO.
+            municipality (str | None): Município a reapresentar em caso de erro.
+
+        Returns:
+            list[LabelBatch]: Um lote por faixa, ainda sem o evento.
+                Vazia se o evento não tiver teste de etiquetagem.
+
+        Raises:
+            RegistrationError: Se uma faixa ou a aparência for inválida.
+        """
+        if not columns["IC_TESTE_ETIQUETAGEM"]:
+            return []
+        group_id = columns["ID_GRUPO_EVENTO"]
+        try:
+            return LabelBatchBuilder.build(
+                data, images, group_id, "event", has_forbidden=group_id is None
+            )
+        except TaggingError as error:
+            raise RegistrationError(str(error), municipality) from error
 
     def _validate_group(self, in_group: str, group_id: str) -> int | None:
         """Valida se o evento faz parte de um grupo de eventos, e de qual.

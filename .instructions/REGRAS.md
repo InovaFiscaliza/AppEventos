@@ -18,7 +18,14 @@ Um fiscal pode ter permissão elevada no sistema através da `TB_FISCAL_ROLE`. E
 
 # CADASTRO
 
+## GRUPO DE EVENTOS
+Um grupo de eventos acontece quando temos vários eventos relacionados. Por exemplo: Copa do Mundo 2027. Esta se desdobrará em 8 eventos locais nas cidades sedes dos jogos, cada uma delas com uma entrada na `TB_EVENTO` e um `CO_ACAO_INSPECAO` validado pela `src/utils/efiscaliza_api.py`.
+
+Falta prever um formulário de cadastro de Grupo de Eventos - disponível apenas aos Administradores e Desenvolvedores.
+
 ## EVENTO
+Só Administradores e Desenvolvedores cadastram eventos e grupos de eventos, com o modo correspondente ativado no menu do usuário.
+
 Utilizamos o eFiscaliza para validar uma `acaoInspecao` através do módulo `src/utils/efiscaliza_api.py`. Após validado obtemos os campos de interesse para alimentar os dados de um evento da `TB_EVENTO`. A `src/utils/efiscaliza_api.py` valida a existência da `acaoInspecao` e pré-preenche o formulário de cadastro de eventos disponível em `src/web/forms/templates/event_form.html`. 
 
 Um evento é cadastrado por default com `IC_ATIVO = 1`, ou seja, como ativo. Para cada evento na 
@@ -47,13 +54,39 @@ Cada teste pertence ao evento de trabalho selecionado e grava na `TB_TESTE_ETIQU
 
 Os fiscais participantes de cada teste ficam na `TB_TESTE_ETIQUETAGEM_FISCAL`, precisam integrar a equipe do evento e o teste exige ao menos um. Quem cadastra já vem incluído.
 
-Tipos de equipamento e classificações funcionam como tabelas de dimensão que crescem com o uso: o formulário sugere os valores já cadastrados e aceita um novo, gravado ao salvar o teste. Uma descrição igual a uma existente, sem diferenciar maiúsculas, reaproveita o mesmo código; o código novo é gerado do texto ("Rádio portátil" → `RADIO_PORTATIL`). Licenças, permissões e perfis de entidade são escolhidos entre os valores cadastrados.
+Tipos de equipamento funciona como uma tabela de dimensão: o formulário sugere os valores já cadastrados com a opção "Outros", se o usuário selecionar esta última opção abre-se no tagging_form.html um campo para inserir o tipo do equipamento que é anexo ao jsonb `TX_OBSERVACAO`.
 
 Entidades são reaproveitadas: o formulário busca as já cadastradas por nome, CNPJ ou CPF, e a escolhida é usada sem redigitar os dados. Uma entidade nova não pode repetir o CPF/CNPJ de outra; nesse caso o usuário deve escolhê-la na busca. CPF (Pessoa Física) e CNPJ (Pessoa Jurídica) têm os dígitos verificadores conferidos e são gravados só com os números; o documento de estrangeiro é livre. Ao salvar, o próximo teste já abre com a mesma entidade; "Cadastrar outra entidade" a troca.
 
+Uma entidade possui um ou mais responsáveis através da tabela `TB_RESPONSAVEL_VINCULO`, neste caso, existe uma relação trilateral entre: `(ID_RESPONSAVEL, ID_ENTIDADE, ID_EVENTO )`. Ou seja, a entidade é reaproveitável em vários eventos onde pode ter responsáveis diferentes. Até os próprios responsáveis podem representar diferentes entidades. No caso de uma entidade da `TB_ENTIDADE` cujo `CO_PERFIL` é Pessoa Física (PF) o próprio representante será o `NO_ENTIDADE`, desta forma, o formulário fica mais simples no `tagging_form.html`.
+
 Cada equipamento recebe uma etiqueta: o número de etiquetas afixadas deve ser igual à quantidade de equipamentos.
 
-Podem criar valores novos os fiscais da equipe do evento, o coordenador e os perfis Administrador e Desenvolvedor; fiscais fora da equipe e usuários não identificados não podem.
+As etiquetas são elementos físicos que existem no mundo real, ou seja, não podemos propor valores aleatórios ao banco. A forma de lidar com isso é usando o relacionamento de `TB_ETIQUETA` e `TB_ETIQUETA_LOTE`. Sobre as etiquetas temos duas possibilidades:
+
+1) Um evento convencional, avulso e geograficamente delimitado, por exemplo o Carnaval do RJ. Neste caso basta-se inserir na `TB_ETIQUETA_LOTE` uma ou mais faixas não sobrepostas de números de etiquetas relacionadas ao `ID_EVENTO`.
+
+2) Grupos de eventos, onde temos uma coordenação nacional de vários eventos ocorrendo dentro de um mesmo contexto em locais diferentes. Exemplos desse tipo são: copa do mundo, olimpíadas. Ambos são grandes eventos e ocorrem em cidades e locais distintos. Para tal, temos etiquetas que valem em apenas um local ou seja associadas a `ID_EVENTO`e a um `ID_GRUPO_EVENTO` ao mesmo tempo, temos também casos mais amplos onde a etiqueta vale em todo o `ID_GRUPO_EVENTO`. Ressalto que a modelagem atual ainda não explica bem todos os detalhes, acho que ainda seria necessário inserir alguma espécie de prefixo da etiqueta 
+
+| Modelo            | Quantidade | Numeração sequencial |
+|-------------------|-----------:|----------------------|
+| RIO               |      2.000 | 00001 a 02000        |
+| BHZ               |      2.000 | 02001 a 04000        |
+| BRS               |      1.500 | 04001 a 05500        |
+| FTL               |      2.000 | 05501 a 07500        |
+| PTA               |      1.500 | 07501 a 09000        |
+| RCF               |      1.500 | 09001 a 10500        |
+| SAL               |      1.500 | 10501 a 12000        |
+| SAO               |      2.000 | 12001 a 14000        |
+| IBC               |      2.000 | 14001 a 16000        |
+| DRAW              |      1.000 | 16001 a 17000        |
+| ALL               |      4.000 | 17001 a 21000        |
+| DO NOT USE / NÃO USE |   4.000 | 21001 a 25000        |
+| **Total**         | **25.000** | **00001 a 25000**    |
+
+No exemplo acima: RIO, BHZ, BRS, FTL, PTA, SCF, SAL, SAO, IBC, DRAW são etiquetas disponibilizadas para locais específicos para uso, ou seja, um `ID_EVENTO` associado a um `ID_GRUPO_EVENTO`. Por outro lado `ALL`indica etiquetas que podem ser usadas em todos os eventos do `ID_GRUPO_EVENTOS` enquanto `DO NOT USE` não é permitido usar em nenhum evento do `ID_GRUPO_EVENTOS`.
+
+Seria também interessente acrescentar um campo opcional na `TB_ETIQUETA_LOTE` com um svg da etiqueta em base64 ou algum outro formato mais enxuto. A ideia é aparecer a etiqueta no formulário e a própria etiqueta ser editável e mostrar os números inseridos.
 
 # CONSULTA
 

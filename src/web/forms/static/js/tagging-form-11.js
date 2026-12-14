@@ -897,6 +897,69 @@
         return repeated ? "A etiqueta " + repeated + " já está na lista." : "";
     }
 
+    // --- Desenho das etiquetas ---
+    // Cada <template class="etiqueta-modelo"> traz o desenho de um lote do evento, feito
+    // pelo servidor (label_svg.html); aqui só entra o número.
+    const labelModels = Array.from(form.querySelectorAll("template.etiqueta-modelo"));
+    const labelPreview = document.getElementById("etiqueta-previa");
+
+    /**
+     * Desenha uma etiqueta com o modelo do lote em que ela cai.
+     * @param {string} code Número como impresso.
+     * @returns {SVGElement|null} Desenho, ou null se nenhum lote tiver o número.
+     */
+    function drawLabel(code) {
+        const number = Number(code);
+        const model = labelModels.find(function (template) {
+            return Number(template.dataset.inicial) <= number && number <= Number(template.dataset.final);
+        });
+        if (!model) {
+            return null;
+        }
+        const drawing = model.content.querySelector("svg").cloneNode(true);
+        drawing.querySelector("[data-numero]").textContent = code;
+        // O número e a faixa já estão escritos ao lado, para o leitor de tela.
+        drawing.removeAttribute("role");
+        drawing.removeAttribute("aria-label");
+        drawing.setAttribute("aria-hidden", "true");
+        return drawing;
+    }
+
+    /**
+     * Mostra a primeira e a última etiqueta de uma faixa.
+     * @param {HTMLElement} box Caixa dos desenhos, esvaziada antes.
+     * @param {string} first Primeira etiqueta.
+     * @param {string} last Última etiqueta; igual à primeira numa faixa de uma só.
+     */
+    function drawRange(box, first, last) {
+        const drawings = (first === last ? [first] : [first, last]).map(drawLabel).filter(Boolean);
+        box.replaceChildren(...drawings);
+    }
+
+    /** Desenha a faixa que está sendo digitada; sem um número válido, limpa a prévia. */
+    function refreshPreview() {
+        const first = labelInput.value.trim();
+        if (!/^[0-9]+$/.test(first)) {
+            labelPreview.replaceChildren();
+            return;
+        }
+        const count = Number(labelCount.value);
+        const extra = Number.isInteger(count) && count > 1 ? count - 1 : 0;
+        drawRange(labelPreview, first, String(Number(first) + extra).padStart(first.length, "0"));
+    }
+
+    /**
+     * Acrescenta os desenhos ao item de uma faixa da lista.
+     * @param {HTMLLIElement} item Item com os inputs hidden "labels".
+     */
+    function drawItem(item) {
+        const inputs = item.querySelectorAll('input[name="labels"]');
+        const box = document.createElement("div");
+        box.className = "teste-etiqueta-desenhos";
+        drawRange(box, inputs[0].value, inputs[inputs.length - 1].value);
+        item.prepend(box);
+    }
+
     function addLabels() {
         const first = labelInput.value.trim();
         const count = Number(labelCount.value);
@@ -916,6 +979,7 @@
             item.append(hiddenInput("labels", code));
         });
         item.append(removeButton("Remover etiquetas " + text));
+        drawItem(item);
         labelList.append(item);
         labelInput.value = "";
         labelCountTyped = false;
@@ -994,13 +1058,16 @@
         if (!labelCountTyped) {
             labelCount.value = expected > total ? String(expected - total) : "";
         }
+        refreshPreview();
     }
 
     document.getElementById("etiqueta-adicionar").addEventListener("click", addLabels);
     addOnEnter([labelInput, labelCount], addLabels);
     labelCount.addEventListener("input", function () {
         labelCountTyped = labelCount.value !== "";
+        refreshPreview();
     });
+    labelInput.addEventListener("input", refreshPreview);
     onRemoveClick(labelList, "li", function () {
         refreshLabels();
         refreshUsedLabels();
@@ -1012,6 +1079,7 @@
     });
     refreshLabels();
     refreshPermission();
+    labelList.querySelectorAll("li").forEach(drawItem);
     // Faixas que o servidor já desenhou (edição ou formulário devolvido com erro).
     if (!form.classList.contains("form-somente-leitura")) {
         labelList.querySelectorAll("li").forEach(checkUsedLabels);

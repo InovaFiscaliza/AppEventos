@@ -816,8 +816,8 @@ class TaggingRegistration:
         """Procura, pelo número, etiquetas já gravadas em outros testes.
 
         A comparação é numérica: "015" e "15" são a mesma etiqueta. Valem
-        todos os lotes do evento e do grupo, de qualquer permissão, porque a
-        numeração é única no conglomerado.
+        todos os lotes que servem ao evento, de qualquer permissão: entre eles
+        o número não se repete.
 
         Args:
             numbers (list[int]): Números das etiquetas informadas.

@@ -1,6 +1,6 @@
 /* Menu Consulta: listas, filtros e barra de ferramentas dos registros consultados.
    Tudo aqui é exclusivo da Consulta (prefixo consulta-); o que ela divide com o
-   Cadastro está em layout.css e registration-forms-16.css.
+   Cadastro está em layout.css e registration-forms-24.css.
 
    Seções:
    1. Barra do registro consultado
@@ -393,4 +393,72 @@
 .consulta-icone:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 2px;
+}
+
+/* ===== 6. Lotes de etiquetas do evento ===== */
+.consulta-lotes {
+    margin-top: 1rem;
+    padding: 1.25rem;
+}
+
+.consulta-lotes-lista {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* No celular, as ações descem para baixo dos dados do lote. */
+.consulta-lotes-lista > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--wf-border);
+}
+
+/* Largura fixa, para os dados dos lotes ficarem alinhados. */
+.consulta-lote-etiqueta {
+    flex: none;
+    width: 6rem;
+}
+
+.consulta-lote-etiqueta > .etiqueta {
+    display: block;
+    width: 100%;
+    max-height: 4rem;
+}
+
+.consulta-lote-dados {
+    display: grid;
+    flex: 1 1 14rem;
+    min-width: 0;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.consulta-lote-acoes {
+    display: flex;
+    gap: 0.5rem;
+    margin-inline-start: auto;
+}
+
+.consulta-lote-acoes form {
+    margin: 0;
+}
+
+.consulta-lote-novo {
+    padding-top: 1rem;
+    border-top: 1px solid var(--wf-border);
+}
+
+.consulta-lote-novo > summary {
+    width: fit-content;
+    color: var(--wf-accent);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.consulta-lote-novo > form {
+    margin-top: 1rem;
 }

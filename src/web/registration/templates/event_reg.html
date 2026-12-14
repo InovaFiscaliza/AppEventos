@@ -1,26 +1,11 @@
-{% extends "registration/layout.html" %}
+{% extends "registration/event_gate.html" %}
 
-{# Com um evento de trabalho selecionado, o cadastro de evento fica bloqueado. #}
-{% set blocked = active_event_id is defined and active_event_id is not none %}
-
-{% block registration_form %}
-{% if blocked %}
-<section class="wf-panel evento-trabalho" aria-labelledby="cadastro-evento-bloqueado">
-    <p id="cadastro-evento-bloqueado">
-        Há um evento de trabalho selecionado. Para cadastrar um novo evento, deixe a seleção vazia.
-    </p>
-    <form method="post" action="{{ url_for('select_context') }}" class="evento-trabalho-form">
-        <input type="hidden" name="event_id" value="">
-        <input type="hidden" name="next_route" value="registration_event">
-        <button type="submit" class="btn btn-primary">Limpar seleção e cadastrar novo evento</button>
-    </form>
-</section>
-{% else %}
+{# Formulário de um novo evento. #}
+{% block event_content %}
 {% set mode = "cadastro" %}
-{% set form_action = url_for("save_registration_event") %}
+{% set form_action = url_for("save_event") %}
 {% set failure_title = "O evento não foi cadastrado" %}
 {% set confirmation_title = "Confirmar cadastro do evento" %}
 {% set confirmation_label = "Confirmar cadastro" %}
 {% include "forms/event_form.html" %}
-{% endif %}
 {% endblock %}

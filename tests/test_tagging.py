@@ -23,6 +23,7 @@ from src.modules.tagging.models import (
 )
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.web.forms.tagging_form import label_ranges
+from src.web.rendering import _templates
 
 FISCAL_ID = 42
 # Linhas devolvidas por cada método list_* do TaggingHandler.
@@ -64,6 +65,8 @@ BATCHES = [
         "CO_PERMISSAO": "TODOS",
         "NU_INICIAL": 1,
         "NU_FINAL": 2000,
+        "SG_LOTE": "RIO",
+        "CO_COR": "#FB7405",
     },
     {
         "ID_LOTE_ETIQUETA": 2,
@@ -72,6 +75,8 @@ BATCHES = [
         "CO_PERMISSAO": "NAO_PERMITIDO",
         "NU_INICIAL": 21001,
         "NU_FINAL": 25000,
+        "SG_LOTE": "DO NOT USE / <NÃO USE>",
+        "CO_COR": "#D50100",
     },
 ]
 LINKED = {
@@ -178,7 +183,7 @@ def test_form_shows_event_place_and_options(client: TestClient) -> None:
     assert '<option value="1">SLP / UHF (360-470 MHz)</option>' in page
     assert '<option value="2">Radiação Restrita</option>' in page
     assert 'id="emissao-largura" class="form-control" type="text"' in page
-    assert "js/tagging-form-10.js" in page
+    assert "js/tagging-form-11.js" in page
 
 
 def test_form_offers_permissions_with_batch_ranges(client: TestClient) -> None:
@@ -190,6 +195,28 @@ def test_form_offers_permissions_with_batch_ranges(client: TestClient) -> None:
         'name="permission" value="TODOS" required data-faixas=\'[[1, 2000]]\'' in page
     )
     assert "data-faixas='[[21001, 25000]]'" in page
+
+
+def test_form_brings_label_drawing_of_each_batch(client: TestClient) -> None:
+    """Cada lote leva o desenho da etiqueta, com a cor e a sigla, sem número."""
+    select_event(client)
+    page = client.get("/cadastro/teste-e-etiquetagem").text
+
+    models = re.findall(
+        r'<template class="etiqueta-modelo" data-inicial="(\d+)" data-final="(\d+)">'
+        r"(.*?)</template>",
+        page,
+        re.DOTALL,
+    )
+    assert [model[:2] for model in models] == [("1", "2000"), ("21001", "25000")]
+    single, forbidden = models[0][2], models[1][2]
+    assert 'viewBox="0 0 122 70"' in single and 'fill="#FB7405">RIO</text>' in single
+    # O lote não permitido usa o molde largo, com a sigla em duas linhas escapadas.
+    assert 'viewBox="0 0 264 70"' in forbidden
+    assert ">DO NOT USE</text>" in forbidden
+    assert ">&lt;NÃO USE&gt;</text>" in forbidden
+    for drawing in (single, forbidden):
+        assert re.search(r'<text data-numero=""[^>]*></text>', drawing)
 
 
 def test_form_checks_current_fiscal(client: TestClient) -> None:
@@ -871,14 +898,14 @@ def test_query_menu_blocks_records_without_event(client: TestClient) -> None:
 
 
 def test_registration_menu_blocks_records_without_event(client: TestClient) -> None:
-    """Sem evento selecionado, só o cadastro de evento fica disponível."""
+    """Sem evento selecionado, o fiscal não tem cadastro disponível."""
     menu = " ".join(client.get("/cadastro").text.split())
 
-    assert 'href="http://testserver/cadastro/evento"' in menu
+    assert 'href="http://testserver/cadastro/evento"' not in menu
     assert 'href="http://testserver/cadastro/teste-e-etiquetagem"' not in menu
     assert 'href="http://testserver/cadastro/incidente"' not in menu
     assert 'href="http://testserver/cadastro/emissao-suspeita"' not in menu
-    assert menu.count("modulo-opcao-bloqueada") == 3
+    assert menu.count("modulo-opcao-bloqueada") == 4
 
 
 def test_query_lists_tests_of_work_event(client: TestClient, stored: list) -> None:
@@ -1131,3 +1158,14 @@ def test_form_sends_event_emissions_for_overlap_warning(
     assert calls[-1] == (5, 99)
     assert 'data-teste="99"' in page
     assert '<td class="teste-emissao-faixa"></td>' in page
+
+
+def test_label_without_code_is_generic() -> None:
+    """Lote sem sigla usa a etiqueta genérica, sem a arte de nenhum evento."""
+    macro = _templates.env.get_template("forms/label_svg.html").module.label_svg
+
+    allowed = macro(None, None, "00731")
+    assert ">PERMITIDO<" in allowed and "00731" in allowed
+    assert "ANATEL" not in allowed
+    assert ">NÃO PERMITIDO<" in macro(None, None, "00731", True)
+    assert "ANATEL" in macro("RIO", "#FB7405", "00001")

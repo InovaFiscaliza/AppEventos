@@ -1,12 +1,15 @@
 """Tipos de dados e constantes do teste e etiquetagem."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import ClassVar
 
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
+
+from src.infra.db_handler import DbRow
+from src.modules.tagging.label_design import LabelDesign
 
 # Limites das colunas do banco, repetidos no formulário.
 MAX_LOCATION_LENGTH = 200  # DE_LOCAL
@@ -20,6 +23,17 @@ MAX_APPROVAL_NUMBER_LENGTH = 30  # "codHomologacao" em TX_OBSERVACAO
 
 # Tipo de equipamento que pede a descrição digitada (CO_TIPO_EQUIPAMENTO).
 OTHER_EQUIPMENT_TYPE = "OUTROS"
+# CO_PERMISSAO do lote de sede: a etiqueta só vale no evento ligado ao lote.
+SINGLE_PLACE = "UM_LOCAL"
+MAX_BATCH_CODE_LENGTH = 30  # SG_LOTE
+# Onde um lote novo vale (campo scope) e o CO_PERMISSAO gravado. "waiting" é o
+# lote de uma sede do grupo cujo evento ainda não foi cadastrado.
+BATCH_SCOPES = {
+    "event": SINGLE_PLACE,
+    "waiting": SINGLE_PLACE,
+    "all": "TODOS",
+    "forbidden": "NAO_PERMITIDO",
+}
 
 
 class TaggingFormData(BaseModel):
@@ -288,7 +302,7 @@ class TaggingTest:
 
 @dataclass(frozen=True)
 class TaggingFrequency:
-    """Uma emissão de RF do equipamento testado (TB_TESTE_ETIQUETAGEM_FREQUENCIA).
+    """Uma emissão de RF do equipamento testado (TB_FREQ_EMITIDA).
 
     Args:
         frequency (Decimal): VR_FREQUENCIA_MHZ.
@@ -299,14 +313,14 @@ class TaggingFrequency:
         TaggingFrequency: Emissão validada.
     """
 
-    TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM_FREQUENCIA"
+    TABLE: ClassVar[str] = "TB_FREQ_EMITIDA"
 
     frequency: Decimal
     bandwidth: Decimal
     application_type_id: int
 
     def columns(self, test_id: int) -> dict[str, object]:
-        """Monta as colunas de TB_TESTE_ETIQUETAGEM_FREQUENCIA.
+        """Monta as colunas de TB_FREQ_EMITIDA.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
@@ -324,7 +338,7 @@ class TaggingFrequency:
 
 @dataclass(frozen=True)
 class TaggingLabel:
-    """Uma etiqueta afixada no equipamento (TB_TESTE_ETIQUETAGEM_ETIQUETA).
+    """Uma etiqueta afixada no equipamento (TB_ETIQUETA).
 
     Args:
         code (str): CO_ETIQUETA, o número como impresso no rolo (ex.: "00015").
@@ -334,13 +348,13 @@ class TaggingLabel:
         TaggingLabel: Etiqueta validada.
     """
 
-    TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM_ETIQUETA"
+    TABLE: ClassVar[str] = "TB_ETIQUETA"
 
     code: str
     batch_id: int
 
     def columns(self, test_id: int) -> dict[str, object]:
-        """Monta as colunas de TB_TESTE_ETIQUETAGEM_ETIQUETA.
+        """Monta as colunas de TB_ETIQUETA.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
@@ -398,8 +412,8 @@ class TaggingRecord:
         responsibles (tuple[Responsible, ...]): Pessoas a gravar (novas) ou
             atualizar (já cadastradas) e vincular.
         frequencies (tuple[TaggingFrequency, ...]): Linhas de
-            TB_TESTE_ETIQUETAGEM_FREQUENCIA.
-        labels (tuple[TaggingLabel, ...]): Linhas de TB_TESTE_ETIQUETAGEM_ETIQUETA.
+            TB_FREQ_EMITIDA.
+        labels (tuple[TaggingLabel, ...]): Linhas de TB_ETIQUETA.
         fiscais (tuple[TaggingFiscal, ...]): Linhas de TB_TESTE_ETIQUETAGEM_FISCAL.
 
     Returns:
@@ -413,3 +427,338 @@ class TaggingRecord:
     frequencies: tuple[TaggingFrequency, ...] = ()
     labels: tuple[TaggingLabel, ...] = ()
     fiscais: tuple[TaggingFiscal, ...] = ()
+
+
+# --- Lotes de etiqueta ---
+
+
+class LabelRangesData(BaseModel):
+    """Faixas de etiquetas adicionadas num formulário, em listas paralelas.
+
+    Args:
+        label_codes (list[str]): Prefixos (SG_LOTE); vazio na faixa sem prefixo.
+        label_firsts (list[str]): Primeira etiqueta de cada faixa.
+        label_lasts (list[str]): Última etiqueta de cada faixa.
+
+    Returns:
+        LabelRangesData: Valores recebidos, ainda sem validação.
+    """
+
+    label_codes: list[str] = []
+    label_firsts: list[str] = []
+    label_lasts: list[str] = []
+
+
+class LabelBatchFormData(LabelRangesData):
+    """Campos do formulário Novo lote de etiquetas; cada faixa vira um lote.
+
+    Args:
+        scope (str): Onde o lote vale; uma das chaves de BATCH_SCOPES.
+
+    Returns:
+        LabelBatchFormData: Valores recebidos, ainda sem validação.
+    """
+
+    scope: str = ""
+
+
+class LabelFieldsData(LabelRangesData):
+    """Campos de etiquetas dos cadastros de evento e de grupo.
+
+    Só valem quando há teste de etiquetagem. Os arquivos enviados vêm à parte.
+
+    Args:
+        label_identity (str): Aparência das etiquetas, em JSON (LabelIdentity).
+        forbidden_codes (list[str]): Prefixos das etiquetas de uso não permitido.
+        forbidden_firsts (list[str]): Primeira etiqueta de cada faixa delas.
+        forbidden_lasts (list[str]): Última etiqueta de cada faixa delas.
+        forbidden_identity (str): Aparência delas, em JSON.
+
+    Returns:
+        LabelFieldsData: Valores recebidos, ainda sem validação.
+    """
+
+    label_identity: str = ""
+    forbidden_codes: list[str] = []
+    forbidden_firsts: list[str] = []
+    forbidden_lasts: list[str] = []
+    forbidden_identity: str = ""
+
+
+@dataclass(frozen=True)
+class LabelArt:
+    """Arte de uma etiqueta e o lugar do número nela (TB_ETIQUETA_ARTE).
+
+    A imagem não vem junto: é lida só por quem a entrega ao navegador.
+
+    Args:
+        width (int): NU_LARGURA, em pixels.
+        height (int): NU_ALTURA, em pixels.
+        x (Decimal): VR_NUMERO_X, centro do número em % da largura.
+        y (Decimal): VR_NUMERO_Y, centro do número em % da altura.
+        size (Decimal): VR_NUMERO_ALTURA, tamanho da letra em % da altura.
+        color (str): CO_COR_NUMERO.
+        id (int | None): ID_ARTE_ETIQUETA; None antes de gravar.
+        design (LabelDesign | None): Modelo, cor e texto; None na arte enviada em
+            arquivo.
+        content (bytes | None): Imagem PNG da arte nova enviada em arquivo.
+            Fica None na leitura.
+
+    Returns:
+        LabelArt: Arte tipada. Sem argumentos, o número fica no centro.
+    """
+
+    TABLE: ClassVar[str] = "TB_ETIQUETA_ARTE"
+    COLUMNS: ClassVar[tuple[str, ...]] = (
+        "ID_ARTE_ETIQUETA",
+        "NU_LARGURA",
+        "NU_ALTURA",
+        "VR_NUMERO_X",
+        "VR_NUMERO_Y",
+        "VR_NUMERO_ALTURA",
+        "CO_COR_NUMERO",
+        "TX_DESENHO",
+    )
+
+    width: int = 0
+    height: int = 0
+    x: Decimal = Decimal(50)
+    y: Decimal = Decimal(50)
+    size: Decimal = Decimal(25)
+    color: str = "#000000"
+    id: int | None = None
+    design: LabelDesign | None = None
+    content: bytes | None = field(default=None, repr=False)
+
+    @classmethod
+    def from_row(cls, row: DbRow) -> "LabelArt":
+        """Converte uma linha de TB_ETIQUETA_ARTE.
+
+        Args:
+            row (DbRow): Colunas de COLUMNS.
+
+        Returns:
+            LabelArt: Arte tipada.
+        """
+        design = row["TX_DESENHO"]
+        return cls(
+            width=row["NU_LARGURA"],
+            height=row["NU_ALTURA"],
+            x=row["VR_NUMERO_X"],
+            y=row["VR_NUMERO_Y"],
+            size=row["VR_NUMERO_ALTURA"],
+            color=row["CO_COR_NUMERO"],
+            id=row["ID_ARTE_ETIQUETA"],
+            design=None if design is None else LabelDesign.model_validate(design),
+        )
+
+    def columns(self) -> dict[str, object]:
+        """Monta as colunas de uma arte nova.
+
+        Args:
+            None.
+
+        Returns:
+            dict[str, object]: Colunas e valores, com a imagem ou o modelo.
+        """
+        return {
+            "BI_ARTE": self.content,
+            "TX_DESENHO": None
+            if self.design is None
+            else Jsonb(self.design.model_dump(mode="json")),
+            "NU_LARGURA": self.width,
+            "NU_ALTURA": self.height,
+            **self.position_columns(),
+        }
+
+    def position_columns(self) -> dict[str, object]:
+        """Monta as colunas do número, que mudam sem trocar a imagem.
+
+        Args:
+            None.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+        """
+        return {
+            "VR_NUMERO_X": self.x,
+            "VR_NUMERO_Y": self.y,
+            "VR_NUMERO_ALTURA": self.size,
+            "CO_COR_NUMERO": self.color,
+        }
+
+
+@dataclass(frozen=True)
+class LabelBatch:
+    """Faixa de etiquetas destinada a um evento ou grupo (TB_ETIQUETA_LOTE).
+
+    Args:
+        group_id (int | None): ID_GRUPO_EVENTO; None no lote de evento isolado.
+        event_id (int | None): ID_EVENTO; None se vale no grupo inteiro ou se
+            aguarda o evento da sede.
+        permission (str): CO_PERMISSAO.
+        first (int): NU_INICIAL.
+        last (int): NU_FINAL.
+        code (str | None): SG_LOTE.
+        color (str | None): CO_COR.
+        id (int | None): ID_LOTE_ETIQUETA; None antes de gravar.
+        event_name (str | None): Nome do evento ligado, para exibição.
+        used (int): Quantas etiquetas do lote já estão em testes.
+        art (LabelArt | None): Arte própria; None usa o desenho da aplicação.
+
+    Returns:
+        LabelBatch: Lote tipado.
+    """
+
+    TABLE: ClassVar[str] = "TB_ETIQUETA_LOTE"
+
+    group_id: int | None
+    event_id: int | None
+    permission: str
+    first: int
+    last: int
+    code: str | None = None
+    color: str | None = None
+    id: int | None = None
+    event_name: str | None = None
+    used: int = 0
+    art: LabelArt | None = None
+
+    @classmethod
+    def from_row(
+        cls,
+        row: DbRow,
+        event_name: str | None = None,
+        used: int = 0,
+        art: LabelArt | None = None,
+    ) -> "LabelBatch":
+        """Converte uma linha de TB_ETIQUETA_LOTE.
+
+        Args:
+            row (DbRow): Todas as colunas da tabela.
+            event_name (str | None): Nome do evento ligado.
+            used (int): Etiquetas do lote já usadas.
+            art (LabelArt | None): Arte do lote.
+
+        Returns:
+            LabelBatch: Lote tipado.
+        """
+        return cls(
+            group_id=row["ID_GRUPO_EVENTO"],
+            event_id=row["ID_EVENTO"],
+            permission=row["CO_PERMISSAO"],
+            first=row["NU_INICIAL"],
+            last=row["NU_FINAL"],
+            code=row["SG_LOTE"],
+            color=row["CO_COR"],
+            id=row["ID_LOTE_ETIQUETA"],
+            event_name=event_name,
+            used=used,
+            art=art,
+        )
+
+    def columns(self) -> dict[str, object]:
+        """Monta as colunas gravadas em TB_ETIQUETA_LOTE.
+
+        Args:
+            None.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+        """
+        return {
+            "ID_GRUPO_EVENTO": self.group_id,
+            "ID_EVENTO": self.event_id,
+            "CO_PERMISSAO": self.permission,
+            "NU_INICIAL": self.first,
+            "NU_FINAL": self.last,
+            "SG_LOTE": self.code,
+            "CO_COR": self.color,
+        }
+
+    def meets(self, other: "LabelBatch") -> bool:
+        """Indica se os dois lotes podem ser usados no mesmo evento.
+
+        No teste, a etiqueta é achada só pelo número: lotes que se encontram
+        num evento não podem repeti-lo, mesmo com prefixos diferentes.
+
+        Args:
+            other (LabelBatch): Outro lote do mesmo dono.
+
+        Returns:
+            bool: False só para lotes de sede de eventos diferentes ou que ainda
+                aguardam o evento.
+        """
+        if self.permission != SINGLE_PLACE or other.permission != SINGLE_PLACE:
+            return True
+        return self.event_id is not None and self.event_id == other.event_id
+
+    def model(self) -> dict[str, object]:
+        """Identifica o modelo impresso, comum aos trechos de uma numeração.
+
+        Args:
+            None.
+
+        Returns:
+            dict[str, object]: Colunas do dono, da permissão e da sigla, que
+                também servem de filtro em TB_ETIQUETA_LOTE.
+        """
+        return {
+            "ID_GRUPO_EVENTO": self.group_id,
+            "ID_EVENTO": self.event_id,
+            "CO_PERMISSAO": self.permission,
+            "SG_LOTE": self.code,
+        }
+
+    @property
+    def is_waiting(self) -> bool:
+        """Indica se é um lote de sede ainda sem evento, que não pode ser usado.
+
+        Args:
+            None.
+
+        Returns:
+            bool: True para o lote UM_LOCAL de um grupo sem evento ligado.
+        """
+        return self.event_id is None and self.permission == SINGLE_PLACE
+
+    @property
+    def range_text(self) -> str:
+        """Escreve a numeração como impressa, com cinco dígitos.
+
+        Args:
+            None.
+
+        Returns:
+            str: Ex.: "00001 a 02000".
+        """
+        return f"{self.first:05d} a {self.last:05d}"
+
+    @property
+    def title(self) -> str:
+        """Identifica o lote nas mensagens.
+
+        Args:
+            None.
+
+        Returns:
+            str: Ex.: "RIO (00001 a 02000)", ou só a numeração sem sigla.
+        """
+        return f"{self.code} ({self.range_text})" if self.code else self.range_text
+
+
+class BatchOverlapError(ValueError):
+    """Indica que a faixa de um lote novo já é, em parte, de outro lote.
+
+    Args:
+        batch (LabelBatch): Lote que seria gravado.
+        existing (LabelBatch): Lote que já ocupa parte da faixa.
+
+    Returns:
+        BatchOverlapError: Erro com a mensagem exibida ao usuário.
+    """
+
+    def __init__(self, batch: LabelBatch, existing: LabelBatch) -> None:
+        super().__init__(
+            f"A faixa {batch.range_text} se sobrepõe à do lote {existing.title}."
+        )

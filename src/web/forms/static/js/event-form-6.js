@@ -12,11 +12,12 @@
  * 5. Ação de inspeção: verificação do código no eFiscaliza e sugestões de
  *    nome, datas e equipe a partir da ação.
  * 6. Confirmação: resumo exibido antes do envio.
- * 7. Inicialização: registra os eventos e restaura o estado devolvido pelo
+ * 7. Grupo de eventos: campo que só aparece com a resposta Sim.
+ * 8. Inicialização: registra os eventos e restaura o estado devolvido pelo
  *    servidor quando o formulário volta com erro.
  *
  * As funções só leem e alteram o estado; os listeners e as chamadas iniciais
- * ficam todos na seção 7.
+ * ficam todos na seção 8.
  */
 
 // =============================================================================
@@ -854,10 +855,30 @@ function fillEventSummary() {
         teste: fields.namedItem("labeling_test").value === "1" ? "Sim" : "Não",
         observacao: fields.namedItem("notes").value.trim(),
     };
+    // As etiquetas só existem no cadastro; label-fields-2.js desativa os blocos escondidos.
+    if (document.getElementById("resumo-etiquetas-evento")) {
+        values.etiquetas = [...eventForm.querySelectorAll(".etiquetas-bloco:not(:disabled)")]
+            .map(summarizeLabels)
+            .filter(Boolean)
+            .join("; ");
+    }
     for (const [key, value] of Object.entries(values)) {
         document.getElementById(`resumo-${key}-evento`).textContent = value || "Não informado";
     }
     updateSummaryMunicipality();
+}
+
+/**
+ * Descreve as faixas de um bloco de etiquetas.
+ * @param {HTMLFieldSetElement} block Bloco de forms/label_fields.html.
+ * @returns {string} Ex.: "permitidas: RIO00001 a RIO02000", ou vazio sem faixas.
+ */
+function summarizeLabels(block) {
+    const ranges = Array.from(block.querySelectorAll("tr[data-faixa]"), (row) => {
+        const [code, first, last] = Array.from(row.querySelectorAll("input"), (input) => input.value);
+        return last && last !== first ? `${code}${first} a ${code}${last}` : code + first;
+    });
+    return ranges.length ? `${block.dataset.titulo}: ${ranges.join(", ")}` : "";
 }
 
 /**
@@ -890,6 +911,10 @@ function confirmSubmit() {
     isSubmitConfirmed = false;
 }
 
+// =============================================================================
+// 7. Grupo de eventos
+// =============================================================================
+
 /** Sincroniza o campo de grupo com a resposta do usuário. */
 function toggleEventGroup() {
     const inGroup = inGroupSelect.value === "1";
@@ -899,7 +924,7 @@ function toggleEventGroup() {
 }
 
 // =============================================================================
-// 7. Inicialização
+// 8. Inicialização
 // =============================================================================
 
 // O seletor de grupo é inicializado antes do mapa e da equipe.

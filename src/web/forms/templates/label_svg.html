@@ -1,0 +1,109 @@
+{# Desenho das etiquetas: o lote dá a sigla, a cor e o tipo; o teste dá o número. #}
+{# Lote com arte própria usa a imagem dela ou o modelo escolhido. Sem arte, usa a genérica ou, com sigla e cor, o molde da Copa. #}
+{# Uso: {% from "forms/label_svg.html" import label_svg %}{{ label_svg("RIO", "#FB7405", "00001") }} #}
+{# - code: prefixo ou sigla, ou vazio; " / " separa as linhas no molde largo. #}
+{# - is_forbidden: lote de uso não permitido, que no molde da Copa é mais largo. #}
+{# - art e art_url: LabelArt do lote e o endereço da imagem, ou none. #}
+{# O número fica em data-numero, para o JavaScript trocá-lo sem redesenhar a etiqueta. #}
+{% macro label_svg(code, color, number, is_forbidden=false, art=none, art_url="") %}
+{% if art %}
+<svg xmlns="http://www.w3.org/2000/svg" class="etiqueta" viewBox="0 0 {{ art.width }} {{ art.height }}" role="img"
+     aria-label="Etiqueta {{ number }}{% if code %} {{ code }}{% endif %}" font-family="Rawline, Arial, sans-serif">
+    {% if art.design %}
+    {{ label_design(art.design, art.width, art.height, code) }}
+    {% else %}
+    <image href="{{ art_url }}" width="{{ art.width }}" height="{{ art.height }}"/>
+    {% endif %}
+    {# A posição e o tamanho do número são porcentagens da arte. #}
+    <text data-numero="" x="{{ (art.x * art.width / 100) | round(1) }}" y="{{ (art.y * art.height / 100) | round(1) }}"
+          text-anchor="middle" dy="0.36em" font-size="{{ (art.size * art.height / 100) | round(1) }}"
+          font-weight="700" fill="{{ art.color }}">{{ number }}</text>
+</svg>
+{% elif not (code and color) %}
+{# Genérica: não imita nenhuma arte. O prefixo vem junto do número e encolhe para caber. #}
+{% set tone = "#B3261E" if is_forbidden else "#1B7A3D" %}
+<svg xmlns="http://www.w3.org/2000/svg" class="etiqueta" viewBox="0 0 122 70" role="img"
+     aria-label="Etiqueta {{ code or "" }}{{ number }}" font-family="Rawline, Arial, sans-serif">
+    <rect x="0.5" y="0.5" width="121" height="69" rx="5" fill="#fff" stroke="#1f2933"/>
+    <path d="M122 22H0V5.5A5.5 5.5 0 0 1 5.5 0h111A5.5 5.5 0 0 1 122 5.5z" fill="{{ color or tone }}"/>
+    <text x="61" y="15" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">{{ "NÃO PERMITIDO" if is_forbidden else "PERMITIDO" }}</text>
+    <text x="61" y="46" text-anchor="middle" dy="0.36em" font-size="{{ [20, 180 / ((code or "") | length + 5)] | min | round(1) }}"
+          font-weight="700" fill="#1f2933">{% if code %}<tspan>{{ code }}</tspan>{% endif %}<tspan data-numero="">{{ number }}</tspan></text>
+</svg>
+{% else %}
+{% set is_wide = is_forbidden %}
+{% set lines = code.split(" / ") %}
+{% set width = 264 if is_wide else 122 %}
+{# Centro da parte colorida, onde ficam o número e o logo. #}
+{% set center = 51 if is_wide else 43 %}
+<svg xmlns="http://www.w3.org/2000/svg" class="etiqueta" viewBox="0 0 {{ width }} 70" role="img"
+     aria-label="Etiqueta {{ number }} {{ code }}" font-family="Rawline, Arial, sans-serif">
+    {% if not is_wide %}
+    <rect x="0.5" y="0.5" width="121" height="69" rx="5" fill="#fff" stroke="#1f2933"/>
+    <path d="M86 0H5.5A5.5 5.5 0 0 0 0 5.5v59A5.5 5.5 0 0 0 5.5 70H86z" fill="{{ color }}"/>
+    {# A sigla sobe na vertical e encolhe para caber na altura. #}
+    <text transform="translate(104 35) rotate(-90)" text-anchor="middle" dy="0.36em"
+          font-size="{{ [25, 78 / code | length] | min | round(1) }}" font-weight="700" fill="{{ color }}">{{ code }}</text>
+    {% else %}
+    <rect width="{{ width }}" height="70" rx="5.5" fill="{{ color }}"/>
+    {% set size = [22, 215 / (lines | map("length") | max)] | min | round(1) %}
+    <path d="M102.5 9v52" stroke="#fff"/>
+    {% for line in lines %}
+    <text x="183" y="{{ (35 + (loop.index0 - (lines | length - 1) / 2) * 26) | round(1) }}" text-anchor="middle" dy="0.36em"
+          font-size="{{ size }}" font-weight="700" fill="#fff">{{ line }}</text>
+    {% endfor %}
+    {% endif %}
+    <text data-numero="" x="{{ center }}" y="16" text-anchor="middle" font-size="13" font-weight="600" fill="#fff">{{ number }}</text>
+    {{ anatel_logo(center, 39, 1, "#fff") }}
+</svg>
+{% endif %}
+{% endmacro %}
+
+{# Logo da Anatel em uma cor: o símbolo de anatel_icon.svg e o nome inclinado. x e y são o #}
+{# centro; em scale 1, o logo tem 65 × 16 unidades. #}
+{% macro anatel_logo(x, y, scale, color) %}
+<g transform="translate({{ x }} {{ y }}) scale({{ scale }}) translate(-32 -8)" fill="{{ color }}">
+        <g transform="scale(0.0288)">
+            <path d="M91.275 162.495C117.633 144.642 145.539 128.116 175.505 115.521 209.819 101.099 246.835 91.831 284.137 92.922 303.223 93.48 322.384 96.749 340.294 103.473 355.367 109.132 369.553 117.236 381.746 127.533 406.393 148.348 422.895 178.123 431.158 209.539 441.242 247.877 439.056 288.658 430.973 327.563 423.903 361.595 412.32 394.192 397.247 425.228 370.037 481.253 331.451 532.191 287.234 575.557H636.234C675.386 485.419 699.825 385.224 694.779 285.556 692.3 236.582 682.701 187.734 661.621 143.544 643.545 105.651 617.027 71.182 583.334 46.568 545.911 19.229 499.635 4.048 453.127.718 402.573-2.902 351.745 7.48 304.166 24.956 224.196 54.332 153.404 103.75 91.275 162.495Z"/>
+            <circle cx="163.603" cy="412.102" r="163.603"/>
+        </g>
+        <text transform="translate(20.5 16.5) skewX(-10)" font-size="12.5" font-weight="700" textLength="44" lengthAdjust="spacingAndGlyphs">ANATEL</text>
+</g>
+{% endmacro %}
+
+{# Etiqueta de um modelo: design traz o modelo, a cor e o texto (LabelDesign); sem texto, #}
+{# vale o prefixo. Fica dentro do <svg>, no lugar da imagem enviada, e o número vem por #}
+{# cima, no lugar definido em label_design.py. #}
+{% macro label_design(design, width, height, code) %}
+{% set text = design.text or code or "" %}
+{# A letra encolhe para o texto caber. #}
+{% set length = [text | length, 1] | max %}
+{% if design.model == "wide" %}
+<rect width="{{ width }}" height="{{ height }}" rx="5.5" fill="{{ design.color }}"/>
+<text x="183" y="35" text-anchor="middle" dy="0.36em" font-size="{{ [24, 215 / length] | min | round(1) }}" font-weight="700" fill="#fff">{{ text }}</text>
+{{ anatel_logo(50, 39, 1, "#fff") }}
+{% else %}
+<rect x="0.5" y="0.5" width="121" height="69" rx="5" fill="#fff" stroke="#1f2933"/>
+{% if design.model == "side" %}
+<path d="M86 0H5.5A5.5 5.5 0 0 0 0 5.5v59A5.5 5.5 0 0 0 5.5 70H86z" fill="{{ design.color }}"/>
+<text transform="translate(104 35) rotate(-90)" text-anchor="middle" dy="0.36em" font-size="{{ [25, 78 / length] | min | round(1) }}" font-weight="700" fill="{{ design.color }}">{{ text }}</text>
+{{ anatel_logo(43, 39, 1, "#fff") }}
+{% else %}
+<path d="M122 22H0V5.5A5.5 5.5 0 0 1 5.5 0h111A5.5 5.5 0 0 1 122 5.5z" fill="{{ design.color }}"/>
+<text x="61" y="11.5" text-anchor="middle" dy="0.36em" font-size="{{ [12, 150 / length] | min | round(1) }}" font-weight="700" fill="#fff">{{ text }}</text>
+{% endif %}
+{% endif %}
+{% endmacro %}
+
+{# Miniatura de um modelo, para o cartão de escolha. #}
+{% macro label_sample(model, color, text) %}
+{% set width = 264 if model == "wide" else 122 %}
+<svg xmlns="http://www.w3.org/2000/svg" class="etiqueta" viewBox="0 0 {{ width }} 70" aria-hidden="true" font-family="Rawline, Arial, sans-serif">
+    {{ label_design({"model": model, "color": color, "text": text}, width, 70, "") }}
+    {% if model == "top" %}
+    <text x="61" y="46" text-anchor="middle" dy="0.36em" font-size="21" font-weight="700" fill="#1f2933">00001</text>
+    {% else %}
+    <text x="{{ 50 if model == 'wide' else 43 }}" y="12.6" text-anchor="middle" dy="0.36em" font-size="13.3" font-weight="700" fill="#fff">00001</text>
+    {% endif %}
+</svg>
+{% endmacro %}

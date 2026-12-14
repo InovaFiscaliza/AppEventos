@@ -55,14 +55,16 @@ src/
 │   │   └── static/         # query.css
 │   └── forms/              # Formulários usados pelo Cadastro e pela Consulta
 │       ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
+│       ├── label_images.py # Arquivos de etiqueta enviados com os formulários
 │       ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
-│       ├── templates/      # event_form.html, tagging_form.html
-│       └── static/         # registration-forms-16.css, event-form-2.js, tagging-form-10.js
+│       ├── templates/      # event_form.html, tagging_form.html, label_svg.html (desenho da etiqueta), label_fields.html (faixas e aparência), label_preview.html
+│       └── static/         # registration-forms-24.css, event-form-6.js, label-fields-2.js, tagging-form-11.js
 ├── modules/                # Regras por entidade do domínio
 │   ├── events/
 │   │   ├── models.py               # Formulário, erros, permissões e perfis
 │   │   ├── event_access.py         # Perfis disponíveis e eventos autorizados
 │   │   ├── event_registration.py   # Validação, cadastro e edição do evento
+│   │   ├── event_group_registration.py  # Validação e cadastro do grupo de eventos
 │   │   ├── event_handler.py        # Leituras e transações do evento e da equipe
 │   │   ├── event_filters.py        # Filtros da lista de consulta: leitura e aplicação
 │   │   ├── action_receipt.py       # Comprovante assinado da ação consultada
@@ -74,6 +76,16 @@ src/
 │   │   └── user_session.py         # Sessão HTTP, cookies e permissões do fiscal
 │   └── tagging/
 │       ├── models.py               # Formulário, erro e registro validado do teste
+│       ├── label_batch_handler.py  # Acesso ao banco dos lotes de etiquetas
+│       ├── label_batch_writer.py   # Gravação dos lotes, sem numerações sobrepostas
+│       ├── label_art_adapter.py    # Converte a arte enviada (SVG, PNG, JPG) ao padrão
+│       ├── label_art_reader.py     # Leitura das artes dos lotes
+│       ├── label_art_registration.py # Troca da arte de um lote e dos do mesmo modelo
+│       ├── label_design.py         # Modelos de etiqueta da aplicação, com cor e texto
+│       ├── label_identity.py       # Aparência escolhida na tela: padrão, modelo ou arquivo
+│       ├── label_ranges.py         # Validação das faixas, com prefixo
+│       ├── label_batch_builder.py  # Lotes informados nos cadastros de evento e de grupo
+│       ├── label_batch_registration.py # Regras dos lotes: cadastro, ligação à sede e exclusão
 │       ├── tagging_handler.py      # Acesso ao banco do teste, entidades e dimensões
 │       └── tagging_registration.py # Regras do teste: validação, CPF/CNPJ, cadastro, edição e exclusão
 ├── utils/

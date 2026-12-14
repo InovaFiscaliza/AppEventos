@@ -21,6 +21,7 @@ from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import GLOBAL_ROLES, Event, EventPermissions
 from src.modules.fiscais.fiscal_handler import FiscalHandler
+from src.modules.tagging.label_batch_handler import LabelBatchHandler
 from src.utils import efiscaliza_api
 
 FISCAL_ID = 7
@@ -90,7 +91,13 @@ class InMemoryDb:
             ]
         if table == "TB_GRUPO_EVENTO":
             # A lista de grupos do formulário também é uma leitura avulsa.
-            return [{"ID_GRUPO_EVENTO": 3, "NO_GRUPO_EVENTO": "Copa do Mundo"}]
+            return [
+                {
+                    "ID_GRUPO_EVENTO": 3,
+                    "NO_GRUPO_EVENTO": "Copa do Mundo",
+                    "IC_TESTE_ETIQUETAGEM": 1,
+                }
+            ]
         assert self.in_transaction
         if not where:
             return [dict(e) for e in events.values()]
@@ -218,6 +225,7 @@ def login(monkeypatch: pytest.MonkeyPatch, db, external):
         access = permissions(persona, team, tuple(db.events))
         monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
         monkeypatch.setattr(FiscalHandler, "sync_fiscal", lambda *_: FISCAL_ID)
+        monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: [])
         monkeypatch.setattr(
             FiscalHandler,
             "list_fiscais_for_event",
@@ -817,8 +825,8 @@ def test_context_returns_home_for_unsupported_route(login, next_route: str) -> N
 
 def test_new_event_form_locks_selector(login) -> None:
     """No cadastro de evento, o seletor do cabeçalho fica travado em Novo evento."""
-    client = login("team")
-    page = client.get("/cadastro/evento").text
+    client = login("admin")
+    page = client.get("/eventos/novo").text
     assert re.search(
         r'<select id="evento" name="event_id" class="form-control" disabled>\s*'
         r'<option value="">Novo evento</option>\s*</select>',
@@ -829,7 +837,7 @@ def test_new_event_form_locks_selector(login) -> None:
 
 def test_work_event_blocks_new_event(login) -> None:
     """Com evento de trabalho, a opção Evento fica desabilitada e o formulário fecha."""
-    client = login("team")
+    client = login("admin")
     client.post("/contexto", data={"event_id": 5})
 
     menu = client.get("/cadastro").text
@@ -837,11 +845,11 @@ def test_work_event_blocks_new_event(login) -> None:
         '<span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"' in menu
     )
     assert 'href="http://testserver/cadastro/evento"' not in menu
-    page = client.get("/cadastro/evento").text
-    assert (
-        'id="name-event"' not in page
-        and "Limpar seleção e cadastrar novo evento" in page
-    )
+    for path in ("/cadastro/evento", "/eventos/novo", "/cadastro/grupo-de-eventos"):
+        page = client.get(path).text
+        assert "Limpar seleção e continuar" in page
+        assert "O que você quer cadastrar?" not in page
+        assert 'id="name-event"' not in page and 'id="nome-grupo"' not in page
 
     response = client.post(
         "/contexto",
@@ -849,7 +857,7 @@ def test_work_event_blocks_new_event(login) -> None:
         follow_redirects=False,
     )
     assert response.headers["location"] == "http://testserver/cadastro/evento"
-    assert 'id="name-event"' in client.get("/cadastro/evento").text
+    assert "O que você quer cadastrar?" in client.get("/cadastro/evento").text
 
 
 def test_query_home_opens_work_event(login) -> None:

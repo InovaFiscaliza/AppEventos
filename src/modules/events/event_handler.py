@@ -1,18 +1,21 @@
 """Consulta e persiste eventos e os vínculos da equipe de fiscalização."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from typing import cast
 
 from src.infra.db_handler import DbRow
-from src.infra.events_db import EventsDb
 from src.modules.events.models import EventGroup
+from src.modules.tagging.label_batch_writer import LabelBatchWriter
+from src.modules.tagging.models import LabelBatch
 
 _EVENT_ORDER = (("NO_EVENTO", "ASC"), ("ID_EVENTO", "ASC"))
 # Evento excluído fica gravado com IC_ATIVO = 0 e só aparece na consulta, para leitura.
 _ACTIVE = {"IC_ATIVO": 1}
+_GROUP_COLUMNS = ("ID_GRUPO_EVENTO", "NO_GRUPO_EVENTO", "IC_TESTE_ETIQUETAGEM")
 
 
-class EventHandler(EventsDb):
+class EventHandler(LabelBatchWriter):
     """Consulta e grava eventos e suas equipes no esquema SC_EVENTOS.
 
     As leituras consideram só os eventos ativos (IC_ATIVO = 1), exceto
@@ -107,10 +110,70 @@ class EventHandler(EventsDb):
         """
         rows = self._select_batch(
             "TB_GRUPO_EVENTO",
-            columns=("ID_GRUPO_EVENTO", "NO_GRUPO_EVENTO"),
+            columns=_GROUP_COLUMNS,
             order_by=(("NO_GRUPO_EVENTO", "ASC"),),
         )
         return [EventGroup.from_row(row) for row in rows]
+
+    def find_event_group(self, name: str) -> EventGroup | None:
+        """Procura um grupo pelo nome, sem diferenciar maiúsculas de minúsculas.
+
+        Args:
+            name (str): Nome completo do grupo.
+
+        Returns:
+            EventGroup | None: Grupo com esse nome, ou None se não houver.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        rows = self._select_batch(
+            "TB_GRUPO_EVENTO",
+            {"NO_GRUPO_EVENTO__lower_eq": name},
+            columns=_GROUP_COLUMNS,
+            limit=1,
+        )
+        return EventGroup.from_row(rows[0]) if rows else None
+
+    def insert_event_group(
+        self,
+        name: str,
+        has_labeling_test: bool,
+        batches: Sequence[LabelBatch] = (),
+    ) -> EventGroup:
+        """Grava um grupo de eventos e seus lotes de etiquetas, tudo ou nada.
+
+        Args:
+            name (str): Nome do grupo, já validado.
+            has_labeling_test (bool): Se o grupo tem teste de etiquetagem.
+            batches (Sequence[LabelBatch]): Lotes gerais, ainda sem o grupo.
+
+        Returns:
+            EventGroup: Grupo com o identificador gerado.
+
+        Raises:
+            psycopg.errors.UniqueViolation: Se já houver um grupo com o nome.
+            psycopg.Error: Se a gravação falhar.
+            RuntimeError: Se o insert não devolver o grupo.
+        """
+        with self._unit_of_work():
+            row = self._insert_row(
+                "TB_GRUPO_EVENTO",
+                {
+                    "NO_GRUPO_EVENTO": name,
+                    "IC_TESTE_ETIQUETAGEM": int(has_labeling_test),
+                },
+                returning=_GROUP_COLUMNS,
+            )
+            if row is None:
+                raise RuntimeError(
+                    "A inserção do grupo não retornou seu identificador."
+                )
+            group = EventGroup.from_row(row)
+            self._add_label_batches(
+                [replace(batch, group_id=group.id) for batch in batches]
+            )
+        return group
 
     def get_event(self, event_id: int) -> DbRow | None:
         """Lê um evento com o nome do município e os IDs da equipe.
@@ -169,18 +232,55 @@ class EventHandler(EventsDb):
             columns=("ID_EVENTO", "NO_EVENTO"),
         )
 
-    def insert_event(self, data: Mapping[str, object], team: Collection[int]) -> int:
-        """Insere um evento e sua equipe na mesma transação.
+    def has_labels(self, event_id: int) -> bool:
+        """Indica se o evento já tem lote de etiquetas ou etiquetas afixadas.
+
+        Args:
+            event_id (int): Identificador do evento.
+
+        Returns:
+            bool: True se houver lote ligado ao evento ou etiqueta nos testes dele.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        with self._unit_of_work():
+            if self._select_row(
+                "TB_ETIQUETA_LOTE", {"ID_EVENTO": event_id}, columns=("ID_EVENTO",)
+            ):
+                return True
+            labels = self._select_batch(
+                "TB_ETIQUETA",
+                columns={"CO_ETIQUETA": ("TB_ETIQUETA", "CO_ETIQUETA")},
+                join=(
+                    "TB_TESTE_ETIQUETAGEM",
+                    "ID_TESTE_ETIQUETAGEM",
+                    "ID_TESTE_ETIQUETAGEM",
+                ),
+                joined_where={"ID_EVENTO": event_id},
+                limit=1,
+            )
+        return bool(labels)
+
+    def insert_event(
+        self,
+        data: Mapping[str, object],
+        team: Collection[int],
+        batches: Sequence[LabelBatch] = (),
+    ) -> int:
+        """Insere um evento, sua equipe e seus lotes de etiquetas, tudo ou nada.
 
         Args:
             data (Mapping[str, object]): Colunas e valores validados de TB_EVENTO.
             team (Collection[int]): IDs únicos dos fiscais, incluindo o
                 responsável quando informado. Pode ser vazia.
+            batches (Sequence[LabelBatch]): Lotes do evento, ainda sem ele.
 
         Returns:
             int: Identificador do evento inserido.
 
         Raises:
+            BatchOverlapError: Se uma faixa já for de outro lote do grupo.
             psycopg.Error: Se o PostgreSQL rejeitar a gravação ou a transação falhar.
             RuntimeError: Se o insert não devolver o identificador do evento.
         """
@@ -192,6 +292,9 @@ class EventHandler(EventsDb):
                 )
             event_id = cast(int, event["ID_EVENTO"])
             self._insert_team(event_id, team, data.get("ID_FISCAL_RESPONSAVEL"))
+            self._add_label_batches(
+                [replace(batch, event_id=event_id) for batch in batches]
+            )
         return event_id
 
     def update_event(

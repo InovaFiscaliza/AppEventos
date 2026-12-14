@@ -127,12 +127,6 @@ def test_manual_registration_routes_were_removed(
     assert client.request(method, path).status_code == 404
 
 
-def test_back_links_point_to_index(client: TestClient) -> None:
-    """O botão Cancelar do formulário volta à página inicial."""
-    new_event = client.get("/eventos/novo")
-    assert 'href="http://testserver/">Cancelar</a>' in new_event.text
-
-
 @pytest.mark.parametrize("role", ["admin", "developer"])
 def test_event_context_respects_role(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, role: str

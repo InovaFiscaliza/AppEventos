@@ -78,6 +78,221 @@
     display: block;
 }
 
+/* Etiquetas (label_fields.html): só com teste de etiquetagem. As de uso não permitido
+   são do grupo, e o bloco some no evento que faz parte de um. */
+.form-registro:has([name="labeling_test"] option[value="0"]:checked) .etiquetas-bloco,
+.form-registro:has(#in_group option[value="1"]:checked) .etiquetas-nao-permitidas {
+    display: none;
+}
+
+.etiquetas-bloco > p {
+    margin: 0 0 1rem;
+    color: var(--wf-text-muted);
+    font-size: 0.875rem;
+}
+
+/* Prefixo, primeira, última e o botão na mesma linha; no celular, um por linha. */
+.etiquetas-entrada {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    gap: 0.75rem;
+    align-items: end;
+}
+
+.etiquetas-entrada > .form-field {
+    margin: 0;
+}
+
+@media (max-width: 600px) {
+    .etiquetas-entrada {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Faixas à esquerda e etiqueta à direita, separadas por uma linha. */
+.etiquetas-corpo {
+    display: grid;
+    gap: 1.5rem;
+}
+
+.etiquetas-corpo > .etiquetas-aparencia {
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--wf-border);
+}
+
+@media (min-width: 1200px) {
+    .etiquetas-corpo {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    }
+
+    .etiquetas-corpo > .etiquetas-aparencia {
+        padding: 0 0 0 1.5rem;
+        border-top: 0;
+        border-left: 1px solid var(--wf-border);
+    }
+}
+
+.etiquetas-subtitulo {
+    margin: 0 0 0.75rem;
+    padding: 0;
+    color: var(--azul);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.etiquetas-aparencia fieldset {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+/* Cartões: a miniatura é o próprio botão de escolha. */
+.etiquetas-modelos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.etiquetas-modelos > label {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+    cursor: pointer;
+}
+
+/* O rádio continua no lugar, para o teclado e o leitor de tela. */
+.etiquetas-modelos input {
+    position: absolute;
+    opacity: 0;
+}
+
+.etiquetas-modelo {
+    display: flex;
+    align-items: center;
+    padding: 0.5rem;
+    border: 2px solid var(--wf-border);
+    border-radius: 10px;
+    background: var(--wf-surface);
+}
+
+.etiquetas-modelo > .etiqueta {
+    width: auto;
+    height: 3.25rem;
+}
+
+.etiquetas-modelo-arquivo {
+    display: grid;
+    place-items: center;
+    width: 5.66rem;
+    height: 3.25rem;
+    border: 1px dashed var(--wf-border-strong);
+    border-radius: 5px;
+    color: var(--wf-text-muted);
+    font-size: 0.75rem;
+    text-align: center;
+}
+
+.etiquetas-modelos > label:hover > .etiquetas-modelo {
+    border-color: var(--wf-border-strong);
+}
+
+.etiquetas-modelos input:checked + .etiquetas-modelo {
+    border-color: var(--wf-accent);
+    background: #e8f2fb;
+}
+
+.etiquetas-modelos input:focus-visible + .etiquetas-modelo {
+    outline: 2px solid var(--wf-accent);
+    outline-offset: 2px;
+}
+
+/* Os poucos campos do cartão à esquerda e a prévia à direita. */
+.etiquetas-ajustes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+    margin-top: 1rem;
+}
+
+.etiquetas-ajustes > div {
+    flex: 1 1 18rem;
+    min-width: 0;
+}
+
+/* Sem campos (Padrão), a prévia começa na margem. */
+.etiquetas-ajustes > div:not(:has(> .etiquetas-painel:not([hidden]))):not(.etiquetas-previa) {
+    display: none;
+}
+
+.etiquetas-painel > .form-field {
+    margin: 0 0 1rem;
+}
+
+.etiquetas-painel input[type="range"] {
+    width: 100%;
+}
+
+/* O recuo dos campos de texto estreitaria a cor. */
+.etiquetas-painel input[type="color"] {
+    padding: 0.25rem;
+}
+
+/* Moldura da prévia: ocupa a largura que sobra, com a etiqueta no centro. */
+.etiquetas-previa {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem 1rem;
+    border: 1px solid var(--wf-border);
+    border-radius: 10px;
+    background: var(--wf-surface-soft);
+}
+
+.etiquetas-previa-titulo {
+    justify-self: start;
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.etiquetas-previa-desenho {
+    max-width: 100%;
+}
+
+/* A arte enviada usa a largura toda, para o clique ser preciso. */
+.etiquetas-previa-marcavel {
+    display: grid;
+    justify-items: center;
+    width: 100%;
+}
+
+/* A largura segue a proporção da arte: o clique é medido sobre o desenho inteiro. */
+.etiquetas-previa-desenho > .etiqueta {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: 7rem;
+}
+
+.etiquetas-previa-marcavel > .etiqueta {
+    height: auto;
+    width: 100%;
+    max-width: 26rem;
+    cursor: crosshair;
+}
+
+.etiquetas-previa-dica {
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+}
+
 /* Campo somente leitura: preenchido pelo sistema. */
 .form-registro .form-control[readonly] {
     background: var(--wf-surface-soft);
@@ -840,7 +1055,24 @@
     display: none;
 }
 
-/* Etiquetas adicionadas: chips com botão de remover. */
+/* Desenho das etiquetas: a primeira e a última da faixa, na prévia e na lista. */
+.teste-etiqueta-desenhos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+#etiqueta-previa:not(:empty) {
+    margin: 0.75rem 0;
+}
+
+.teste-etiqueta-desenhos > .etiqueta {
+    width: auto;
+    max-width: 100%;
+    height: 4rem;
+}
+
+/* Etiquetas adicionadas: cada faixa com os desenhos, a numeração e o botão de remover. */
 .teste-etiquetas {
     display: flex;
     flex-wrap: wrap;
@@ -854,8 +1086,10 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    padding: 0.2rem 0.3rem 0.2rem 0.7rem;
-    border-radius: 999px;
+    flex-wrap: wrap;
+    max-width: 100%;
+    padding: 0.4rem 0.4rem 0.4rem 0.6rem;
+    border-radius: 9px;
     background: #e8f2fb;
     color: var(--azul);
     font-size: 0.8125rem;

@@ -1,0 +1,21 @@
+{% extends "registration/event_gate.html" %}
+
+{# Pergunta o que será cadastrado antes de abrir o formulário. notice é o aviso do grupo gravado. #}
+{% block event_content %}
+<section class="wf-panel evento-trabalho" aria-labelledby="escolha-evento-titulo">
+    <h2 id="escolha-evento-titulo" class="wf-panel-title">O que você quer cadastrar?</h2>
+    <nav class="modulo-opcoes modulo-opcoes-duas" aria-labelledby="escolha-evento-titulo">
+        <a class="modulo-opcao" href="{{ url_for('new_event') }}">
+            <span class="icone icone-evento" aria-hidden="true"></span>
+            <span>Evento
+                <small>Um evento em um local, com ação de inspeção e equipe. Pode fazer parte de um grupo.</small></span>
+        </a>
+        <a class="modulo-opcao" href="{{ url_for('new_event_group') }}">
+            <span class="icone icone-grupo-de-eventos" aria-hidden="true"></span>
+            <span>Grupo de eventos
+                <small>Reúne eventos relacionados em locais diferentes, como as sedes de uma Copa.</small></span>
+        </a>
+    </nav>
+</section>
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% endblock %}

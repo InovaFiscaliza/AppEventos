@@ -1,0 +1,35 @@
+{% extends "registration/layout.html" %}
+
+{# Base das telas de cadastro de evento e de grupo: só mostra o conteúdo (event_content) #}
+{# a quem pode cadastrar e não tem evento de trabalho selecionado. #}
+{# creation_denied: o usuário não está no modo que cadastra eventos. #}
+{# Com um evento de trabalho selecionado, o cadastro fica bloqueado. #}
+{% set blocked = active_event_id is defined and active_event_id is not none %}
+
+{% block registration_form %}
+{% if creation_denied %}
+<section class="wf-panel evento-trabalho" aria-labelledby="cadastro-evento-negado">
+    <p id="cadastro-evento-negado">
+        {% if request.session.get("fiscal_id") is none %}
+        Sua identidade não foi reconhecida. Não é possível cadastrar eventos.
+        {% else %}
+        Só administradores e desenvolvedores cadastram eventos e grupos de eventos.
+        Se você tem um desses perfis, ative-o no menu do usuário e tente de novo.
+        {% endif %}
+    </p>
+</section>
+{% elif blocked %}
+<section class="wf-panel evento-trabalho" aria-labelledby="cadastro-evento-bloqueado">
+    <p id="cadastro-evento-bloqueado">
+        Há um evento de trabalho selecionado. Para cadastrar um novo evento ou grupo, deixe a seleção vazia.
+    </p>
+    <form method="post" action="{{ url_for('select_context') }}" class="evento-trabalho-form">
+        <input type="hidden" name="event_id" value="">
+        <input type="hidden" name="next_route" value="registration_event">
+        <button type="submit" class="btn btn-primary">Limpar seleção e continuar</button>
+    </form>
+</section>
+{% else %}
+{% block event_content %}{% endblock %}
+{% endif %}
+{% endblock %}

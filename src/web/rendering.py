@@ -54,7 +54,9 @@ def render_page(
     return _templates.TemplateResponse(
         request=request,
         name=template,
-        context=context or {},
+        # Cópia: o Starlette grava a requisição e o cabeçalho no dicionário recebido,
+        # que pode ser uma constante compartilhada entre usuários.
+        context=dict(context or {}),
         status_code=status_code,
         headers={"Cache-Control": "no-store"},
     )

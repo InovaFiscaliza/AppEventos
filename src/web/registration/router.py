@@ -1,6 +1,7 @@
 """Rotas do menu Cadastro: evento, teste e etiquetagem, incidente e emissão suspeita."""
 
 import logging
+from base64 import b64encode
 from contextlib import closing
 from datetime import datetime
 from posixpath import dirname, relpath
@@ -12,17 +13,24 @@ from psycopg import Error
 
 from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_access import EventAccess
+from src.modules.events.event_group_registration import EventGroupRegistration
 from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import (
     DEFAULT_ROLE,
     MAX_NAME_LENGTH,
     EventFormData,
+    EventGroupFormData,
     RegistrationError,
 )
 from src.modules.events.team_suggestion import TeamSuggestion
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.session.user_session import UserSession
-from src.modules.tagging.models import TaggingError, TaggingFormData
+from src.modules.tagging.label_identity import LabelIdentity
+from src.modules.tagging.models import (
+    MAX_BATCH_CODE_LENGTH,
+    TaggingError,
+    TaggingFormData,
+)
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.modules.tagging.tagging_registration import TaggingRegistration
 from src.utils import efiscaliza_api
@@ -31,6 +39,7 @@ from src.web.forms.event_form import (
     event_form_data,
     recover_action,
 )
+from src.web.forms.label_images import read_label_images
 from src.web.forms.tagging_form import (
     TIMEZONE,
     chosen_entity_id,
@@ -46,6 +55,8 @@ logger = logging.getLogger(__name__)
 # Depends(...) roda antes de toda rota deste roteador: confere a identidade
 # enviada pelo NGINX e atualiza a sessão (fiscal_id, perfil, etc.).
 router = APIRouter(dependencies=[Depends(UserSession().sync)])
+# Arquivos de etiqueta enviados com os formulários, pelo nome do campo.
+LabelImages = Annotated[dict[str, bytes], Depends(read_label_images)]
 
 
 @router.get("/cadastro", response_class=HTMLResponse, name="registration")
@@ -61,11 +72,116 @@ def show_registration_menu(request: Request) -> HTMLResponse:
     return render_page(request, "registration/layout.html", {"registration_type": ""})
 
 
-# --- Evento ---
+# --- Evento e grupo de eventos ---
+
+# Contexto de event_gate.html para quem não pode cadastrar.
+_DENIED = {"registration_type": "evento", "creation_denied": True}
+
+
+@router.get("/cadastro/evento", response_class=HTMLResponse, name="registration_event")
+def choose_event_registration(request: Request) -> HTMLResponse:
+    """Pergunta se o cadastro é de um evento ou de um grupo de eventos.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+
+    Returns:
+        HTMLResponse: Escolha do cadastro ou, para quem não pode cadastrar, a
+            explicação com status 401 ou 403.
+
+    Raises:
+        HTTPException: Com status 503 se as permissões não puderem ser lidas.
+    """
+    if status := _event_creation_status(request):
+        return render_page(
+            request, "registration/event_gate.html", _DENIED, status_code=status
+        )
+    notice = request.session.pop("notice", None)
+    return render_page(
+        request,
+        "registration/event_choice.html",
+        {"registration_type": "evento", "notice": notice},
+    )
+
+
+@router.get(
+    "/cadastro/grupo-de-eventos", response_class=HTMLResponse, name="new_event_group"
+)
+def new_event_group(request: Request) -> HTMLResponse:
+    """Exibe o formulário de criação de um grupo de eventos.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+
+    Returns:
+        HTMLResponse: Formulário vazio ou, para quem não pode cadastrar, a
+            explicação com status 401 ou 403.
+
+    Raises:
+        HTTPException: Com status 503 se as permissões não puderem ser lidas.
+    """
+    if status := _event_creation_status(request):
+        return render_page(
+            request, "registration/event_gate.html", _DENIED, status_code=status
+        )
+    return render_page(
+        request,
+        "registration/event_group_reg.html",
+        {
+            "registration_type": "evento",
+            "form": EventGroupFormData(),
+        },
+    )
+
+
+@router.post("/cadastro/grupo-de-eventos", response_model=None, name="save_event_group")
+def save_event_group(
+    request: Request,
+    data: Annotated[EventGroupFormData, Form()],
+    images: LabelImages,
+) -> HTMLResponse | RedirectResponse:
+    """Valida e grava um grupo de eventos.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        data (EventGroupFormData): Campos enviados pelo formulário.
+        images (dict[str, bytes]): Arquivos das etiquetas.
+
+    Returns:
+        HTMLResponse | RedirectResponse: Formulário com os valores e o erro
+            encontrado, ou redirecionamento à escolha do cadastro, que exibe o
+            aviso de sucesso. Sem permissão, a explicação com status 401 ou 403.
+
+    Raises:
+        HTTPException: Com status 503 se as permissões não puderem ser lidas.
+    """
+    if status := _event_creation_status(request):
+        return render_page(
+            request, "registration/event_gate.html", _DENIED, status_code=status
+        )
+    try:
+        group = EventGroupRegistration().register(data, images)
+    except RegistrationError as error:
+        return render_page(
+            request,
+            "registration/event_group_reg.html",
+            {
+                "registration_type": "evento",
+                "form": data,
+                "error": str(error),
+            },
+            status_code=503 if error.unavailable else 400,
+        )
+    request.session["notice"] = {
+        "kind": "sucesso",
+        "title": "Grupo cadastrado",
+        "text": f"{group.name} já pode ser escolhido no cadastro dos eventos dele.",
+    }
+    # Relativo ao endereço do POST: funciona também atrás do proxy.
+    return RedirectResponse("evento", status_code=303)
 
 
 @router.get("/eventos/novo", response_class=HTMLResponse, name="new_event")
-@router.get("/cadastro/evento", response_class=HTMLResponse, name="registration_event")
 def new_event(request: Request) -> HTMLResponse:
     """Exibe o formulário de criação de evento.
 
@@ -73,8 +189,16 @@ def new_event(request: Request) -> HTMLResponse:
         request (Request): Requisição usada para renderizar o template.
 
     Returns:
-        HTMLResponse: Formulário com os fiscais cadastrados.
+        HTMLResponse: Formulário com os fiscais cadastrados ou, para quem não
+            pode cadastrar, a explicação com status 401 ou 403.
+
+    Raises:
+        HTTPException: Com status 503 se o banco falhar.
     """
+    if status := _event_creation_status(request):
+        return render_page(
+            request, "registration/event_gate.html", _DENIED, status_code=status
+        )
     form = event_form_data()
     if form is None:
         raise HTTPException(503, "Não foi possível carregar o formulário.")
@@ -185,37 +309,40 @@ def lookup_inspection_action(
 
 
 @router.post("/eventos/novo", name="save_event", response_model=None)
-@router.post("/cadastro/evento", name="save_registration_event", response_model=None)
 def save_event(
-    request: Request, data: Annotated[EventFormData, Form()]
+    request: Request, data: Annotated[EventFormData, Form()], images: LabelImages
 ) -> HTMLResponse | RedirectResponse:
     """Valida e grava o evento e os vínculos da equipe de fiscalização.
 
-    Qualquer perfil pode cadastrar, desde que o usuário esteja identificado. O
-    evento e a equipe são gravados em uma única transação.
+    Só o modo Administrador ou Desenvolvedor cadastra, e a permissão é conferida
+    de novo aqui. O evento e a equipe são gravados em uma única transação.
 
     Args:
         request (Request): Requisição usada para renderizar erros no formulário.
         data (EventFormData): Campos enviados pelo formulário.
+        images (dict[str, bytes]): Arquivos das etiquetas.
 
     Returns:
         HTMLResponse | RedirectResponse: Formulário com os valores e o erro
             encontrado, ou redirecionamento à página inicial, que exibe o
             aviso de sucesso. O evento criado passa a ser o de trabalho quando
-            o usuário puder registrar nele.
+            o usuário puder registrar nele. Sem permissão, a explicação com
+            status 401 ou 403.
+
+    Raises:
+        HTTPException: Com status 503 se as permissões não puderem ser lidas.
     """
-    fiscal_id = request.session.get("fiscal_id")
-    if fiscal_id is None:
-        values = {**data.model_dump(), "error": "Sua identidade não foi reconhecida."}
-        context = _event_registration_context(request, event_form_data(), values)
+    if status := _event_creation_status(request):
         return render_page(
-            request, "registration/event_reg.html", context, status_code=401
+            request, "registration/event_gate.html", _DENIED, status_code=status
         )
+    fiscal_id = request.session["fiscal_id"]
     try:
-        event_id = EventRegistration().register(data, fiscal_id)
+        event_id = EventRegistration().register(data, fiscal_id, images)
     except RegistrationError as error:
         values = {
             **data.model_dump(),
+            "label_data": data,
             **recover_action(data, fiscal_id),
             "name": data.name.strip(),
             "municipality": error.municipality,
@@ -232,6 +359,7 @@ def save_event(
         logger.exception("Falha inesperada no cadastro de evento.")
         values = {
             **data.model_dump(),
+            "label_data": data,
             **recover_action(data, fiscal_id),
             "error": "Não foi possível concluir o cadastro. Tente novamente.",
         }
@@ -247,8 +375,78 @@ def save_event(
         "text": f"{data.name.strip()} foi cadastrado com sucesso.",
         "offer_new": True,
     }
-    # Os dois endpoints de gravação ficam um nível abaixo da raiz pública.
+    # /eventos/novo fica um nível abaixo da raiz pública.
     return RedirectResponse(url="../", status_code=303)
+
+
+@router.post(
+    "/cadastro/etiquetas/previa", response_class=HTMLResponse, name="preview_label"
+)
+def preview_label(
+    request: Request,
+    images: LabelImages,
+    identity: Annotated[str, Form(max_length=10_000)] = "",
+    code: Annotated[str, Form(max_length=MAX_BATCH_CODE_LENGTH)] = "",
+    number: Annotated[str, Form(pattern=r"^[0-9]{1,10}$")] = "00001",
+    is_forbidden: Annotated[bool, Form()] = False,
+) -> HTMLResponse:
+    """Desenha uma etiqueta com a aparência escolhida, sem gravar nada.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        images (dict[str, bytes]): Arquivo da etiqueta, em `image`.
+        identity (str): Aparência em JSON (LabelIdentity).
+        code (str): Prefixo da faixa.
+        number (str): Número mostrado na etiqueta.
+        is_forbidden (bool): Se a etiqueta é de uso não permitido.
+
+    Returns:
+        HTMLResponse: O SVG da etiqueta, com a arte enviada embutida.
+
+    Raises:
+        HTTPException: Com status 401 ou 403 para quem não cadastra etiquetas, 400
+            se a aparência for recusada ou 503 se as permissões não puderem ser
+            lidas.
+    """
+    if status := _event_creation_status(request):
+        raise HTTPException(status, "Só administradores desenham etiquetas.")
+    try:
+        art = LabelIdentity.parse(identity).build_art(images.get("image", b""))
+    except TaggingError as error:
+        raise HTTPException(400, str(error)) from error
+    encoded = b64encode(art.content).decode() if art and art.content else ""
+    return render_page(
+        request,
+        "forms/label_preview.html",
+        {
+            "code": " ".join(code.split()),
+            "number": number,
+            "is_forbidden": is_forbidden,
+            "art": art,
+            "art_url": f"data:image/png;base64,{encoded}",
+        },
+    )
+
+
+def _event_creation_status(request: Request) -> int | None:
+    """Coleta: confere se o usuário da sessão pode cadastrar eventos.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+
+    Returns:
+        int | None: None se puder; 401 sem identidade ou 403 fora dos modos
+            Administrador e Desenvolvedor.
+
+    Raises:
+        HTTPException: Com status 503 se o banco falhar.
+    """
+    if request.session.get("fiscal_id") is None:
+        return 401
+    permissions = UserSession().fetch_permissions(request)
+    if permissions is None:
+        raise HTTPException(503, "Não foi possível consultar suas permissões.")
+    return None if permissions.can_create_event() else 403
 
 
 def _event_registration_context(
@@ -518,8 +716,8 @@ def lookup_used_labels(
     """Lista as etiquetas de uma faixa que já estão em outros testes.
 
     Usado quando o fiscal adiciona uma faixa de etiquetas: as repetidas ficam
-    em vermelho e impedem o envio. A numeração é única no evento e no grupo
-    de eventos; o servidor confere de novo ao gravar.
+    em vermelho e impedem o envio. Só contam os lotes que servem ao evento, e
+    o servidor confere de novo ao gravar.
 
     Args:
         request (Request): Requisição com o fiscal da sessão.

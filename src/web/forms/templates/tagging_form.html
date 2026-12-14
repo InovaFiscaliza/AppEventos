@@ -3,6 +3,7 @@
 {# form_action e read_only, além de form, opened_at, error, event, team, options, #}
 {# chosen_fiscais, entity e responsibles. Somente leitura desabilita todos os painéis. #}
 {% set disabled = " disabled" if read_only else "" %}
+{% from "forms/label_svg.html" import label_svg %}
 
 {# Textos das emissões, usados nas opções dos campos e nas linhas da tabela. #}
 {% macro application_type_label(item) -%}
@@ -391,6 +392,15 @@
                         </div>
                     </div>
                 </div>
+                {# Um desenho por lote, sem número. O JS copia o do lote em que cada etiqueta cai, #}
+                {# na prévia do que é digitado e em cada faixa da lista (a primeira e a última). #}
+                {% for batch in label_batches %}
+                <template class="etiqueta-modelo" data-inicial="{{ batch.NU_INICIAL }}" data-final="{{ batch.NU_FINAL }}">
+                    {{- label_svg(batch.SG_LOTE, batch.CO_COR, "", batch.CO_PERMISSAO == "NAO_PERMITIDO", batch.ARTE,
+                                  url_for("label_art_image", art_id=batch.ARTE.id) if batch.ARTE else "") -}}
+                </template>
+                {% endfor %}
+                <div id="etiqueta-previa" class="teste-etiqueta-desenhos"></div>
                 <p id="etiqueta-erro" class="teste-erro" role="alert"></p>
                 <p id="etiquetas-repetidas" class="teste-erro" role="alert"></p>
                 {# Cada faixa é um item com um input hidden name="labels" por etiqueta. O JS #}
@@ -414,7 +424,7 @@
         </div>
     </fieldset>
 
-    {# Emissões de RF: cada linha vira um registro de TB_TESTE_ETIQUETAGEM_FREQUENCIA. #}
+    {# Emissões de RF: cada linha vira um registro de TB_FREQ_EMITIDA. #}
     <fieldset class="wf-panel"{{ disabled }}>
         <legend>Emissões de RF <span id="emissoes-contagem" class="teste-contagem"></span></legend>
         {# Campos de entrada (classe teste-entrada): somem na consulta em leitura, onde só a tabela importa. #}
@@ -509,4 +519,4 @@
     </div>
     {% endif %}
 </form>
-<script src="{{ url_for('forms_static', path='js/tagging-form-10.js') }}" defer></script>
+<script src="{{ url_for('forms_static', path='js/tagging-form-11.js') }}" defer></script>

@@ -34,6 +34,7 @@
     </div>
 </div>
 {% include "forms/event_form.html" %}
+{% if read_only %}{% include "query/event_label_batches.html" %}{% endif %}
 {% if read_only and can_delete %}
 <dialog id="excluir-evento" class="wf-panel dialogo-confirmacao" aria-labelledby="excluir-evento-titulo" aria-describedby="excluir-evento-texto">
     <h2 id="excluir-evento-titulo" class="wf-panel-title">Excluir evento</h2>

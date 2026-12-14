@@ -4,9 +4,10 @@ import re
 from typing import cast
 
 from src.infra.db_handler import DbRow
-from src.infra.events_db import EventsDb
+from src.modules.tagging.label_art_reader import LabelArtReader
 from src.modules.tagging.models import (
     OTHER_EQUIPMENT_TYPE,
+    SINGLE_PLACE,
     Entity,
     Responsible,
     TaggingFiscal,
@@ -34,12 +35,15 @@ _BATCH_COLUMNS = (
     "CO_PERMISSAO",
     "NU_INICIAL",
     "NU_FINAL",
+    "SG_LOTE",
+    "CO_COR",
+    "ID_ARTE_ETIQUETA",
 )
 MAX_ENTITY_RESULTS = 10
 MAX_RESPONSIBLE_RESULTS = 10
 
 
-class TaggingHandler(EventsDb):
+class TaggingHandler(LabelArtReader):
     """Lê e grava testes de etiquetagem, entidades e dimensões no SC_EVENTOS.
 
     Args:
@@ -378,19 +382,20 @@ class TaggingHandler(EventsDb):
         """Lista os lotes cujas etiquetas podem ser usadas no evento.
 
         Valem os lotes do próprio evento (de sede ou de evento isolado) e, se
-        o evento estiver em um grupo, os lotes do grupo inteiro (ex.: ALL).
+        o evento estiver em um grupo, os lotes do grupo inteiro (ex.: ALL). O
+        lote de sede que ainda aguarda o evento não vale em nenhum.
 
         Args:
             event_id (int): Evento do teste.
 
         Returns:
-            list[DbRow]: Colunas de TB_LOTE_ETIQUETA em ordem de numeração.
-                Vazia se o evento não existir ou não tiver lotes.
+            list[DbRow]: Colunas de TB_ETIQUETA_LOTE em ordem de numeração, e
+                `ARTE` (LabelArt, ou None sem arte própria). Vazia se o evento não existir ou não tiver lotes.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
-        table, order = "TB_LOTE_ETIQUETA", (("NU_INICIAL", "ASC"),)
+        table, order = "TB_ETIQUETA_LOTE", (("NU_INICIAL", "ASC"),)
         with self._unit_of_work():
             event = self._select_row(
                 "TB_EVENTO", {"ID_EVENTO": event_id}, columns=("ID_GRUPO_EVENTO",)
@@ -404,10 +409,18 @@ class TaggingHandler(EventsDb):
             if group_id is not None:
                 batches += self._select_batch(
                     table,
-                    {"ID_GRUPO_EVENTO": group_id, "ID_EVENTO": None},
+                    {
+                        "ID_GRUPO_EVENTO": group_id,
+                        "ID_EVENTO": None,
+                        "CO_PERMISSAO__ne": SINGLE_PLACE,
+                    },
                     columns=_BATCH_COLUMNS,
                     order_by=order,
                 )
+            arts = self._read_label_arts(row["ID_ARTE_ETIQUETA"] for row in batches)
+        batches = [
+            {**row, "ARTE": arts.get(row["ID_ARTE_ETIQUETA"])} for row in batches
+        ]
         return sorted(batches, key=lambda row: cast(int, row["NU_INICIAL"]))
 
     def list_used_labels(
@@ -418,8 +431,7 @@ class TaggingHandler(EventsDb):
         Serve para recusar etiquetas repetidas antes que o índice único do
         banco recuse a gravação. Lê todas as etiquetas dos lotes, e não só as
         informadas, porque a comparação é pelo número: "015" e "15" são a mesma
-        etiqueta, mas o índice único compara o texto. Como os lotes de um grupo
-        não se sobrepõem, isso cobre todas as sedes que compartilham a numeração.
+        etiqueta, mas o índice único compara o texto.
 
         Args:
             batch_ids (list[int]): Lotes em que as etiquetas informadas caem.
@@ -556,7 +568,7 @@ class TaggingHandler(EventsDb):
                 order_by=(("VR_FREQUENCIA_MHZ", "ASC"),),
             )
             labels = self._select_batch(
-                "TB_TESTE_ETIQUETAGEM_ETIQUETA",
+                "TB_ETIQUETA",
                 where,
                 columns=("CO_ETIQUETA",),
                 order_by=(("ID_TESTE_ETIQUETAGEM_ETIQUETA", "ASC"),),

@@ -8,7 +8,7 @@
 } %}
 
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('forms_static', path='css/registration-forms-16.css') }}">
+<link rel="stylesheet" href="{{ url_for('forms_static', path='css/registration-forms-24.css') }}">
 {% endblock %}
 
 {% block title %}{% if registration_type %}{{ registration_types[registration_type][0] }} - {% endif %}Cadastro - AppEventos{% endblock %}
@@ -32,10 +32,17 @@
     <section class="modulo-tipos wf-panel" aria-labelledby="modulo-tipos-titulo">
         <h1 id="modulo-tipos-titulo" class="wf-panel-title">Selecione o tipo de cadastro</h1>
         <nav class="modulo-opcoes" aria-label="Tipos de cadastro">
+            {% set can_create_event = event_permissions and event_permissions.can_create_event() %}
             {% set has_event = active_event_id is defined and active_event_id is not none %}
             {% for key, (label, route) in registration_types.items() %}
             {# Um novo evento só é cadastrado sem evento selecionado no topo; os demais registros, só com um. #}
-            {% if key == "evento" and has_event %}
+            {% if key == "evento" and not can_create_event %}
+            <span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"
+                  title="Só administradores e desenvolvedores cadastram eventos.">
+                <span class="icone icone-{{ key }}" aria-hidden="true"></span>
+                {{ label }}
+            </span>
+            {% elif key == "evento" and has_event %}
             <span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"
                   title="Para cadastrar um novo evento, deixe vazio o seletor de evento no topo.">
                 <span class="icone icone-{{ key }}" aria-hidden="true"></span>

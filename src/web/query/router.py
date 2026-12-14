@@ -2,11 +2,19 @@
 
 import logging
 from contextlib import closing
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import (
+    APIRouter,
+    Depends,
+    Form,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+)
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
@@ -20,7 +28,16 @@ from src.modules.events.models import (
     RegistrationError,
 )
 from src.modules.session.user_session import UserSession
-from src.modules.tagging.models import TaggingError, TaggingFormData
+from src.modules.tagging.label_art_registration import LabelArtRegistration
+from src.modules.tagging.label_batch_handler import LabelBatchHandler
+from src.modules.tagging.label_batch_registration import LabelBatchRegistration
+from src.modules.tagging.label_identity import LabelIdentity
+from src.modules.tagging.models import (
+    LabelBatch,
+    LabelBatchFormData,
+    TaggingError,
+    TaggingFormData,
+)
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.modules.tagging.tagging_registration import TaggingRegistration
 from src.web.forms.event_form import (
@@ -30,6 +47,7 @@ from src.web.forms.event_form import (
     recover_action,
     saved_action,
 )
+from src.web.forms.label_images import read_label_images
 from src.web.forms.tagging_form import (
     TIMEZONE,
     chosen_entity_id,
@@ -155,19 +173,15 @@ def show_event(request: Request, event_id: EventId, edit: bool = False) -> HTMLR
     form = event_form_data()
     if form is None:
         raise HTTPException(503, "Não foi possível carregar o formulário.")
-    notice = request.session.pop("notice", None)
-    # Evento desativado fica só para leitura, qualquer que seja o perfil.
-    is_active = event["IC_ATIVO"] == 1
-    can_edit = is_active and permissions.can_edit(event_id)
+    read_only = not (edit and event["IC_ATIVO"] == 1 and permissions.can_edit(event_id))
     values = {
         **event_form_fields(event),
         **saved_action(event, request.session["fiscal_id"]),
-        "is_active": is_active,
-        "can_edit": can_edit,
-        "can_delete": is_active and permissions.can_delete(event_id),
-        "can_reactivate": not is_active and permissions.is_elevated,
-        "read_only": not (edit and can_edit),
-        "notice": notice,
+        **_event_detail_flags(event, permissions),
+        # Os lotes só aparecem na leitura: os botões deles recarregam a página.
+        "label_batches": _label_batch_data(event) if read_only else None,
+        "read_only": read_only,
+        "notice": request.session.pop("notice", None),
     }
     context = _event_query_context(request, form, values)
     return render_page(request, "query/event_query_detail.html", context)
@@ -344,6 +358,331 @@ def reactivate_event(request: Request, event_id: EventId) -> RedirectResponse:
             "text": f"{event['NO_EVENTO']} voltou a aceitar registros.",
         }
     return RedirectResponse(f"../{event_id}", status_code=303)
+
+
+@router.post(
+    "/consulta/evento/{event_id}/lotes", response_model=None, name="save_label_batch"
+)
+def save_label_batch(
+    request: Request, event_id: EventId, data: Annotated[LabelBatchFormData, Form()]
+) -> HTMLResponse | RedirectResponse:
+    """Cadastra um lote de etiquetas no evento ou no grupo dele.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        event_id (int): Evento em que o lote é cadastrado.
+        data (LabelBatchFormData): Campos do formulário Novo lote.
+
+    Returns:
+        HTMLResponse | RedirectResponse: A página do evento com o erro e os
+            valores digitados, ou redirecionamento a ela com o aviso.
+
+    Raises:
+        HTTPException: As de _load_batch_event, ou 503 se o banco falhar.
+    """
+    permissions, event = _load_batch_event(request, event_id)
+    try:
+        LabelBatchRegistration().register(data, event)
+    except TaggingError as error:
+        form = event_form_data()
+        if form is None:
+            raise HTTPException(
+                503, "Não foi possível carregar o formulário."
+            ) from error
+        values = {
+            **event_form_fields(event),
+            **saved_action(event, request.session["fiscal_id"]),
+            **_event_detail_flags(event, permissions),
+            "label_batches": _label_batch_data(event),
+            "batch_form": data,
+            "batch_error": str(error),
+            "read_only": True,
+        }
+        return render_page(
+            request,
+            "query/event_query_detail.html",
+            _event_query_context(request, form, values),
+            status_code=503 if error.unavailable else 400,
+        )
+    request.session["notice"] = {
+        "kind": "sucesso",
+        "title": "Etiquetas cadastradas",
+        "text": "A numeração foi gravada e já aparece na lista de lotes.",
+    }
+    return RedirectResponse(f"../{event_id}", status_code=303)
+
+
+# As rotas da arte vêm antes da de {operation}, que também casaria com "arte".
+
+
+@router.get(
+    "/consulta/evento/{event_id}/lotes/{batch_id}/arte",
+    response_class=HTMLResponse,
+    name="label_art",
+)
+def show_label_art(
+    request: Request, event_id: EventId, batch_id: EventId
+) -> HTMLResponse:
+    """Mostra a arte das etiquetas de um lote, para desenhar, enviar ou ajustar.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        event_id (int): Evento de cuja página partiu o pedido.
+        batch_id (int): Lote.
+
+    Returns:
+        HTMLResponse: Página da arte.
+
+    Raises:
+        HTTPException: As de _load_batch_event e _load_art_batches.
+    """
+    _, event = _load_batch_event(request, event_id)
+    batches = _load_art_batches(batch_id, event)
+    return render_page(
+        request, "query/label_art.html", _label_art_context(event_id, batches)
+    )
+
+
+@router.post(
+    "/consulta/evento/{event_id}/lotes/{batch_id}/arte",
+    response_model=None,
+    name="save_label_art",
+)
+def save_label_art(
+    request: Request,
+    event_id: EventId,
+    batch_id: EventId,
+    images: Annotated[dict[str, bytes], Depends(read_label_images)],
+    label_identity: Annotated[str, Form()] = "",
+) -> HTMLResponse | RedirectResponse:
+    """Grava a aparência das etiquetas do lote e dos do mesmo modelo.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        event_id (int): Evento de cuja página partiu o pedido.
+        batch_id (int): Lote.
+        images (dict[str, bytes]): Arquivo novo em `label_image`, se enviado.
+        label_identity (str): Aparência em JSON (LabelIdentity).
+
+    Returns:
+        HTMLResponse | RedirectResponse: A página com o motivo da recusa, ou
+            redirecionamento à página do evento.
+
+    Raises:
+        HTTPException: As de _load_batch_event e _load_art_batches.
+    """
+    _, event = _load_batch_event(request, event_id)
+    batches = _load_art_batches(batch_id, event)
+    try:
+        LabelArtRegistration().save(
+            LabelIdentity.parse(label_identity),
+            images.get("label_image", b""),
+            batches,
+        )
+    except TaggingError as error:
+        return render_page(
+            request,
+            "query/label_art.html",
+            {
+                **_label_art_context(event_id, batches),
+                "identity": label_identity,
+                "error": str(error),
+            },
+            status_code=503 if error.unavailable else 400,
+        )
+    request.session["notice"] = {
+        "kind": "sucesso",
+        "title": "Arte atualizada",
+        "text": f"As etiquetas do lote {batches[0].title} já usam a nova aparência.",
+    }
+    return RedirectResponse(f"../../../{event_id}", status_code=303)
+
+
+@router.get("/consulta/etiquetas/arte/{art_id}", name="label_art_image")
+def show_label_art_image(request: Request, art_id: EventId) -> Response:
+    """Entrega a imagem de uma arte, usada nos desenhos das etiquetas.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        art_id (int): ID_ARTE_ETIQUETA.
+
+    Returns:
+        Response: Imagem PNG. Pode ficar guardada no navegador, porque a troca
+            da arte cria outro identificador.
+
+    Raises:
+        HTTPException: Com status 401 sem identidade, 404 se a arte não existir
+            ou 503 se o banco falhar.
+    """
+    if request.session.get("fiscal_id") is None:
+        raise HTTPException(401, "Sua identidade não foi reconhecida.")
+    try:
+        with closing(LabelBatchHandler()) as handler:
+            content = handler.get_art_image(art_id)
+    except Error as error:
+        raise HTTPException(503, "Não foi possível consultar a arte.") from error
+    if content is None:
+        raise HTTPException(404, "Arte não encontrada.")
+    return Response(
+        content,
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+    )
+
+
+@router.post(
+    "/consulta/evento/{event_id}/lotes/{batch_id}/{operation}",
+    response_model=None,
+    name="change_label_batch",
+)
+def change_label_batch(
+    request: Request,
+    event_id: EventId,
+    batch_id: EventId,
+    operation: Literal["ligar", "desligar", "excluir"],
+) -> RedirectResponse:
+    """Liga o lote de sede ao evento, desliga-o ou o exclui.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        event_id (int): Evento de cuja página partiu o pedido.
+        batch_id (int): Lote.
+        operation (str): `ligar`, `desligar` ou `excluir`.
+
+    Returns:
+        RedirectResponse: A página do evento, com o resultado ou a recusa.
+
+    Raises:
+        HTTPException: As de _load_batch_event.
+    """
+    _, event = _load_batch_event(request, event_id)
+    registration = LabelBatchRegistration()
+    change, title, done = {
+        "ligar": (registration.link, "Lote ligado", "já pode ser usado neste evento"),
+        "desligar": (registration.unlink, "Lote desligado", "voltou a aguardar a sede"),
+        "excluir": (registration.delete, "Lote excluído", "foi excluído"),
+    }[operation]
+    try:
+        batch = change(batch_id, event)
+    except TaggingError as error:
+        request.session["notice"] = {
+            "kind": "falha",
+            "title": "O lote não foi alterado",
+            "text": str(error),
+        }
+    else:
+        request.session["notice"] = {
+            "kind": "sucesso",
+            "title": title,
+            "text": f"O lote {batch.title} {done}.",
+        }
+    return RedirectResponse(f"../../../{event_id}", status_code=303)
+
+
+def _load_batch_event(
+    request: Request, event_id: int
+) -> tuple[EventPermissions, DbRow]:
+    """Coleta: lê o evento e confere se o usuário pode mudar os lotes dele.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        event_id (int): Identificador do evento.
+
+    Returns:
+        tuple[EventPermissions, DbRow]: Permissões vigentes e evento ativo.
+
+    Raises:
+        HTTPException: Com status 401 sem identidade, 403 fora dos modos
+            Administrador e Desenvolvedor, 404 se o evento não existir, 409 se
+            estiver desativado ou 503 se o banco falhar.
+    """
+    permissions = _fetch_permissions(request)
+    event = _load_event(event_id)
+    if event["IC_ATIVO"] != 1:
+        raise HTTPException(409, "O evento está desativado e não pode ser editado.")
+    if not permissions.can_manage_label_batches():
+        raise HTTPException(403, "Seu perfil não permite alterar lotes de etiquetas.")
+    return permissions, event
+
+
+def _load_art_batches(batch_id: int, event: DbRow) -> list[LabelBatch]:
+    """Coleta: lê o lote e os outros do mesmo modelo, que dividem a arte.
+
+    Args:
+        batch_id (int): Lote.
+        event (DbRow): Evento lido por _load_batch_event.
+
+    Returns:
+        list[LabelBatch]: O lote pedido primeiro.
+
+    Raises:
+        HTTPException: Com status 404 se o lote não for deste evento nem do grupo
+            dele, ou 503 se o banco falhar.
+    """
+    try:
+        return LabelArtRegistration().find_models(batch_id, event)
+    except TaggingError as error:
+        raise HTTPException(503 if error.unavailable else 404, str(error)) from error
+
+
+def _label_art_context(event_id: int, batches: list[LabelBatch]) -> dict:
+    """Manipulação: monta o contexto da página da arte.
+
+    Args:
+        event_id (int): Evento.
+        batches (list[LabelBatch]): Lotes de _load_art_batches.
+
+    Returns:
+        dict: Contexto de query/label_art.html, sem `error`.
+    """
+    return {
+        "query_type": "evento",
+        "event_id": event_id,
+        "batches": batches,
+        "art": batches[0].art,
+        "identity": LabelIdentity.from_art(batches[0].art).model_dump_json(),
+    }
+
+
+def _label_batch_data(event: DbRow) -> list[LabelBatch] | None:
+    """Coleta: lê os lotes que dividem a numeração com o evento.
+
+    Args:
+        event (DbRow): Evento lido por _load_event.
+
+    Returns:
+        list[LabelBatch] | None: Lotes do evento ou do grupo; None se o banco
+            falhar.
+    """
+    try:
+        with closing(LabelBatchHandler()) as handler:
+            return handler.list_batches(event["ID_EVENTO"], event["ID_GRUPO_EVENTO"])
+    except Error:
+        logger.exception("Falha ao consultar os lotes de etiquetas.")
+        return None
+
+
+def _event_detail_flags(event: DbRow, permissions: EventPermissions) -> dict[str, bool]:
+    """Manipulação: diz o que o usuário pode fazer no evento consultado.
+
+    Evento desativado fica só para leitura, qualquer que seja o perfil.
+
+    Args:
+        event (DbRow): Evento lido por _load_event.
+        permissions (EventPermissions): Permissões vigentes.
+
+    Returns:
+        dict[str, bool]: `is_active`, `can_edit`, `can_delete`,
+            `can_reactivate` e `can_manage_batches`.
+    """
+    event_id, is_active = event["ID_EVENTO"], event["IC_ATIVO"] == 1
+    return {
+        "is_active": is_active,
+        "can_edit": is_active and permissions.can_edit(event_id),
+        "can_delete": is_active and permissions.can_delete(event_id),
+        "can_reactivate": not is_active and permissions.is_elevated,
+        "can_manage_batches": is_active and permissions.can_manage_label_batches(),
+    }
 
 
 def _fetch_permissions(request: Request) -> EventPermissions:

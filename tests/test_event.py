@@ -1,13 +1,16 @@
 """Testes do cadastro de eventos."""
 
+import json
 import re
 from datetime import date
 from decimal import Decimal
+from io import BytesIO
 from unittest.mock import ANY, MagicMock, Mock, call
 from urllib.parse import urljoin
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from psycopg import Connection, OperationalError
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.pq import DiagnosticField, TransactionStatus
@@ -19,6 +22,7 @@ from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import EventGroup, EventPermissions
 from src.modules.fiscais.fiscal_handler import FiscalHandler
+from src.modules.tagging.models import BatchOverlapError, LabelBatch
 from src.web.registration import router as registration
 
 FISCAL_ID = 42
@@ -50,7 +54,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         lambda self: [EventGroup(id=3, name="Copa do Mundo")],
     )
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", lambda self, profile: FISCAL_ID)
-    access = EventPermissions({"fiscal": "Fiscal"}, "fiscal", {}, [])
+    # Só o modo elevado cadastra eventos.
+    access = EventPermissions({"admin": "Administrador"}, "admin", {}, [])
     monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
     identity = {"X-User-Name": "Fiscal de teste", "X-User-Email": "fiscal@example.test"}
     return TestClient(app, headers=identity)
@@ -135,7 +140,7 @@ def test_create_event_is_in_registration_menu(client: TestClient) -> None:
 
 def test_new_event_form(client: TestClient) -> None:
     """O formulário deve exibir os campos do evento."""
-    response = client.get("/cadastro/evento")
+    response = client.get("/eventos/novo")
 
     assert response.status_code == 200
     assert 'id="name-event"' in response.text
@@ -143,7 +148,8 @@ def test_new_event_form(client: TestClient) -> None:
     assert 'id="end_date"' in response.text
     assert '<option value="7">' in response.text
     assert "Fiscal de teste" in response.text
-    assert 'action="http://testserver/cadastro/evento"' in response.text
+    assert 'action="http://testserver/eventos/novo"' in response.text
+    assert 'href="http://testserver/">Cancelar</a>' in response.text
     assert 'id="buscar-fiscal-evento"' in response.text
     assert 'id="confirmacao-evento"' in response.text
     assert '<p id="equipe-novos-aviso" class="equipe-novos-aviso" hidden>' in (
@@ -172,15 +178,15 @@ def test_registration_module_navigates_between_options(client: TestClient) -> No
     for option in options:
         page = client.get(f"/cadastro/{option}")
         assert page.status_code == 200
-        assert ('id="name-event"' in page.text) == (option == "evento")
+        assert ("O que você quer cadastrar?" in page.text) == (option == "evento")
     # Sem evento selecionado no topo, só Evento é link; os demais ficam bloqueados.
-    page = " ".join(client.get("/cadastro/evento").text.split())
+    page = " ".join(client.get("/eventos/novo").text.split())
     assert 'href="http://testserver/cadastro/evento" aria-current="page"' in page
 
     assert client.get("/cadastro/desconhecido").status_code == 404
 
 
-@pytest.mark.parametrize("path", ["/cadastro/evento", "/eventos/novo"])
+@pytest.mark.parametrize("path", ["/eventos/novo"])
 def test_save_event_writes_and_redirects(
     client: TestClient, connection: MagicMock, action: dict, path: str
 ) -> None:
@@ -211,35 +217,20 @@ def test_save_event_writes_and_redirects(
     connection.commit.assert_called_once_with()
 
 
-@pytest.mark.parametrize("in_team", [True, False])
-def test_new_event_becomes_work_event_for_its_team(
+def test_new_event_becomes_work_event(
     client: TestClient,
     connection: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
     action: dict,
-    in_team: bool,
 ) -> None:
-    """O evento criado vira o evento de trabalho de quem integra a equipe.
-
-    Args:
-        client (TestClient): Cliente HTTP da aplicação.
-        connection (MagicMock): Sessão simulada que devolve o ID 42.
-        monkeypatch (pytest.MonkeyPatch): Define as permissões após o cadastro.
-        action (dict): Código e comprovante válidos.
-        in_team (bool): Se o usuário integra a equipe do evento criado.
-
-    Returns:
-        None.
-    """
-    events = [{"ID_EVENTO": 42, "NO_EVENTO": "Evento novo"}] if in_team else []
-    access = EventPermissions(
-        {"fiscal": "Fiscal"}, "fiscal", {42: True} if in_team else {}, events
-    )
+    """O evento criado vira o evento de trabalho de quem o cadastrou."""
+    events = [{"ID_EVENTO": 42, "NO_EVENTO": "Evento novo"}]
+    access = EventPermissions({"admin": "Administrador"}, "admin", {}, events)
     monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
 
-    client.post("/cadastro/evento", data={**REQUIRED, "name": "Evento novo", **action})
+    client.post("/eventos/novo", data={**REQUIRED, "name": "Evento novo", **action})
 
-    assert ('value="42" selected' in client.get("/").text) == in_team
+    assert 'value="42" selected' in client.get("/").text
 
 
 def test_save_event_links_municipality_and_fiscal(
@@ -331,7 +322,7 @@ def test_incomplete_event_is_not_saved(
         None.
     """
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={**REQUIRED, "name": "Evento", "fiscal_ids": ["8"], **missing, **action},
     )
 
@@ -418,7 +409,7 @@ def test_link_failure_rolls_back_event(
     cursor.executemany.side_effect = error
 
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={**REQUIRED, "name": "Evento", "fiscal_ids": "7", **action},
     )
 
@@ -430,7 +421,7 @@ def test_link_failure_rolls_back_event(
     connection.close.assert_called_once_with()
 
 
-@pytest.mark.parametrize("path", ["/cadastro/evento", "/eventos/novo"])
+@pytest.mark.parametrize("path", ["/eventos/novo"])
 def test_municipality_lookup_keeps_public_prefix(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
@@ -488,8 +479,8 @@ def test_lookup_and_save_validated_action(
     )
     monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", fetch_action)
 
-    form_page = client.get("/cadastro/evento")
-    assert 'data-acao-url="../eventos/acao-fiscalizacao"' in form_page.text
+    form_page = client.get("/eventos/novo")
+    assert 'data-acao-url="acao-fiscalizacao"' in form_page.text
     response = client.get("/eventos/acao-fiscalizacao", params={"code": 248368})
     assert response.json() == {
         "identifier": "ACAO_2026_00162",
@@ -505,7 +496,7 @@ def test_lookup_and_save_validated_action(
     }
 
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={
             **REQUIRED,
             "name": "Evento com ação",
@@ -569,7 +560,7 @@ def test_save_inserts_new_fiscais_from_action(
     monkeypatch.setattr(FiscalHandler, "insert_minimal_fiscal", insert)
 
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={
             **REQUIRED,
             "name": "Evento com fiscais novos",
@@ -632,7 +623,7 @@ def test_invalid_new_fiscais_block_save(
     monkeypatch.setattr(FiscalHandler, "insert_minimal_fiscal", insert)
 
     response = client.post(
-        "/cadastro/evento", data={**REQUIRED, "name": "Evento", **fields, **team_action}
+        "/eventos/novo", data={**REQUIRED, "name": "Evento", **fields, **team_action}
     )
 
     assert response.status_code == 400
@@ -667,7 +658,7 @@ def test_unknown_action_blocks_save(
         == 404
     )
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={
             **REQUIRED,
             "name": "Evento de teste",
@@ -718,7 +709,7 @@ def test_code_different_from_looked_up_action_blocks_save(
         monkeypatch.setattr(ActionReceipt, "MAX_AGE", -1)
 
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={
             **REQUIRED,
             "name": "Evento",
@@ -752,7 +743,7 @@ def test_error_in_other_field_keeps_looked_up_action(
     receipt = ActionReceipt().issue(222, "ACAO_B", FISCAL_ID)
 
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={
             **REQUIRED,
             "name": " ",
@@ -893,61 +884,60 @@ def test_action_team_leaves_ambiguous_fiscais_to_user(
     assert team["incomplete_team"] is True
 
 
-@pytest.mark.parametrize("path", ["/cadastro/evento", "/eventos/novo"])
-def test_anonymous_cannot_register_event(
-    client: TestClient, connection: MagicMock, path: str
-) -> None:
-    """Recusa o cadastro sem identidade e preserva o que foi preenchido.
-
-    Args:
-        client (TestClient): Cliente HTTP da aplicação.
-        connection (MagicMock): Sessão simulada que registra tentativas de gravação.
-        path (str): Rota de gravação.
-
-    Returns:
-        None.
-    """
-    del client.headers["X-User-Email"]
-
-    form_page = client.get(path)
-    assert 'class="btn btn-primary" disabled>Salvar evento' in form_page.text
-    response = client.post(
-        path, data={"name": "Evento anônimo"}, follow_redirects=False
-    )
-
-    assert response.status_code == 401
-    assert "Sua identidade não foi reconhecida." in response.text
-    assert 'value="Evento anônimo"' in response.text
-    connection.cursor.assert_not_called()
-
-
-@pytest.mark.parametrize("role", ["fiscal", "admin", "developer"])
-def test_every_role_can_register_event(
+@pytest.mark.parametrize("path", ["/eventos/novo"])
+def test_only_elevated_role_registers_event(
     client: TestClient,
     connection: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
     action: dict,
-    role: str,
+    path: str,
 ) -> None:
-    """Verifica que o perfil ativo não restringe o cadastro.
+    """Fiscal e usuário sem identidade não abrem o formulário nem gravam.
 
     Args:
         client (TestClient): Cliente HTTP da aplicação.
         connection (MagicMock): Sessão simulada que registra a gravação.
         monkeypatch (pytest.MonkeyPatch): Define o perfil ativo.
         action (dict): Código e comprovante válidos.
-        role (str): Perfil em uso.
+        path (str): Rota de cadastro.
 
     Returns:
         None.
     """
+    data = {**REQUIRED, "name": "Evento", **action}
+    # Nem o coordenador de um evento cadastra outro.
+    access = EventPermissions({"fiscal": "Fiscal"}, "fiscal", {5: True}, [])
+    monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
+
+    assert (
+        'href="http://testserver/cadastro/evento"' not in client.get("/cadastro").text
+    )
+    for response in (client.get(path), client.post(path, data=data)):
+        assert response.status_code == 403
+        assert "Só administradores e desenvolvedores" in response.text
+        assert 'id="formulario-evento"' not in response.text
+
+    del client.headers["X-User-Email"]
+    for response in (client.get(path), client.post(path, data=data)):
+        assert response.status_code == 401
+        assert "Sua identidade não foi reconhecida." in response.text
+    connection.cursor.assert_not_called()
+
+
+@pytest.mark.parametrize("role", ["admin", "developer"])
+def test_elevated_roles_register_event(
+    client: TestClient,
+    connection: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    action: dict,
+    role: str,
+) -> None:
+    """Os dois modos elevados cadastram eventos."""
     access = EventPermissions({role: role}, role, {}, [])
     monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
-    assert client.post("/contexto", data={"role": role}).status_code == 200
 
-    assert "disabled>Salvar evento" not in client.get("/cadastro/evento").text
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={**REQUIRED, "name": "Evento", **action},
         follow_redirects=False,
     )
@@ -972,7 +962,7 @@ def test_success_notice_appears_only_once(
     assert 'id="aviso"' not in client.get("/").text
 
     page = client.post(
-        "/cadastro/evento", data={**REQUIRED, "name": " Festa <b> ", **action}
+        "/eventos/novo", data={**REQUIRED, "name": " Festa <b> ", **action}
     )
 
     assert page.status_code == 200
@@ -984,7 +974,7 @@ def test_success_notice_appears_only_once(
         r'<form method="post" action="http://testserver/contexto" '
         r'class="aviso-acoes acoes">\s*'
         r'<input type="hidden" name="event_id" value="">\s*'
-        r'<input type="hidden" name="next_route" value="registration_event">',
+        r'<input type="hidden" name="next_route" value="new_event">',
         page.text,
     )
     assert page.text.count('class="btn ') == 1
@@ -1003,9 +993,9 @@ def test_failure_notice_comes_with_the_form(
     Returns:
         None.
     """
-    assert 'id="aviso"' not in client.get("/cadastro/evento").text
+    assert 'id="aviso"' not in client.get("/eventos/novo").text
 
-    page = client.post("/cadastro/evento", data={**REQUIRED, "name": " "})
+    page = client.post("/eventos/novo", data={**REQUIRED, "name": " "})
 
     assert page.status_code == 400
     assert "aviso-falha" in page.text
@@ -1043,7 +1033,7 @@ def test_unexpected_failure_shows_notice_and_keeps_data(
     connection.cursor.return_value.__enter__.return_value.fetchone.return_value = None
 
     page = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={
             **REQUIRED,
             "name": "Evento",
@@ -1072,13 +1062,13 @@ def test_event_without_action_is_not_saved(
     Returns:
         None.
     """
-    form_page = client.get("/cadastro/evento").text
+    form_page = client.get("/eventos/novo").text
     field = re.search(r'<input id="codigo-acao-evento"[^>]*>', form_page)
     assert field is not None and " required" in field[0]
     assert "data-id-evento" not in form_page
 
     response = client.post(
-        "/cadastro/evento", data={**REQUIRED, "name": "Evento", "action_code": " "}
+        "/eventos/novo", data={**REQUIRED, "name": "Evento", "action_code": " "}
     )
 
     assert response.status_code == 400
@@ -1141,7 +1131,7 @@ def test_action_from_other_event_blocks_save(
     )
 
     response = client.post(
-        "/cadastro/evento", data={**REQUIRED, "name": "Evento", **action}
+        "/eventos/novo", data={**REQUIRED, "name": "Evento", **action}
     )
 
     assert response.status_code == 400
@@ -1172,7 +1162,7 @@ def test_concurrent_registration_of_same_action(
     )
 
     response = client.post(
-        "/cadastro/evento", data={**REQUIRED, "name": "Evento", **action}
+        "/eventos/novo", data={**REQUIRED, "name": "Evento", **action}
     )
 
     assert response.status_code == 400
@@ -1228,7 +1218,7 @@ def test_form_reports_fiscais_failure(
         raise OperationalError("indisponível")
 
     monkeypatch.setattr(FiscalHandler, "list_fiscais_for_event", fail)
-    response = client.get("/cadastro/evento")
+    response = client.get("/eventos/novo")
 
     assert response.status_code == 503
     assert "Não foi possível carregar o formulário" in response.text
@@ -1236,7 +1226,7 @@ def test_form_reports_fiscais_failure(
 
 def test_form_offers_event_groups(client: TestClient) -> None:
     """O formulário começa com a lista de grupos oculta."""
-    page = " ".join(client.get("/cadastro/evento").text.split())
+    page = " ".join(client.get("/eventos/novo").text.split())
 
     assert '<label for="in_group">Possui grupo de eventos?</label>' in page
     assert '<select class="form-control" id="in_group" name="in_group">' in page
@@ -1252,7 +1242,7 @@ def test_save_event_in_group(
 ) -> None:
     """O evento marcado como parte de um grupo grava o grupo escolhido."""
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={
             **REQUIRED,
             "name": "Copa do Mundo - Rio",
@@ -1286,7 +1276,7 @@ def test_group_is_required_when_event_is_in_group(
 ) -> None:
     """Responder Sim sem escolher um grupo válido não grava o evento."""
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={**REQUIRED, "name": "Evento", **group, **action},
     )
 
@@ -1304,7 +1294,7 @@ def test_event_outside_group_ignores_selected_group(
 ) -> None:
     """Com a resposta Não, um grupo que ficou selecionado não é gravado."""
     response = client.post(
-        "/cadastro/evento",
+        "/eventos/novo",
         data={
             **REQUIRED,
             "name": "Evento",
@@ -1318,3 +1308,290 @@ def test_event_outside_group_ignores_selected_group(
     assert response.status_code == 303
     cursor = connection.cursor.return_value.__enter__.return_value
     assert cursor.execute.call_args.args[1][-1] is None
+
+
+# --- Numeração das etiquetas ---
+
+
+MODEL = {"source": "design", "design": {"model": "top", "color": "#B3261E"}}
+# 1 a 500 e 731 permitidas; 900 a 950 de uso não permitido.
+RANGES = {
+    "label_codes": ["RIO", ""],
+    "label_firsts": ["00001", "731"],
+    "label_lasts": ["500", ""],
+    "forbidden_codes": [""],
+    "forbidden_firsts": ["900"],
+    "forbidden_lasts": ["950"],
+}
+
+
+@pytest.fixture
+def saved_batches(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Substitui a gravação dos lotes, que tem testes próprios."""
+    mock = Mock()
+    monkeypatch.setattr(EventHandler, "_add_label_batches", mock)
+    return mock
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        (
+            {},
+            [
+                LabelBatch(None, 42, "UM_LOCAL", 1, 500, "RIO"),
+                LabelBatch(None, 42, "UM_LOCAL", 731, 731),
+                LabelBatch(None, 42, "NAO_PERMITIDO", 900, 950),
+            ],
+        ),
+        # Num grupo, as etiquetas de uso não permitido são do grupo.
+        (
+            {"in_group": "1", "event_group_id": "3"},
+            [
+                LabelBatch(3, 42, "UM_LOCAL", 1, 500, "RIO"),
+                LabelBatch(3, 42, "UM_LOCAL", 731, 731),
+            ],
+        ),
+        ({"labeling_test": "0"}, []),
+        ({key: [] for key in RANGES}, []),
+    ],
+)
+def test_save_event_with_label_numbers(
+    client: TestClient,
+    connection: MagicMock,
+    action: dict,
+    saved_batches: Mock,
+    changes: dict,
+    expected: list,
+) -> None:
+    """Cada trecho contínuo vira um lote do evento, se ele tiver teste."""
+    data = {
+        **REQUIRED,
+        "name": "Evento",
+        "labeling_test": "1",
+        **RANGES,
+        **action,
+        **changes,
+    }
+    response = client.post("/eventos/novo", data=data, follow_redirects=False)
+
+    assert response.status_code == 303
+    saved_batches.assert_called_once_with(expected)
+
+
+@pytest.mark.parametrize(
+    ("numbers", "message"),
+    [
+        ({"label_firsts": ["1", "x"]}, "só com números"),
+        ({"forbidden_firsts": ["500"]}, "00500 está em mais de uma faixa"),
+        ({"forbidden_identity": "{}x"}, "valor inválido"),
+        ({"label_identity": '{"source": "image"}'}, "Escolha o arquivo"),
+        (
+            {
+                "forbidden_identity": json.dumps(MODEL),
+                "forbidden_codes": [],
+                "forbidden_firsts": [],
+                "forbidden_lasts": [],
+            },
+            "ao menos uma faixa",
+        ),
+    ],
+)
+def test_invalid_label_numbers_block_event(
+    client: TestClient,
+    connection: MagicMock,
+    action: dict,
+    numbers: dict,
+    message: str,
+) -> None:
+    """A numeração inválida volta ao formulário e nada é gravado."""
+    response = client.post(
+        "/eventos/novo",
+        data={
+            **REQUIRED,
+            "name": "Evento",
+            "labeling_test": "1",
+            **RANGES,
+            **numbers,
+            **action,
+        },
+    )
+
+    assert response.status_code == 400
+    assert message in response.text
+    assert 'name="label_codes" value="RIO"' in response.text
+    connection.commit.assert_not_called()
+
+
+def test_occupied_label_numbers_undo_event(
+    client: TestClient, connection: MagicMock, action: dict, saved_batches: Mock
+) -> None:
+    """Faixa já usada no grupo desfaz também a gravação do evento."""
+    batch = LabelBatch(3, 42, "UM_LOCAL", 1, 500)
+    saved_batches.side_effect = BatchOverlapError(batch, batch)
+
+    response = client.post(
+        "/eventos/novo", data={**REQUIRED, "name": "Evento", **action}
+    )
+
+    assert response.status_code == 400
+    assert "se sobrepõe à do lote" in response.text
+    connection.commit.assert_not_called()
+
+
+# --- Escolha do cadastro e grupo de eventos ---
+
+GROUP_URL = "/cadastro/grupo-de-eventos"
+
+
+def test_registration_asks_event_or_group(client: TestClient) -> None:
+    """O menu Evento pergunta o que cadastrar antes de abrir um formulário."""
+    page = client.get("/cadastro/evento").text
+
+    assert "O que você quer cadastrar?" in page
+    assert 'href="http://testserver/eventos/novo"' in page
+    assert f'href="http://testserver{GROUP_URL}"' in page
+    assert "<form" not in page[page.index("escolha-evento-titulo") :]
+
+
+def test_save_event_group(client: TestClient, connection: MagicMock) -> None:
+    """O grupo é gravado com o nome sem espaços sobrando e volta à escolha."""
+    assert 'id="nome-grupo"' in client.get(GROUP_URL).text
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchall.return_value = []
+    cursor.fetchone.return_value = {
+        "ID_GRUPO_EVENTO": 9,
+        "NO_GRUPO_EVENTO": "Jogos <Olímpicos>",
+        "IC_TESTE_ETIQUETAGEM": 1,
+    }
+
+    response = client.post(
+        GROUP_URL, data={"name": "  Jogos   <Olímpicos> ", "labeling_test": "1"}
+    )
+
+    query, params = cursor.execute.call_args.args
+    assert "INSERT INTO" in query.as_string()
+    assert params == ("Jogos <Olímpicos>", 1)
+    assert str(response.url).endswith("/cadastro/evento")
+    assert "Jogos &lt;Olímpicos&gt; já pode ser escolhido" in response.text
+    assert "Grupo cadastrado" not in client.get("/cadastro/evento").text
+
+
+def test_save_group_with_label_numbers(
+    client: TestClient, connection: MagicMock, saved_batches: Mock
+) -> None:
+    """Os lotes do grupo valem em todos os eventos ou são de uso não permitido."""
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchall.return_value = []
+    cursor.fetchone.return_value = {
+        "ID_GRUPO_EVENTO": 9,
+        "NO_GRUPO_EVENTO": "Copa",
+        "IC_TESTE_ETIQUETAGEM": 1,
+    }
+    data = {
+        "name": "Copa",
+        "labeling_test": "1",
+        **RANGES,
+        "label_identity": '{"source": "image"}',
+        "forbidden_identity": json.dumps(MODEL),
+    }
+    buffer = BytesIO()
+    Image.new("RGB", (300, 100), "red").save(buffer, "PNG")
+    image = {"label_image": ("a.png", buffer.getvalue())}
+    client.post(GROUP_URL, data=data, files=image)
+    (batches,) = saved_batches.call_args.args
+    assert [(b.group_id, b.permission, b.first, b.last, b.code) for b in batches] == [
+        (9, "TODOS", 1, 500, "RIO"),
+        (9, "TODOS", 731, 731, None),
+        (9, "NAO_PERMITIDO", 900, 950, None),
+    ]
+    assert batches[0].art is batches[1].art
+    assert batches[0].art.content.startswith(b"\x89PNG")
+    assert (batches[0].art.width, batches[0].art.height) == (300, 100)
+    assert batches[2].art.design is not None and batches[2].art.content is None
+
+    # Com erro, as faixas e o desenho voltam; o arquivo precisa ser escolhido de novo.
+    response = client.post(GROUP_URL, data=data)
+    assert response.status_code == 400
+    assert "Escolha o arquivo" in response.text
+    assert 'name="label_codes" value="RIO"' in response.text
+    assert "&#34;source&#34;: &#34;design&#34;" in response.text
+
+
+def test_group_requires_elevated_role(
+    client: TestClient, connection: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O perfil Fiscal e o usuário sem identidade não chegam ao cadastro."""
+    access = EventPermissions({"fiscal": "Fiscal"}, "fiscal", {}, [])
+    monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
+    for status in (403, 401):
+        for response in (
+            client.get("/cadastro/evento"),
+            client.get(GROUP_URL),
+            client.post(GROUP_URL, data={"name": "Copa"}),
+        ):
+            assert response.status_code == status
+            assert 'id="nome-grupo"' not in response.text
+            assert "O que você quer cadastrar?" not in response.text
+        client.headers.pop("X-User-Email", None)
+    connection.cursor.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ({"name": "   "}, "Informe o nome"),
+        ({"name": "x" * 201}, "até 200 caracteres"),
+        ({"name": "Copa", "labeling_test": "2"}, "Informe se o grupo possui teste"),
+    ],
+)
+def test_invalid_group_is_not_saved(
+    client: TestClient, connection: MagicMock, data: dict, message: str
+) -> None:
+    """Um campo inválido é recusado antes do banco."""
+    response = client.post(GROUP_URL, data=data)
+
+    assert response.status_code == 400
+    assert message in response.text
+    connection.cursor.assert_not_called()
+
+
+def test_repeated_group_name_is_not_saved(
+    client: TestClient, connection: MagicMock
+) -> None:
+    """O nome repetido é recusado mesmo com outras maiúsculas, e os valores voltam."""
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchall.return_value = [
+        {
+            "ID_GRUPO_EVENTO": 3,
+            "NO_GRUPO_EVENTO": "Copa do Mundo",
+            "IC_TESTE_ETIQUETAGEM": 1,
+        }
+    ]
+
+    response = client.post(
+        GROUP_URL, data={"name": "COPA DO MUNDO", "labeling_test": "1"}
+    )
+
+    assert response.status_code == 400
+    assert "Já existe o grupo &#34;Copa do Mundo&#34;." in response.text
+    assert 'value="COPA DO MUNDO"' in response.text
+    assert '<option value="1" selected>Sim</option>' in response.text
+    queries = [item.args[0].as_string() for item in cursor.execute.call_args_list]
+    assert not any("INSERT" in query for query in queries)
+
+
+@pytest.mark.parametrize(
+    ("failure", "status"), [(UniqueViolation(), 400), (OperationalError(), 503)]
+)
+def test_group_write_failure(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+    status: int,
+) -> None:
+    """Cadastro simultâneo do mesmo nome é recusa; banco fora do ar, falha."""
+    monkeypatch.setattr(EventHandler, "find_event_group", lambda *_: None)
+    monkeypatch.setattr(EventHandler, "insert_event_group", Mock(side_effect=failure))
+
+    assert client.post(GROUP_URL, data={"name": "Copa"}).status_code == status
