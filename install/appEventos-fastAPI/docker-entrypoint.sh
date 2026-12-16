@@ -26,9 +26,13 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 0' TERM INT
 
-# O projeto exige Python >= 3.13 e dependências do seu próprio .venv (uv sync);
-# sem ele, sobe a aplicação mínima da imagem.
+# As dependências do projeto vêm do uv.lock, instaladas no .venv do volume com o
+# Python da imagem. Na primeira subida o uv baixa os pacotes; depois só confere.
+# Se falhar, sobe a aplicação mínima da imagem, que responde /health com 503.
 app_root=/appEventos/AppEventos
+if [[ -f "$app_root/uv.lock" ]] && ! uv sync --frozen --project "$app_root"; then
+    printf 'ERROR: uv sync failed in %s; the project .venv may be outdated.\n' "$app_root" >&2
+fi
 if [[ -x "$app_root/.venv/bin/python" ]]; then
     app_cmd=("$app_root/.venv/bin/python" -m uvicorn src.main:app --app-dir "$app_root")
 else

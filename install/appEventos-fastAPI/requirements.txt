@@ -1,4 +1,4 @@
+# Só a aplicação mínima de diagnóstico (bootstrap.py). As dependências do
+# projeto ficam no pyproject.toml/uv.lock e são instaladas pelo entrypoint.
 fastapi
 uvicorn[standard]
-python-multipart
-jinja2

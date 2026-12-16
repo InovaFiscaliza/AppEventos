@@ -4,7 +4,7 @@ Aplicação web em FastAPI e Jinja2 para cadastrar eventos e equipes de fiscaliz
 
 ## Executar localmente
 
-Com Python 3.13 ou superior e `uv`, execute na raiz do repositório:
+Com `uv`, execute na raiz do repositório (o `uv` usa a versão do Python fixada em `.python-version`):
 
 ```bash
 uv sync

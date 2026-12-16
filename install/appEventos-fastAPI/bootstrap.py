@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 PROJECT_DIR = Path("/appEventos/AppEventos")
 PROJECT_PYTHON = PROJECT_DIR / ".venv" / "bin" / "python"
@@ -44,7 +45,14 @@ def _exec_project_uvicorn() -> None:
     sys.stderr.flush()
     os.execv(
         PROJECT_PYTHON,
-        [str(PROJECT_PYTHON), "-m", "uvicorn", *new_argv, "--app-dir", str(PROJECT_DIR)],
+        [
+            str(PROJECT_PYTHON),
+            "-m",
+            "uvicorn",
+            *new_argv,
+            "--app-dir",
+            str(PROJECT_DIR),
+        ],
     )
 
 
@@ -52,7 +60,7 @@ def _create_fallback_app() -> FastAPI:
     """Cria a aplicação mínima usada quando `src.main:app` não pode ser importada.
 
     Returns:
-        FastAPI: Aplicação com as rotas `/` e `/health`.
+        FastAPI: Aplicação com as rotas `/` e `/health` (503).
     """
     fallback = FastAPI(title="appEventos", version="0.1.0")
 
@@ -67,13 +75,16 @@ def _create_fallback_app() -> FastAPI:
         return {"application": "appEventos", "docs": "/docs"}
 
     @fallback.get("/health")
-    def health() -> dict[str, str]:
-        """Indica que o processo HTTP está respondendo.
+    def health() -> JSONResponse:
+        """Indica que só a aplicação mínima está no ar, não o projeto.
+
+        O 503 faz o HEALTHCHECK e o deploy acusarem a falha, em vez de darem a
+        aplicação como pronta.
 
         Returns:
-            dict[str, str]: Chave obrigatória `status`, string com valor `ok`.
+            JSONResponse: Status 503 com a chave `status` valendo `fallback`.
         """
-        return {"status": "ok"}
+        return JSONResponse({"status": "fallback"}, status_code=503)
 
     return fallback
 

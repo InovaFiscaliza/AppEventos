@@ -3,14 +3,17 @@
 Pasta autocontida para transferência ao repositório do appEventos. Segue o
 [contrato local](ARCHITECTURE.md) e o [ambiente de execução](ENVIRONMENT.md).
 
-O deploy constrói uma imagem Debian 12 e instala Python 3.11, ambiente virtual,
-FastAPI, Uvicorn com extras padrão, suporte a formulários e templates, NGINX e
-SSH. Não depende dos arquivos ou da configuração do RF.Fusion.
+O deploy constrói uma imagem Debian 13 atualizada (`apt-get upgrade` no build)
+com NGINX, SSH, git, cliente do PostgreSQL 17 (`psql`, `pg_dump`), `uv` e o
+Python do projeto, na versão de `/appEventos/AppEventos/.python-version`. As
+dependências da aplicação (FastAPI, psycopg e as demais) vêm do `uv.lock`. Não
+depende dos arquivos ou da configuração do RF.Fusion.
 
 | Recurso | Configuração |
 |---|---|
 | Container | `appEventos-fastAPI` |
-| Imagem | `appeventos-fastapi:debian12` |
+| Imagem | `appeventos-fastapi:debian13` |
+| Python | versão de `.python-version`, instalada pelo `uv` em `/opt/uv/python` |
 | SSH | `9087:22` |
 | HTTP via NGINX | `9088:80` |
 | Uvicorn interno | `127.0.0.1:8080` |
@@ -28,9 +31,25 @@ e confirme a disponibilidade das portas e da rede `podman`. Entre nesta pasta:
 ./deploy-appeventos.sh
 ```
 
+Esse comando basta para subir a aplicação. Na primeira subida, o entrypoint
+roda `uv sync --frozen` e cria `/appEventos/AppEventos/.venv` com as
+dependências do `uv.lock`. Isso exige acesso à internet e pode levar alguns
+minutos; o deploy espera até 3 minutos. Nas subidas seguintes o `.venv`, que
+fica no volume, já está pronto e o `uv sync` só confere.
+
+Para recriar o container (por exemplo, depois de mudar esta pasta), remova só o
+container; volumes e pastas do host são preservados:
+
+```bash
+podman stop appEventos-fastAPI && podman rm appEventos-fastAPI
+./deploy-appeventos.sh
+```
+
+Sem `SSH_PASSWORD`, a senha do SSH é `changeme` (veja Acessos).
+
 O instalador recusa substituir um container existente. O build instala as
-dependências da imagem; não instala pacotes no host nem modifica o conteúdo do
-volume compartilhado. O diretório é montado com `:z` para compartilhamento
+dependências da imagem e não instala pacotes no host. No volume compartilhado,
+o container só altera o `.venv` do projeto. O diretório é montado com `:z` para compartilhamento
 SELinux com o container PostgreSQL do appEventos. Os arquivos da aplicação
 permanecem no host; não são servidos diretamente pelo NGINX.
 
@@ -47,16 +66,21 @@ com `:Z` porque só este container a usa. O NGINX aceita envios de até 100 MB.
 - SSH: `ssh root@IP_DA_VM -p 9087`.
 - Logs: `podman logs -f appEventos-fastAPI`.
 
-Se existir `/appEventos/AppEventos/.venv` (criado com `uv sync`), o entrypoint
-executa `src.main:app` com o Python desse ambiente. Sem esse `.venv`, sobe
-`APP_MODULE` (padrão `bootstrap:app`). O `bootstrap` também tenta importar
-`src.main:app`; se falhar (por exemplo, dependência ausente no Python da imagem)
-e o `.venv` existir, substitui o processo pelo Uvicorn desse `.venv`. Caso
-contrário, registra o erro no log e responde com uma aplicação mínima, sem banco
-de dados.
-Mantenha um endpoint `/health` com HTTP 200, usado pelo deploy e pelo healthcheck.
-Adicione dependências da aplicação a `requirements.txt` e reconstrua a imagem.
-O Python do runtime é `/opt/appeventos/venv/bin/python`.
+A cada início, o entrypoint roda `uv sync --frozen` no projeto e executa
+`src.main:app` com o Python do `.venv`. Sem `.venv` utilizável (por exemplo, se
+o `uv sync` falhar), sobe `APP_MODULE` (padrão `bootstrap:app`), uma aplicação
+mínima de diagnóstico em `/opt/appeventos/venv`, sem banco de dados, cujo
+`/health` responde 503: o healthcheck e o deploy acusam a falha.
+Mantenha em `src.main:app` um endpoint `/health` com HTTP 200.
+
+Dependências da aplicação entram com `uv add <pacote>` no projeto, sem
+reconstruir a imagem; depois, reinicie o FastAPI. `requirements.txt` lista só
+o necessário à aplicação mínima. Para trocar a versão do Python, altere
+`.python-version` e recrie o container.
+
+A imagem grava as variáveis `UV_*` em `/etc/environment`, para que sessões SSH
+(inclusive o VS Code) usem o Python de `/opt/uv/python`. Sem isso, um `uv sync`
+pelo terminal baixaria outro Python em `/root`, que se perde na recriação.
 
 O container reinicia com `unless-stopped`. A saída inesperada de Uvicorn, NGINX
 ou SSH encerra o runtime e seus demais processos. Com o entrypoint atualizado,

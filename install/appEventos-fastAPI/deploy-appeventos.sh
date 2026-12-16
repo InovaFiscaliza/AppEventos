@@ -9,8 +9,9 @@ if (($#)); then
 fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+project_dir="$(cd "$script_dir/../.." && pwd)"
 container_name="appEventos-fastAPI"
-image_name="appeventos-fastapi:debian12"
+image_name="appeventos-fastapi:debian13"
 # Anexos de testes de etiquetagem, emissões e incidentes: fora do código, no /home.
 attachments_dir="${APPEVENTOS_ATTACHMENTS_DIR:-$HOME/appeventos-dados/anexos}"
 SSH_PASSWORD="${SSH_PASSWORD:-changeme}"
@@ -20,13 +21,19 @@ if [[ ! -d /appEventos ]]; then
     echo "ERROR: Create /appEventos on the Podman host before deploying." >&2
     exit 1
 fi
+if [[ ! -r "$project_dir/.python-version" ]]; then
+    echo "ERROR: $project_dir/.python-version not found; it sets the image Python." >&2
+    exit 1
+fi
+python_version="$(tr -d '[:space:]' < "$project_dir/.python-version")"
 mkdir -p "$attachments_dir"
 if podman container exists "$container_name"; then
     echo "ERROR: appEventos-fastAPI already exists; no resources were replaced." >&2
     exit 1
 fi
 podman network inspect podman >/dev/null
-podman build --pull=always -t "$image_name" "$script_dir"
+podman build --pull=always --build-arg "PYTHON_VERSION=$python_version" \
+    -t "$image_name" "$script_dir"
 podman volume exists appeventos-fastapi-ssh || podman volume create appeventos-fastapi-ssh >/dev/null
 podman run -d \
     --name "$container_name" --hostname appeventos-fastapi \
@@ -39,7 +46,8 @@ podman run -d \
     -v appeventos-fastapi-ssh:/var/lib/appeventos-ssh \
     "$image_name"
 
-for ((attempt=1; attempt<=30; attempt++)); do
+# A primeira subida instala as dependências do uv.lock: espera até 3 minutos.
+for ((attempt=1; attempt<=90; attempt++)); do
     if podman exec "$container_name" curl --fail --silent --max-time 2 \
         http://127.0.0.1/health >/dev/null && \
         podman exec "$container_name" /bin/bash -c 'exec 3<>/dev/tcp/127.0.0.1/22'; then
@@ -51,5 +59,5 @@ for ((attempt=1; attempt<=30; attempt++)); do
     fi
     sleep 2
 done
-echo "ERROR: Runtime did not become ready. Inspect podman logs appEventos-fastAPI; resources were retained." >&2
+echo "ERROR: Runtime did not become ready (a 503 on /health means the project failed and the fallback app is up). Inspect podman logs appEventos-fastAPI; resources were retained." >&2
 exit 1
