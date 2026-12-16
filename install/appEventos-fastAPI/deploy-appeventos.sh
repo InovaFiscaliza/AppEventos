@@ -10,7 +10,7 @@ fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project_dir="$(cd "$script_dir/../.." && pwd)"
-container_name="appEventos-fastAPI"
+container_name="appeventos-fastapi"
 image_name="appeventos-fastapi:debian13"
 # Anexos de testes de etiquetagem, emissões e incidentes: fora do código, no /home.
 attachments_dir="${APPEVENTOS_ATTACHMENTS_DIR:-$HOME/appeventos-dados/anexos}"
@@ -28,7 +28,7 @@ fi
 python_version="$(tr -d '[:space:]' < "$project_dir/.python-version")"
 mkdir -p "$attachments_dir"
 if podman container exists "$container_name"; then
-    echo "ERROR: appEventos-fastAPI already exists; no resources were replaced." >&2
+    echo "ERROR: $container_name already exists; no resources were replaced." >&2
     exit 1
 fi
 podman network inspect podman >/dev/null
@@ -51,7 +51,7 @@ for ((attempt=1; attempt<=90; attempt++)); do
     if podman exec "$container_name" curl --fail --silent --max-time 2 \
         http://127.0.0.1/health >/dev/null && \
         podman exec "$container_name" /bin/bash -c 'exec 3<>/dev/tcp/127.0.0.1/22'; then
-        printf 'appEventos-fastAPI ready. Web: http://127.0.0.1:9088/docs | SSH: port 9087\n'
+        printf '%s ready. Web: http://127.0.0.1:9088/docs | SSH: port 9087\n' "$container_name"
         exit 0
     fi
     if [[ "$(podman inspect -f '{{.State.Status}}' "$container_name")" != running ]]; then
@@ -59,5 +59,5 @@ for ((attempt=1; attempt<=90; attempt++)); do
     fi
     sleep 2
 done
-echo "ERROR: Runtime did not become ready (a 503 on /health means the project failed and the fallback app is up). Inspect podman logs appEventos-fastAPI; resources were retained." >&2
+echo "ERROR: Runtime did not become ready (a 503 on /health means the project failed and the fallback app is up). Inspect podman logs $container_name; resources were retained." >&2
 exit 1

@@ -50,5 +50,5 @@ service_pids+=("$!")
 service_status=0
 wait -n "${service_pids[@]}" || service_status=$?
 if ((service_status == 0)); then service_status=1; fi
-printf 'ERROR: A runtime service exited; stopping appEventos-fastAPI.\n' >&2
+printf 'ERROR: A runtime service exited; stopping appeventos-fastapi.\n' >&2
 exit "$service_status"

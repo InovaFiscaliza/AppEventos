@@ -41,7 +41,7 @@ Não substituir o Podman por Docker, Kubernetes ou outras tecnologias de contein
 
 A infraestrutura do appEventos é composta por dois ambientes principais:
 
-- `appEventos-fastAPI`: contêiner responsável pela execução da aplicação e pelo ambiente de desenvolvimento.
+- `appeventos-fastapi`: contêiner responsável pela execução da aplicação e pelo ambiente de desenvolvimento.
 - `appEventos-postgres`: pod responsável pelos serviços de persistência e administração do banco de dados.
 
 ### Mapeamento de portas
@@ -57,7 +57,7 @@ Não alterar os mapeamentos de portas sem autorização explícita.
 
 Antes de criar novos serviços ou contêineres, verificar possíveis conflitos de portas, nomes e endereços IP.
 
-## 4. appEventos-fastAPI
+## 4. appeventos-fastapi
 
 ### Responsabilidades
 
@@ -71,7 +71,7 @@ Antes de criar novos serviços ou contêineres, verificar possíveis conflitos d
 
 ### Ambiente de desenvolvimento
 
-O desenvolvimento da aplicação é realizado no contêiner `appEventos-fastAPI`, acessado via SSH pela porta `9087` do host.
+O desenvolvimento da aplicação é realizado no contêiner `appeventos-fastapi`, acessado via SSH pela porta `9087` do host.
 
 Os arquivos responsáveis pela instalação e configuração inicial estão localizados em:
 

@@ -11,7 +11,7 @@ depende dos arquivos ou da configuração do RF.Fusion.
 
 | Recurso | Configuração |
 |---|---|
-| Container | `appEventos-fastAPI` |
+| Container | `appeventos-fastapi` |
 | Imagem | `appeventos-fastapi:debian13` |
 | Python | versão de `.python-version`, instalada pelo `uv` em `/opt/uv/python` |
 | SSH | `9087:22` |
@@ -41,7 +41,7 @@ Para recriar o container (por exemplo, depois de mudar esta pasta), remova só o
 container; volumes e pastas do host são preservados:
 
 ```bash
-podman stop appEventos-fastAPI && podman rm appEventos-fastAPI
+podman stop appeventos-fastapi && podman rm appeventos-fastapi
 ./deploy-appeventos.sh
 ```
 
@@ -64,7 +64,7 @@ com `:Z` porque só este container a usa. O NGINX aceita envios de até 100 MB.
 - Documentação interativa: `http://IP_DA_VM:9088/docs`.
 - Verificação HTTP: `http://IP_DA_VM:9088/health`.
 - SSH: `ssh root@IP_DA_VM -p 9087`.
-- Logs: `podman logs -f appEventos-fastAPI`.
+- Logs: `podman logs -f appeventos-fastapi`.
 
 A cada início, o entrypoint roda `uv sync --frozen` no projeto e executa
 `src.main:app` com o Python do `.venv`. Sem `.venv` utilizável (por exemplo, se

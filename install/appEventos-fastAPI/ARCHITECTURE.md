@@ -4,7 +4,7 @@ Esta pasta pertence ao appEventos e fica temporariamente neste repositório.
 Deve continuar autocontida para transferência ao repositório próprio, sem
 dependências de configuração, serviços ou entrypoints do RF.Fusion.
 
-O container `appEventos-fastAPI` usa Debian 13, Python do projeto instalado
+O container `appeventos-fastapi` usa Debian 13, Python do projeto instalado
 pelo `uv` (versão de `.python-version`), FastAPI com Uvicorn, NGINX e SSH. O fluxo HTTP é
 `cliente -> host:9088 -> NGINX:80 -> Uvicorn:127.0.0.1:8080`.
 O SSH é publicado em `9087:22`. A rede é `podman`, com IP atribuído pelo Podman.

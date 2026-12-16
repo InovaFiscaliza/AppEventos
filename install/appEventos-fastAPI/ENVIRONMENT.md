@@ -4,7 +4,7 @@ O host do deploy precisa de Podman, rede `podman`, portas `9087` e `9088`
 disponíveis e diretório `/appEventos` acessível pelo operador.
 Execute o deploy como o usuário proprietário dos containers.
 
-O runtime é o container `appEventos-fastAPI`, com Debian 13. O código montado
+O runtime é o container `appeventos-fastapi`, com Debian 13. O código montado
 fica em `/appEventos`; o Python do projeto (versão de `.python-version`) fica
 em `/opt/uv/python` e o ambiente da aplicação em `/appEventos/AppEventos/.venv`,
 sincronizado com o `uv.lock` a cada início do container. Pacotes do sistema
