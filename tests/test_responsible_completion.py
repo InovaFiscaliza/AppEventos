@@ -27,14 +27,7 @@ MINIMAL = {
 
 @pytest.fixture
 def handler(monkeypatch: pytest.MonkeyPatch) -> FiscalHandler:
-    """Cria o FiscalHandler sobre uma sessão PostgreSQL simulada.
-
-    Args:
-        monkeypatch (pytest.MonkeyPatch): Substitui a abertura da sessão real.
-
-    Returns:
-        FiscalHandler: Handler com leitura e gravação substituídas por Mock.
-    """
+    """Cria o FiscalHandler sobre uma sessão PostgreSQL simulada."""
     session = MagicMock(spec=Connection)
     session.closed = session.broken = False
     session.info.transaction_status = TransactionStatus.IDLE
@@ -46,14 +39,7 @@ def handler(monkeypatch: pytest.MonkeyPatch) -> FiscalHandler:
 
 
 def test_minimal_fiscal_receives_email_and_department(handler: FiscalHandler) -> None:
-    """Grava e-mail e lotação só se o fiscal continuar com apenas o nome.
-
-    Args:
-        handler (FiscalHandler): Handler com o banco simulado.
-
-    Returns:
-        None.
-    """
+    """Grava e-mail e lotação só se o fiscal continuar com apenas o nome."""
     assert handler.complete_minimal_fiscal(7, "antonio@example.test", "GR01")
 
     handler._update_row.assert_called_once_with(
@@ -65,28 +51,14 @@ def test_minimal_fiscal_receives_email_and_department(handler: FiscalHandler) ->
 
 
 def test_fiscal_already_filled_is_ignored(handler: FiscalHandler) -> None:
-    """O UPDATE condicionado não encontra o fiscal que já tem dados de cadastro.
-
-    Args:
-        handler (FiscalHandler): Handler com o banco simulado.
-
-    Returns:
-        None.
-    """
+    """O UPDATE condicionado não encontra o fiscal que já tem dados de cadastro."""
     handler._update_row.return_value = 0
 
     assert not handler.complete_minimal_fiscal(7, "antonio@example.test", "GR01")
 
 
 def test_email_of_another_fiscal_is_not_reused(handler: FiscalHandler) -> None:
-    """Não grava nada quando o e-mail já pertence a outro fiscal.
-
-    Args:
-        handler (FiscalHandler): Handler com o banco simulado.
-
-    Returns:
-        None.
-    """
+    """Não grava nada quando o e-mail já pertence a outro fiscal."""
     handler._select_row.return_value = {"ID_FISCAL": 9}
 
     assert not handler.complete_minimal_fiscal(7, "Antonio@Example.test", "GR01")
@@ -98,14 +70,7 @@ def test_email_of_another_fiscal_is_not_reused(handler: FiscalHandler) -> None:
 
 
 def test_without_email_only_department_is_written(handler: FiscalHandler) -> None:
-    """Sem e-mail, grava só a lotação e não procura outro fiscal.
-
-    Args:
-        handler (FiscalHandler): Handler com o banco simulado.
-
-    Returns:
-        None.
-    """
+    """Sem e-mail, grava só a lotação e não procura outro fiscal."""
     assert handler.complete_minimal_fiscal(7, None, "GR01")
 
     handler._select_row.assert_not_called()
@@ -114,14 +79,7 @@ def test_without_email_only_department_is_written(handler: FiscalHandler) -> Non
 
 @pytest.fixture
 def fiscal_handler(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """Substitui o FiscalHandler usado pelo cadastro de eventos.
-
-    Args:
-        monkeypatch (pytest.MonkeyPatch): Substitui a classe no módulo.
-
-    Returns:
-        Mock: Instância simulada, com o responsável "Antonio Carlos" gravado.
-    """
+    """Substitui o FiscalHandler usado pelo cadastro de eventos."""
     instance = Mock()
     instance.get_fiscal.return_value = {"ID_FISCAL": 7, "NO_FISCAL": "ANTONIO  carlos"}
     monkeypatch.setattr(
@@ -131,14 +89,7 @@ def fiscal_handler(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 def test_event_responsible_is_completed(fiscal_handler: Mock) -> None:
-    """Completa o responsável do evento que é o responsável da ação.
-
-    Args:
-        fiscal_handler (Mock): FiscalHandler simulado.
-
-    Returns:
-        None.
-    """
+    """Completa o responsável do evento que é o responsável da ação."""
     EventRegistration._complete_responsible(7, ACTION)
 
     fiscal_handler.complete_minimal_fiscal.assert_called_once_with(
@@ -161,17 +112,7 @@ def test_other_responsible_is_not_completed(
     action: InspectionAction | None,
     name: str,
 ) -> None:
-    """Ignora evento sem responsável, ação sem perfil ou responsável diferente.
-
-    Args:
-        fiscal_handler (Mock): FiscalHandler simulado.
-        fiscal_id (int | None): Responsável gravado no evento.
-        action (InspectionAction | None): Ação consultada.
-        name (str): Nome do responsável gravado em TB_FISCAL.
-
-    Returns:
-        None.
-    """
+    """Ignora evento sem responsável, ação sem perfil ou responsável diferente."""
     fiscal_handler.get_fiscal.return_value = {"ID_FISCAL": 7, "NO_FISCAL": name}
 
     EventRegistration._complete_responsible(fiscal_id, action)
@@ -182,15 +123,7 @@ def test_other_responsible_is_not_completed(
 def test_completion_failure_does_not_undo_event(
     fiscal_handler: Mock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A falha ao completar o fiscal fica no log, sem erro para o cadastro.
-
-    Args:
-        fiscal_handler (Mock): FiscalHandler simulado.
-        caplog (pytest.LogCaptureFixture): Captura o log do cadastro.
-
-    Returns:
-        None.
-    """
+    """A falha ao completar o fiscal fica no log, sem erro para o cadastro."""
     fiscal_handler.complete_minimal_fiscal.side_effect = OperationalError("falha")
 
     EventRegistration._complete_responsible(7, ACTION)

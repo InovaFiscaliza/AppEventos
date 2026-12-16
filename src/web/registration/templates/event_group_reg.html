@@ -29,11 +29,12 @@
         </div>
     </fieldset>
     {{ label_blocks(form, url_for("preview_label"),
-                    "Valem em todos os eventos do grupo. As que valem em um evento só são informadas no cadastro dele.") }}
+                    "Valem em todos os eventos do grupo. As que valem em um evento só são informadas no cadastro dele.",
+                    has_local=true) }}
     <div class="acoes-pagina acoes">
         <a class="btn btn-secondary" href="{{ url_for('registration_event') }}">Cancelar</a>
         <button type="submit" class="btn btn-primary">Salvar grupo</button>
     </div>
 </form>
-<script data-cfasync="false" defer src="{{ url_for('forms_static', path='js/label-fields-2.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('forms_static', path='js/label-fields-6.js') }}"></script>
 {% endblock %}

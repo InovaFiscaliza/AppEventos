@@ -9,6 +9,8 @@ FastAPI com Uvicorn, NGINX e SSH. O fluxo HTTP é
 `cliente -> host:9088 -> NGINX:80 -> Uvicorn:127.0.0.1:8080`.
 O SSH é publicado em `9087:22`. A rede é `podman`, com IP atribuído pelo Podman.
 O diretório `/appEventos` do host é montado em `/appEventos` com `:z`.
+Os anexos ficam em `$HOME/appeventos-dados/anexos` do host, montado em
+`/var/lib/appeventos/anexos` com `:Z`; não são servidos diretamente pelo NGINX.
 
 O código da aplicação pertence ao volume. Com `/appEventos/AppEventos/.venv`
 presente, o Uvicorn desse ambiente executa `src.main:app`; sem ele, `APP_MODULE`

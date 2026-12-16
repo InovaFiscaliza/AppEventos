@@ -3,20 +3,30 @@
 {% from "forms/label_fields.html" import label_identity %}
 
 {# Arte das etiquetas de um lote: padrão, modelo ou arquivo enviado. #}
-{# Variáveis: event_id, batches (o lote e os do mesmo modelo), art (LabelArt ou None), #}
-{# identity (JSON da escolha) e, quando algo é recusado, error. #}
+{# Variáveis: event_id ou group_id (a página de onde se veio), batches (o lote e os do #}
+{# mesmo modelo), art (LabelArt ou None), identity (JSON da escolha) e, se recusado, error. #}
 {% block query_content %}
+{% if group_id %}
+{# A arte é mudada no modo de edição do grupo ou do evento, para onde se volta. #}
+{% set back_url = url_for("query_event_group_detail", group_id=group_id) ~ "?edit=1" %}
+{% set back_label = "Voltar ao grupo" %}
+{% set form_action = url_for("save_group_label_art", group_id=group_id, batch_id=batches[0].id) %}
+{% else %}
+{% set back_url = url_for("query_event_detail", event_id=event_id) ~ "?edit=1" %}
+{% set back_label = "Voltar ao evento" %}
+{% set form_action = url_for("save_label_art", event_id=event_id, batch_id=batches[0].id) %}
+{% endif %}
 {% set batch = batches[0] %}
 {% set number = "%05d" | format(batch.first) %}
 {% set is_forbidden = batch.permission == "NAO_PERMITIDO" %}
 <div class="consulta-barra">
-    <a class="consulta-voltar" href="{{ url_for('query_event_detail', event_id=event_id) }}">Voltar ao evento</a>
+    <a class="consulta-voltar" href="{{ back_url }}">{{ back_label }}</a>
 </div>
 {% if error %}
 <p class="form-erro" role="alert" tabindex="-1" autofocus>{{ error }}</p>
 {% endif %}
 <form method="post" enctype="multipart/form-data" class="form-registro"
-      action="{{ url_for('save_label_art', event_id=event_id, batch_id=batch.id) }}">
+      action="{{ form_action }}">
     <fieldset class="wf-panel etiquetas-bloco">
         <legend>Arte do lote {{ batch.title }}</legend>
         {% if batches | length > 1 %}
@@ -28,9 +38,9 @@
         {% endcall %}
     </fieldset>
     <div class="acoes-pagina acoes">
-        <a class="btn btn-secondary" href="{{ url_for('query_event_detail', event_id=event_id) }}">Cancelar</a>
+        <a class="btn btn-secondary" href="{{ back_url }}">Cancelar</a>
         <button type="submit" class="btn btn-primary">Salvar arte</button>
     </div>
 </form>
-<script data-cfasync="false" defer src="{{ url_for('forms_static', path='js/label-fields-2.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('forms_static', path='js/label-fields-6.js') }}"></script>
 {% endblock %}

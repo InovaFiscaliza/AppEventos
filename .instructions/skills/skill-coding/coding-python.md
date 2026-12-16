@@ -36,7 +36,7 @@
 - Documente módulos, classes, funções e métodos públicos de Python ao criá-los ou alterar seu contrato.
 - Documente funções e métodos privados quando apresentarem comportamentos não triviais.
 - Use docstrings com aspas triplas. Comece com uma frase curta que descreva a responsabilidade. Após uma linha em branco, explique regras de negócio, efeitos colaterais ou decisões relevantes quando houver.
-- Nas docstrings de funções e métodos, use as seções `Args:` e `Returns:`, nessa ordem.
+- Nas docstrings de funções e métodos, use as seções `Args:` e `Returns:`, nessa ordem. Em `tests/`, as docstrings seguem a [skill-testing](../skill-testing/SKILL.md).
 - Em `Args:`, escreva `nome (tipo): descrição`. Omita `self` e `cls` e use `None.` quando não houver argumentos.
 - Em `Returns:`, informe o tipo e o significado do retorno, incluindo o que representam valores vazios ou opcionais. Use `None.` quando a função apenas produzir efeitos colaterais e não retornar um valor.
 - Acrescente `Raises:` depois de `Returns:` quando o contrato incluir exceções relevantes para o chamador. Descreva em que condição cada exceção é levantada.

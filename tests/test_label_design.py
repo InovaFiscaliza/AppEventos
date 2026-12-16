@@ -5,8 +5,8 @@ from xml.etree import ElementTree
 import pytest
 from pydantic import ValidationError
 
-from src.modules.tagging.label_design import LAYOUTS, LabelDesign
-from src.modules.tagging.label_identity import LabelIdentity
+from src.modules.arts.label_design import LAYOUTS, LabelDesign
+from src.modules.arts.label_identity import LabelIdentity
 from src.web.rendering import _templates
 
 BLUE = "#0150AE"

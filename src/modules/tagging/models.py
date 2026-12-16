@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from src.infra.db_handler import DbRow
-from src.modules.tagging.label_design import LabelDesign
+from src.modules.arts.models import LabelArt
 
 # Limites das colunas do banco, repetidos no formulário.
 MAX_LOCATION_LENGTH = 200  # DE_LOCAL
@@ -485,107 +485,23 @@ class LabelFieldsData(LabelRangesData):
     forbidden_identity: str = ""
 
 
-@dataclass(frozen=True)
-class LabelArt:
-    """Arte de uma etiqueta e o lugar do número nela (TB_ETIQUETA_ARTE).
-
-    A imagem não vem junto: é lida só por quem a entrega ao navegador.
+class GroupLabelFieldsData(LabelFieldsData):
+    """Campos de etiquetas do cadastro de grupo, com as etiquetas locais.
 
     Args:
-        width (int): NU_LARGURA, em pixels.
-        height (int): NU_ALTURA, em pixels.
-        x (Decimal): VR_NUMERO_X, centro do número em % da largura.
-        y (Decimal): VR_NUMERO_Y, centro do número em % da altura.
-        size (Decimal): VR_NUMERO_ALTURA, tamanho da letra em % da altura.
-        color (str): CO_COR_NUMERO.
-        id (int | None): ID_ARTE_ETIQUETA; None antes de gravar.
-        design (LabelDesign | None): Modelo, cor e texto; None na arte enviada em
-            arquivo.
-        content (bytes | None): Imagem PNG da arte nova enviada em arquivo.
-            Fica None na leitura.
+        local_codes (list[str]): Prefixo de cada faixa local: a sigla da sede.
+        local_firsts (list[str]): Primeira etiqueta de cada faixa local.
+        local_lasts (list[str]): Última etiqueta de cada faixa local.
+        local_identity (str): Aparência delas, em JSON (LabelIdentity).
 
     Returns:
-        LabelArt: Arte tipada. Sem argumentos, o número fica no centro.
+        GroupLabelFieldsData: Valores recebidos, ainda sem validação.
     """
 
-    TABLE: ClassVar[str] = "TB_ETIQUETA_ARTE"
-    COLUMNS: ClassVar[tuple[str, ...]] = (
-        "ID_ARTE_ETIQUETA",
-        "NU_LARGURA",
-        "NU_ALTURA",
-        "VR_NUMERO_X",
-        "VR_NUMERO_Y",
-        "VR_NUMERO_ALTURA",
-        "CO_COR_NUMERO",
-        "TX_DESENHO",
-    )
-
-    width: int = 0
-    height: int = 0
-    x: Decimal = Decimal(50)
-    y: Decimal = Decimal(50)
-    size: Decimal = Decimal(25)
-    color: str = "#000000"
-    id: int | None = None
-    design: LabelDesign | None = None
-    content: bytes | None = field(default=None, repr=False)
-
-    @classmethod
-    def from_row(cls, row: DbRow) -> "LabelArt":
-        """Converte uma linha de TB_ETIQUETA_ARTE.
-
-        Args:
-            row (DbRow): Colunas de COLUMNS.
-
-        Returns:
-            LabelArt: Arte tipada.
-        """
-        design = row["TX_DESENHO"]
-        return cls(
-            width=row["NU_LARGURA"],
-            height=row["NU_ALTURA"],
-            x=row["VR_NUMERO_X"],
-            y=row["VR_NUMERO_Y"],
-            size=row["VR_NUMERO_ALTURA"],
-            color=row["CO_COR_NUMERO"],
-            id=row["ID_ARTE_ETIQUETA"],
-            design=None if design is None else LabelDesign.model_validate(design),
-        )
-
-    def columns(self) -> dict[str, object]:
-        """Monta as colunas de uma arte nova.
-
-        Args:
-            None.
-
-        Returns:
-            dict[str, object]: Colunas e valores, com a imagem ou o modelo.
-        """
-        return {
-            "BI_ARTE": self.content,
-            "TX_DESENHO": None
-            if self.design is None
-            else Jsonb(self.design.model_dump(mode="json")),
-            "NU_LARGURA": self.width,
-            "NU_ALTURA": self.height,
-            **self.position_columns(),
-        }
-
-    def position_columns(self) -> dict[str, object]:
-        """Monta as colunas do número, que mudam sem trocar a imagem.
-
-        Args:
-            None.
-
-        Returns:
-            dict[str, object]: Colunas e valores.
-        """
-        return {
-            "VR_NUMERO_X": self.x,
-            "VR_NUMERO_Y": self.y,
-            "VR_NUMERO_ALTURA": self.size,
-            "CO_COR_NUMERO": self.color,
-        }
+    local_codes: list[str] = []
+    local_firsts: list[str] = []
+    local_lasts: list[str] = []
+    local_identity: str = ""
 
 
 @dataclass(frozen=True)
@@ -693,6 +609,22 @@ class LabelBatch:
             return True
         return self.event_id is not None and self.event_id == other.event_id
 
+    @staticmethod
+    def group_by_model(batches: list["LabelBatch"]) -> list[list["LabelBatch"]]:
+        """Junta os lotes do mesmo modelo, que dividem prefixo e arte.
+
+        Args:
+            batches (list[LabelBatch]): Lotes em ordem de numeração.
+
+        Returns:
+            list[list[LabelBatch]]: Um item por modelo, na ordem do primeiro
+                lote de cada um.
+        """
+        models: dict[tuple, list[LabelBatch]] = {}
+        for batch in batches:
+            models.setdefault(tuple(batch.model().values()), []).append(batch)
+        return list(models.values())
+
     def model(self) -> dict[str, object]:
         """Identifica o modelo impresso, comum aos trechos de uma numeração.
 
@@ -745,6 +677,25 @@ class LabelBatch:
             str: Ex.: "RIO (00001 a 02000)", ou só a numeração sem sigla.
         """
         return f"{self.code} ({self.range_text})" if self.code else self.range_text
+
+
+@dataclass(frozen=True)
+class LabelBatchChanges:
+    """Mudanças nos lotes de um grupo, gravadas juntas.
+
+    Args:
+        updated (list[LabelBatch]): Lotes gravados com prefixo, faixa ou evento
+            novos; o `id` diz qual.
+        deleted_ids (list[int]): Lotes a excluir.
+        added (list[LabelBatch]): Lotes novos, ainda sem `id`.
+
+    Returns:
+        LabelBatchChanges: Mudanças validadas.
+    """
+
+    updated: list[LabelBatch] = field(default_factory=list)
+    deleted_ids: list[int] = field(default_factory=list)
+    added: list[LabelBatch] = field(default_factory=list)
 
 
 class BatchOverlapError(ValueError):

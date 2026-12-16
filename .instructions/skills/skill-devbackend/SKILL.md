@@ -1,6 +1,6 @@
 ---
 name: skill-devbackend
-description: Define onde e como organizar o código de backend do appEventos (Python/FastAPI, acesso ao PostgreSQL pelo DbHandler, esquema SQL, testes e scripts de shell). Indica a área de `src/web/` e o módulo de `src/modules/` de cada trecho, como dividir uma funcionalidade entre models, handler, operação, formulário e rota, a ordem do conteúdo nos arquivos e as regras de acesso ao banco. Deve ser consultada ao criar, mover ou dividir rotas, módulos, handlers, consultas SQL, testes ou scripts.
+description: Define onde e como organizar o código de backend do appEventos (Python/FastAPI, acesso ao PostgreSQL pelo DbHandler, esquema SQL e scripts de shell). Indica a área de `src/web/` e o módulo de `src/modules/` de cada trecho, como dividir uma funcionalidade entre models, handler, operação, formulário e rota, a ordem do conteúdo nos arquivos e as regras de acesso ao banco. Deve ser consultada ao criar, mover ou dividir rotas, módulos, handlers, consultas SQL ou scripts. Os testes seguem a skill-testing.
 ---
 
 # Organização do backend do appEventos
@@ -14,6 +14,7 @@ Nomes e glossário estão no [AGENTS.md](../../../AGENTS.md); estilo, docstrings
   - `registration/`: menu Cadastro;
   - `query/`: menu Consulta;
   - `tickets/`: menu Tickets, criado com o primeiro código;
+  - `fiscais/`: menu Fiscais, diretório e perfis elevados, só nos modos Administrador e Desenvolvedor;
   - `forms/`: formulários usados por mais de um menu (`<funcionalidade>_form.py`, o template e o JS do formulário).
 - **`src/modules/` por entidade do domínio** (`events`, `tagging`, `fiscais`, `session`). Cadastro e Consulta usam as mesmas regras, por isso a lógica não se divide por menu.
 
@@ -40,7 +41,7 @@ A funcionalidade de teste e etiquetagem é a referência: `modules/tagging/`, `w
 3. Abra uma seção `# --- Assunto ---` no `router.py` de cada menu envolvido. Não crie um roteador por funcionalidade.
 4. Se o formulário servir a mais de um menu, coloque-o em `src/web/forms/`.
 5. Crie templates e estáticos conforme a [skill-devfrontend](../skill-devfrontend/SKILL.md).
-6. Crie `tests/test_<funcionalidade>.py` (seção 6).
+6. Crie os testes conforme a [skill-testing](../skill-testing/SKILL.md).
 7. Atualize o mapa do README.
 
 ## 3. Ordem dentro dos arquivos
@@ -71,9 +72,7 @@ A funcionalidade de teste e etiquetagem é a referência: `modules/tagging/`, `w
 
 ## 6. Testes
 
-- Use um arquivo por funcionalidade em `tests/`, sem subpastas (`test_<funcionalidade>.py`). Integrações têm arquivo próprio (`test_efiscaliza_api.py`).
-- Teste pelas rotas com `TestClient(app)`. Substitua handlers e serviços com `monkeypatch` no ponto de uso, sem PostgreSQL, eFiscaliza ou Ibama reais.
-- Coloque constantes e fixtures no início do arquivo e os testes na ordem do fluxo do usuário.
+Onde ficam, o que testar em cada camada e como escrevê-los estão na [skill-testing](../skill-testing/SKILL.md).
 
 ## 7. Scripts fora de `src`
 

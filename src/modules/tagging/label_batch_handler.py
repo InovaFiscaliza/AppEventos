@@ -1,11 +1,12 @@
 """Consulta e grava os lotes de etiquetas dos eventos e grupos."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 
 from src.infra.db_handler import DbRow
+from src.modules.arts.models import LabelArt
 from src.modules.tagging.label_batch_writer import LabelBatchWriter
-from src.modules.tagging.models import LabelArt, LabelBatch, TaggingLabel
+from src.modules.tagging.models import LabelBatch, TaggingLabel
 
 
 class LabelBatchHandler(LabelBatchWriter):
@@ -20,14 +21,16 @@ class LabelBatchHandler(LabelBatchWriter):
         LabelBatchHandler: Handler configurado para abrir a sessão sob demanda.
     """
 
-    def list_batches(self, event_id: int, group_id: int | None) -> list[LabelBatch]:
-        """Lista os lotes que dividem a numeração com o evento.
+    def list_batches(
+        self, event_id: int | None, group_id: int | None
+    ) -> list[LabelBatch]:
+        """Lista os lotes que dividem a numeração com o evento ou o grupo.
 
         Num grupo, traz os de todas as sedes e os que aguardam evento.
 
         Args:
-            event_id (int): Evento consultado.
-            group_id (int | None): Grupo do evento, ou None se for isolado.
+            event_id (int | None): Evento consultado; None na página do grupo.
+            group_id (int | None): Grupo, ou None se o evento for isolado.
 
         Returns:
             list[LabelBatch]: Lotes em ordem de numeração, com o nome do evento
@@ -153,28 +156,29 @@ class LabelBatchHandler(LabelBatchWriter):
                 )
             )
 
-    def delete_batch(self, batch_id: int, event_id: int | None) -> bool:
-        """Apaga um lote. O banco recusa se houver etiquetas usadas.
+    def delete_batches(self, batch_ids: Sequence[int]) -> bool:
+        """Apaga vários lotes e as artes que ficarem sem uso, tudo ou nada.
 
         Args:
-            batch_id (int): Lote.
-            event_id (int | None): Evento a que o lote estava ligado na leitura.
+            batch_ids (Sequence[int]): Lotes lidos por list_batches.
 
         Returns:
-            bool: False se o lote não existir mais ou tiver mudado de evento.
+            bool: False se algum lote não existir mais; nada é apagado.
 
         Raises:
-            psycopg.errors.ForeignKeyViolation: Se o lote tiver etiquetas usadas.
+            psycopg.errors.ForeignKeyViolation: Se algum lote tiver etiquetas
+                usadas.
             psycopg.Error: Se a exclusão falhar.
         """
-        where = {"ID_LOTE_ETIQUETA": batch_id, "ID_EVENTO": event_id}
+        where = {"ID_LOTE_ETIQUETA__in": list(batch_ids)}
         with self._unit_of_work():
-            row = self._select_row(
-                LabelBatch.TABLE, where, columns=("ID_ARTE_ETIQUETA",)
+            rows = self._select_batch(
+                LabelBatch.TABLE, where, columns=("ID_ARTE_ETIQUETA",), for_update=True
             )
-            if row is None or not self._delete_row(LabelBatch.TABLE, where):
+            if len(rows) != len(set(batch_ids)):
                 return False
-            self._delete_unused_arts([row["ID_ARTE_ETIQUETA"]])
+            self._delete_batch(LabelBatch.TABLE, where)
+            self._delete_unused_arts(row["ID_ARTE_ETIQUETA"] for row in rows)
         return True
 
     # --- Arte ---
@@ -291,31 +295,12 @@ class LabelBatchHandler(LabelBatchWriter):
                 {"ID_LOTE_ETIQUETA": batch_id},
             )
 
-    def _delete_unused_arts(self, art_ids: Iterable[int | None]) -> None:
-        """Apaga as artes que nenhum lote usa mais.
-
-        Args:
-            art_ids (Iterable[int | None]): Artes que os lotes deixaram de usar.
-
-        Returns:
-            None.
-
-        Raises:
-            psycopg.Error: Se a gravação falhar.
-        """
-        for art_id in set(art_ids) - {None}:
-            where = {"ID_ARTE_ETIQUETA": art_id}
-            if not self._select_batch(
-                LabelBatch.TABLE, where, columns=("ID_LOTE_ETIQUETA",), limit=1
-            ):
-                self._delete_row(LabelArt.TABLE, where)
-
     @staticmethod
-    def _owner(event_id: int, group_id: int | None) -> dict[str, object]:
+    def _owner(event_id: int | None, group_id: int | None) -> dict[str, object]:
         """Filtra os lotes pelo dono da numeração.
 
         Args:
-            event_id (int): Evento.
+            event_id (int | None): Evento; ignorado quando há grupo.
             group_id (int | None): Grupo do evento, ou None.
 
         Returns:

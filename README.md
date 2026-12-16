@@ -52,13 +52,17 @@ src/
 │   ├── query/              # Menu Consulta
 │   │   ├── router.py       # Evento (lista, detalhe, edição, exclusão) e demais consultas
 │   │   ├── templates/      # layout.html (menu), <tipo>_query.html e <tipo>_query_detail.html
-│   │   └── static/         # query.css
+│   │   └── static/         # query.css, event-group-batches-1.js
+│   ├── fiscais/            # Menu Fiscais (só nos modos Administrador e Desenvolvedor)
+│   │   ├── router.py       # Diretório de fiscais e troca dos perfis elevados
+│   │   ├── templates/      # fiscais.html
+│   │   └── static/         # fiscais.css, fiscais.js
 │   └── forms/              # Formulários usados pelo Cadastro e pela Consulta
 │       ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
 │       ├── label_images.py # Arquivos de etiqueta enviados com os formulários
 │       ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
 │       ├── templates/      # event_form.html, tagging_form.html, label_svg.html (desenho da etiqueta), label_fields.html (faixas e aparência), label_preview.html
-│       └── static/         # registration-forms-24.css, event-form-6.js, label-fields-2.js, tagging-form-11.js
+│       └── static/         # registration-forms-26.css, event-form-6.js, label-fields-6.js, tagging-form-11.js
 ├── modules/                # Regras por entidade do domínio
 │   ├── events/
 │   │   ├── models.py               # Formulário, erros, permissões e perfis
@@ -70,7 +74,10 @@ src/
 │   │   ├── action_receipt.py       # Comprovante assinado da ação consultada
 │   │   └── team_suggestion.py      # Sugestão de equipe a partir da ação
 │   ├── fiscais/
-│   │   ├── fiscal_handler.py       # Cadastro, sincronização e listagem de fiscais
+│   │   ├── models.py               # Fiscal do diretório e erro da troca de perfis
+│   │   ├── fiscal_handler.py       # Cadastro, sincronização, listagem e perfis de fiscais
+│   │   ├── fiscal_directory.py     # Diretório e regras da troca de perfis elevados
+│   │   ├── fiscal_filters.py       # Filtros do diretório: leitura e aplicação
 │   │   └── user_profile.py         # Identidade lida dos cabeçalhos X-User-*
 │   ├── session/
 │   │   └── user_session.py         # Sessão HTTP, cookies e permissões do fiscal

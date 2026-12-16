@@ -6,9 +6,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from src.modules.tagging.label_art_adapter import LabelArtAdapter
-from src.modules.tagging.label_design import Color, LabelDesign
-from src.modules.tagging.models import LabelArt, TaggingError
+from src.modules.arts.label_art_adapter import LabelArtAdapter
+from src.modules.arts.label_design import Color, LabelDesign
+from src.modules.arts.models import ArtError, LabelArt
 
 _Percent = Annotated[float, Field(ge=0, le=100)]
 
@@ -64,14 +64,14 @@ class LabelIdentity(BaseModel):
             LabelIdentity: Escolha validada.
 
         Raises:
-            TaggingError: Se o JSON tiver um valor fora dos limites.
+            ArtError: Se o JSON tiver um valor fora dos limites.
         """
         if not text.strip():
             return cls()
         try:
             return cls.model_validate_json(text)
         except ValidationError as error:
-            raise TaggingError(
+            raise ArtError(
                 "A aparência da etiqueta tem um valor inválido. Confira os campos."
             ) from error
 
@@ -111,14 +111,14 @@ class LabelIdentity(BaseModel):
                 None na genérica.
 
         Raises:
-            TaggingError: Se faltar o arquivo ou o modelo, ou o arquivo for
+            ArtError: Se faltar o arquivo ou o modelo, ou o arquivo for
                 recusado.
         """
         if self.source == "generic":
             return None
         if self.source == "design":
             if self.design is None:
-                raise TaggingError("Escolha o modelo da etiqueta.")
+                raise ArtError("Escolha o modelo da etiqueta.")
             layout = self.design.layout
             return LabelArt(
                 width=layout.width,

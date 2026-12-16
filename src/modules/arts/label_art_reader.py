@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 
 from src.infra.events_db import EventsDb
-from src.modules.tagging.models import LabelArt
+from src.modules.arts.models import LabelArt
 
 
 class LabelArtReader(EventsDb):

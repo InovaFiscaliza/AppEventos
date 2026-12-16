@@ -7,7 +7,11 @@ from zoneinfo import ZoneInfo
 from pydantic import Field
 
 from src.infra.db_handler import DbRow
-from src.modules.tagging.models import LabelFieldsData
+from src.modules.tagging.models import (
+    GroupLabelFieldsData,
+    LabelBatchFormData,
+    LabelFieldsData,
+)
 
 # Limite de NO_EVENTO, também aplicado ao nome sugerido pela ação.
 MAX_NAME_LENGTH = 200
@@ -41,6 +45,7 @@ class Event:
         state (str | None): SG_UF do município.
         coordinator (str | None): Nome do fiscal responsável.
         is_active (bool): False quando o evento foi excluído (IC_ATIVO = 0).
+        group_id (int | None): ID_GRUPO_EVENTO; None no evento isolado.
 
     Returns:
         Event: Evento pronto para exibir e filtrar.
@@ -54,6 +59,7 @@ class Event:
     state: str | None
     coordinator: str | None
     is_active: bool
+    group_id: int | None = None
 
     @classmethod
     def from_row(cls, row: DbRow) -> "Event":
@@ -61,7 +67,7 @@ class Event:
 
         Args:
             row (DbRow): Colunas de TB_EVENTO com `MUNICIPIO`, `SG_UF` e
-                `COORDENADOR`.
+                `COORDENADOR`. `ID_GRUPO_EVENTO` é opcional.
 
         Returns:
             Event: Evento tipado.
@@ -75,6 +81,7 @@ class Event:
             state=row["SG_UF"],
             coordinator=row["COORDENADOR"],
             is_active=row["IC_ATIVO"] == 1,
+            group_id=row.get("ID_GRUPO_EVENTO"),
         )
 
     @property
@@ -158,10 +165,11 @@ class EventGroup:
         )
 
 
-class EventGroupFormData(LabelFieldsData):
+class EventGroupFormData(GroupLabelFieldsData):
     """Campos do formulário de grupo de eventos, como texto.
 
-    As etiquetas de LabelFieldsData são as que valem em todos os eventos.
+    As etiquetas `label_*` valem em todos os eventos; as `local_*`, cada uma
+    na sede do seu prefixo.
 
     Args:
         name (str): Nome do grupo.
@@ -173,6 +181,40 @@ class EventGroupFormData(LabelFieldsData):
 
     name: str = ""
     labeling_test: str = "0"
+
+
+class EventGroupEditData(LabelBatchFormData):
+    """Campos da edição do grupo na Consulta, como texto.
+
+    Os lotes gravados vêm em listas paralelas, uma posição por faixa; os de
+    LabelBatchFormData são os do Novo lote.
+
+    Args:
+        name (str): Nome do grupo.
+        labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
+        batch_ids (list[str]): ID_LOTE_ETIQUETA de cada faixa gravada.
+        batch_codes (list[str]): Prefixo de cada faixa; vazio sem prefixo.
+        batch_firsts (list[str]): Primeira etiqueta de cada faixa.
+        batch_lasts (list[str]): Última etiqueta de cada faixa.
+        batch_events (list[str]): Evento da sede ligado a cada faixa; vazio
+            quando aguarda ou quando o lote vale em todo o grupo.
+        deleted_batch_ids (list[str]): Faixas marcadas para excluir.
+        seat_event (str): Evento do Novo lote regional; vazio quando o evento
+            ainda não foi cadastrado.
+
+    Returns:
+        EventGroupEditData: Valores recebidos, ainda sem validação.
+    """
+
+    name: str = ""
+    labeling_test: str = "0"
+    batch_ids: list[str] = Field(default_factory=list)
+    batch_codes: list[str] = Field(default_factory=list)
+    batch_firsts: list[str] = Field(default_factory=list)
+    batch_lasts: list[str] = Field(default_factory=list)
+    batch_events: list[str] = Field(default_factory=list)
+    deleted_batch_ids: list[str] = Field(default_factory=list)
+    seat_event: str = ""
 
 
 @dataclass(frozen=True)

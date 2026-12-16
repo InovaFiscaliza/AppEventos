@@ -24,14 +24,6 @@ def test_fetch_action_uses_basic_auth_and_reads_responsible_and_participants(
 
     A equipe de todas as atividades é unida sem nomes vazios, sem repetições
     e sem o responsável.
-
-    Args:
-        monkeypatch (pytest.MonkeyPatch): Substitui o cliente HTTP e a credencial.
-        tmp_path (Path): Pasta para armazenar o usuário fictício.
-        entry (str): Conteúdo do arquivo de credencial em um formato aceito.
-
-    Returns:
-        None.
     """
     credential = tmp_path / "credencial"
     credential.write_text(entry + "\n", encoding="utf-8-sig")
@@ -118,14 +110,7 @@ def test_fetch_action_uses_basic_auth_and_reads_responsible_and_participants(
     "value", [None, "", "  ", "2026-04-01", "31/02/2026", 20260401]
 )
 def test_missing_or_invalid_date_becomes_none(value: object) -> None:
-    """Aceita só datas reais em "dd/mm/aaaa", sem invalidar o restante da ação.
-
-    Args:
-        value (object): Conteúdo do campo `value` enviado pelo eFiscaliza.
-
-    Returns:
-        None.
-    """
+    """Aceita só datas reais em "dd/mm/aaaa", sem invalidar o restante da ação."""
     assert (
         efiscaliza_api._read_date(
             {"dtInicioDesejado": {"value": value}}, "dtInicioDesejado"
@@ -154,28 +139,12 @@ def test_responsible_profile_comes_only_from_the_responsible(
     responsible: tuple[str, ...],
     expected: efiscaliza_api.ResponsibleProfile | None,
 ) -> None:
-    """Aceita o bloco `usuario` só quando é do único responsável da ação.
-
-    Args:
-        user (object): Bloco `usuario` da resposta.
-        responsible (tuple[str, ...]): Responsáveis selecionados na ação.
-        expected (ResponsibleProfile | None): Perfil esperado.
-
-    Returns:
-        None.
-    """
+    """Aceita o bloco `usuario` só quando é do único responsável da ação."""
     assert efiscaliza_api._read_responsible_profile(user, responsible) == expected
 
 
 def test_explicit_action_not_found_response() -> None:
-    """Distingue a ação inexistente de um código textual encontrado.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-    """
+    """Distingue a ação inexistente de um código textual encontrado."""
     assert (
         efiscaliza_api._parse_response(
             {
@@ -192,15 +161,7 @@ def test_explicit_action_not_found_response() -> None:
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 def test_client_refuses_redirects(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
-    """Verifica que o cliente não leva a credencial ao destino de um redirecionamento.
-
-    Args:
-        monkeypatch (pytest.MonkeyPatch): Remove a CA configurada no ambiente.
-        status (int): Código HTTP do redirecionamento.
-
-    Returns:
-        None.
-    """
+    """Verifica que o cliente não leva a credencial ao destino de um redirecionamento."""
     monkeypatch.delenv("EFISCALIZA_CA_FILE", raising=False)
     request = Request(
         "https://origem.example.test/", headers={"Authorization": "Basic x"}

@@ -3,7 +3,7 @@
 from fastapi import Request
 from starlette.datastructures import UploadFile
 
-from src.modules.tagging.label_art_adapter import MAX_UPLOAD_BYTES
+from src.modules.arts.label_art_adapter import MAX_UPLOAD_BYTES
 
 
 async def read_label_images(request: Request) -> dict[str, bytes]:

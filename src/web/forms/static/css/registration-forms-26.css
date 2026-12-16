@@ -115,9 +115,17 @@
     gap: 1.5rem;
 }
 
-.etiquetas-corpo > .etiquetas-aparencia {
+/* Sem faixa, o aviso ocupa o lugar da aparência (label-fields-6.js). */
+.etiquetas-corpo > .etiquetas-aparencia,
+.etiquetas-corpo > .etiquetas-aparencia-vazia {
     padding-top: 1.5rem;
     border-top: 1px solid var(--wf-border);
+}
+
+.etiquetas-aparencia-vazia > p {
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: 0.875rem;
 }
 
 @media (min-width: 1200px) {
@@ -125,7 +133,8 @@
         grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
     }
 
-    .etiquetas-corpo > .etiquetas-aparencia {
+    .etiquetas-corpo > .etiquetas-aparencia,
+    .etiquetas-corpo > .etiquetas-aparencia-vazia {
         padding: 0 0 0 1.5rem;
         border-top: 0;
         border-left: 1px solid var(--wf-border);
@@ -236,9 +245,130 @@
     width: 100%;
 }
 
-/* O recuo dos campos de texto estreitaria a cor. */
+/* A cor vira uma amostra arredondada dentro da caixa dos demais campos. */
 .etiquetas-painel input[type="color"] {
-    padding: 0.25rem;
+    padding: 4px;
+    cursor: pointer;
+}
+
+.etiquetas-painel input[type="color"]::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.etiquetas-painel input[type="color"]::-webkit-color-swatch {
+    border: 1px solid var(--wf-border);
+    border-radius: 5px;
+}
+
+.etiquetas-painel input[type="color"]::-moz-color-swatch {
+    border: 1px solid var(--wf-border);
+    border-radius: 5px;
+}
+
+/* Tamanho do número: a régua na altura dos campos, com o valor ao lado. */
+.etiquetas-numero-faixa {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 38px;
+}
+
+.etiquetas-painel .etiquetas-numero-tamanho {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--wf-accent);
+    cursor: pointer;
+}
+
+.etiquetas-numero-valor {
+    min-width: 2.75rem;
+    color: var(--wf-text-strong);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+/* Arquivo: área tracejada como o cartão "Minha arte", com o input transparente por cima. */
+.etiquetas-arquivo {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border: 1px dashed var(--wf-border-strong);
+    border-radius: 8px;
+    background: var(--wf-surface);
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.etiquetas-arquivo:hover,
+.etiquetas-arquivo:has(.etiquetas-arquivo-input:active) {
+    border-color: var(--wf-accent);
+    background: #e8f2fb;
+}
+
+.etiquetas-arquivo:has(.etiquetas-arquivo-input:focus-visible) {
+    border-color: #93c5fd;
+    box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.24);
+}
+
+.etiquetas-arquivo.etiquetas-arquivo-escolhido {
+    border-style: solid;
+    border-color: var(--wf-accent);
+}
+
+.etiquetas-arquivo-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.etiquetas-arquivo-icone {
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: none;
+    stroke: var(--wf-accent);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.etiquetas-arquivo-texto {
+    display: grid;
+    flex: 1;
+    gap: 0.125rem;
+    min-width: 0;
+}
+
+.etiquetas-arquivo-nome {
+    overflow: hidden;
+    color: var(--wf-text-strong);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.etiquetas-arquivo-dica {
+    color: var(--wf-text-muted);
+    font-size: 0.75rem;
+}
+
+/* Parece o botão secundário da página; o clique é do input por cima. */
+.etiquetas-arquivo-botao {
+    flex: none;
+    padding: 0.45rem 0.875rem;
+    border: 1px solid var(--color-primary);
+    border-radius: var(--border-radius-intermediate);
+    background: var(--wf-surface);
+    color: var(--color-primary);
+    font-size: 0.8125rem;
+    font-weight: 600;
 }
 
 /* Moldura da prévia: ocupa a largura que sobra, com a etiqueta no centro. */

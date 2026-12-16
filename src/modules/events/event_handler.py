@@ -7,7 +7,7 @@ from typing import cast
 from src.infra.db_handler import DbRow
 from src.modules.events.models import EventGroup
 from src.modules.tagging.label_batch_writer import LabelBatchWriter
-from src.modules.tagging.models import LabelBatch
+from src.modules.tagging.models import LabelBatch, LabelBatchChanges
 
 _EVENT_ORDER = (("NO_EVENTO", "ASC"), ("ID_EVENTO", "ASC"))
 # Evento excluído fica gravado com IC_ATIVO = 0 e só aparece na consulta, para leitura.
@@ -40,7 +40,8 @@ class EventHandler(LabelBatchWriter):
             None.
 
         Returns:
-            list[DbRow]: ID, nome, datas e IC_ATIVO, com `MUNICIPIO` para exibição,
+            list[DbRow]: ID, nome, datas, IC_ATIVO e ID_GRUPO_EVENTO, com
+                `MUNICIPIO` para exibição,
                 `SG_UF` e `COORDENADOR` (nome do fiscal responsável), que podem
                 ser None, por ordem de nome.
 
@@ -58,6 +59,7 @@ class EventHandler(LabelBatchWriter):
                     "CO_MUNICIPIO_IBGE",
                     "ID_FISCAL_RESPONSAVEL",
                     "IC_ATIVO",
+                    "ID_GRUPO_EVENTO",
                 ),
                 order_by=_EVENT_ORDER,
             )
@@ -134,6 +136,86 @@ class EventHandler(LabelBatchWriter):
             limit=1,
         )
         return EventGroup.from_row(rows[0]) if rows else None
+
+    def get_event_group(self, group_id: int) -> EventGroup | None:
+        """Lê um grupo de eventos.
+
+        Args:
+            group_id (int): ID_GRUPO_EVENTO.
+
+        Returns:
+            EventGroup | None: Grupo, ou None se ele não existir.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        row = self._select_row(
+            "TB_GRUPO_EVENTO", {"ID_GRUPO_EVENTO": group_id}, columns=_GROUP_COLUMNS
+        )
+        return None if row is None else EventGroup.from_row(row)
+
+    def list_group_event_ids(self, group_id: int) -> set[int]:
+        """Lê os eventos ativos de um grupo, que podem receber lotes de sede.
+
+        Args:
+            group_id (int): ID_GRUPO_EVENTO.
+
+        Returns:
+            set[int]: ID_EVENTO dos eventos ativos do grupo.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        rows = self._select_batch(
+            "TB_EVENTO",
+            {**_ACTIVE, "ID_GRUPO_EVENTO": group_id},
+            columns=("ID_EVENTO",),
+        )
+        return {row["ID_EVENTO"] for row in rows}
+
+    def update_event_group(
+        self, group: EventGroup, changes: LabelBatchChanges | None = None
+    ) -> bool:
+        """Grava o nome, o indicador de teste e os lotes do grupo, tudo ou nada.
+
+        Desligar o teste não apaga os lotes: como no evento, só esconde as
+        etiquetas dos cadastros.
+
+        Args:
+            group (EventGroup): Grupo com os valores novos, já validados.
+            changes (LabelBatchChanges | None): Lotes alterados, excluídos e
+                novos; None não mexe nos lotes.
+
+        Returns:
+            bool: False se o grupo ou um lote alterado não existir mais; nada
+                é gravado.
+
+        Raises:
+            psycopg.errors.UniqueViolation: Se outro grupo já tiver o nome.
+            TaggingError: Se uma mudança deixar de fora etiquetas usadas.
+            BatchOverlapError: Se uma faixa se sobrepuser à de outro lote.
+            psycopg.Error: Se a gravação falhar.
+        """
+        with self._unit_of_work():
+            locked = self._select_batch(
+                "TB_GRUPO_EVENTO",
+                {"ID_GRUPO_EVENTO": group.id},
+                columns=("ID_GRUPO_EVENTO",),
+                for_update=True,
+            )
+            if not locked:
+                return False
+            if changes is not None and not self._apply_batch_changes(group.id, changes):
+                return False
+            changed = self._update_row(
+                "TB_GRUPO_EVENTO",
+                {
+                    "NO_GRUPO_EVENTO": group.name,
+                    "IC_TESTE_ETIQUETAGEM": int(group.has_labeling_test),
+                },
+                {"ID_GRUPO_EVENTO": group.id},
+            )
+        return changed > 0
 
     def insert_event_group(
         self,

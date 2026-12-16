@@ -3,12 +3,13 @@
 import re
 from dataclasses import dataclass
 from io import BytesIO
+from pathlib import Path
 from xml.etree import ElementTree
 
 import resvg_py
 from PIL import Image, ImageOps
 
-from src.modules.tagging.models import TaggingError
+from src.modules.arts.models import ArtError
 
 # O NGINX recusa corpos acima de 1 MiB; sobra espaço para o resto do formulário.
 MAX_UPLOAD_BYTES = 1_000_000
@@ -20,6 +21,9 @@ _MAX_RATIO = 8  # Entre o lado maior e o menor.
 _SVG_SIDE = 2000  # Lado maior do desenho do SVG, antes de tirar as margens.
 _EMBEDDED_IMAGE = re.compile(r"\s*data:image/(png|jpe?g|gif|webp)[;,]", re.IGNORECASE)
 _LENGTH = re.compile(r"\s*([0-9]*\.?[0-9]+)\s*(px|pt|pc|mm|cm|in)?\s*")
+# Textos do SVG saem sempre em Rawline, a fonte da aplicação: o desenho não depende
+# das fontes instaladas no servidor. Os TTF vêm dos WOFF2 de web/layout/static/fonts.
+_FONTS = sorted(str(path) for path in (Path(__file__).parent / "fonts").glob("*.ttf"))
 
 
 @dataclass(frozen=True)
@@ -63,13 +67,13 @@ class LabelArtAdapter:
             AdaptedArt: Arte no padrão.
 
         Raises:
-            TaggingError: Se o arquivo não for uma imagem aceita, ou for grande,
+            ArtError: Se o arquivo não for uma imagem aceita, ou for grande,
                 pequeno, comprido ou vazio demais.
         """
         if not content:
-            raise TaggingError("Escolha o arquivo da arte.")
+            raise ArtError("Escolha o arquivo da arte.")
         if len(content) > MAX_UPLOAD_BYTES:
-            raise TaggingError("O arquivo da arte deve ter até 1 MB.")
+            raise ArtError("O arquivo da arte deve ter até 1 MB.")
         if content.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<"):
             content = self._render_svg(content)
         image = self._open(content)
@@ -77,11 +81,11 @@ class LabelArtAdapter:
         # Só a margem transparente sai: uma borda branca pode ser parte da arte.
         box = image.getchannel("A").getbbox()
         if box is None:
-            raise TaggingError("A arte está vazia.")
+            raise ArtError("A arte está vazia.")
         image = image.crop(box)
         self._check_ratio(*image.size)
         if min(image.size) < _MIN_SIDE:
-            raise TaggingError(
+            raise ArtError(
                 f"A arte é pequena demais: {image.width} × {image.height} pixels. "
                 f"O menor lado deve ter ao menos {_MIN_SIDE}."
             )
@@ -104,12 +108,12 @@ class LabelArtAdapter:
             Image.Image: Imagem em RGBA.
 
         Raises:
-            TaggingError: Se não for PNG ou JPG, ou tiver pixels demais.
+            ArtError: Se não for PNG ou JPG, ou tiver pixels demais.
         """
         try:
             with Image.open(BytesIO(content), formats=("PNG", "JPEG")) as image:
                 if image.width * image.height > _MAX_PIXELS:
-                    raise TaggingError("A imagem da arte tem pixels demais.")
+                    raise ArtError("A imagem da arte tem pixels demais.")
                 return ImageOps.exif_transpose(image).convert("RGBA")
         except (
             OSError,
@@ -117,9 +121,9 @@ class LabelArtAdapter:
             ValueError,
             Image.DecompressionBombError,
         ) as error:
-            if isinstance(error, TaggingError):
+            if isinstance(error, ArtError):
                 raise
-            raise TaggingError(
+            raise ArtError(
                 "Não foi possível ler a arte. Envie um arquivo SVG, PNG ou JPG."
             ) from error
 
@@ -133,25 +137,17 @@ class LabelArtAdapter:
             bytes: Desenho em PNG.
 
         Raises:
-            TaggingError: Se o SVG for inválido, não tiver dimensões, tiver
-                textos ou usar imagens que não estejam dentro dele.
+            ArtError: Se o SVG for inválido, não tiver dimensões ou usar
+                imagens que não estejam dentro dele.
         """
         try:
             root = ElementTree.fromstring(content)
         except (ElementTree.ParseError, ValueError, LookupError) as error:
-            raise TaggingError("O arquivo SVG da arte está inválido.") from error
+            raise ArtError("O arquivo SVG da arte está inválido.") from error
         if root.tag.rpartition("}")[2] != "svg":
-            raise TaggingError("O arquivo da arte não é um SVG.")
+            raise ArtError("O arquivo da arte não é um SVG.")
+        self._remove_sample_number(root)
         for element in root.iter():
-            # Sem a fonte no servidor, o texto sumiria do desenho sem aviso.
-            if (
-                element.tag.rpartition("}")[2] == "text"
-                and "".join(element.itertext()).strip()
-            ):
-                raise TaggingError(
-                    "O SVG tem textos, que dependem de fontes fora do arquivo. "
-                    "Converta-os em curvas ou envie a arte em PNG."
-                )
             for name, value in element.attrib.items():
                 if (
                     name.rpartition("}")[2] == "href"
@@ -159,7 +155,7 @@ class LabelArtAdapter:
                     and not value.strip().startswith("#")
                     and not _EMBEDDED_IMAGE.match(value)
                 ):
-                    raise TaggingError(
+                    raise ArtError(
                         "O SVG usa uma imagem de fora do arquivo. "
                         "Incorpore-a ao SVG ou envie a arte em PNG."
                     )
@@ -174,10 +170,33 @@ class LabelArtAdapter:
             # Desenha a árvore conferida acima, e não o texto recebido.
             return resvg_py.svg_to_bytes(
                 svg_string=ElementTree.tostring(root, encoding="unicode"),
+                skip_system_fonts=True,
+                font_files=_FONTS,
+                font_family="Rawline",
+                serif_family="Rawline",
+                sans_serif_family="Rawline",
+                monospace_family="Rawline",
                 **{side: _SVG_SIDE},
             )
         except ValueError as error:
-            raise TaggingError("Não foi possível desenhar o SVG da arte.") from error
+            raise ArtError("Não foi possível desenhar o SVG da arte.") from error
+
+    @staticmethod
+    def _remove_sample_number(root: ElementTree.Element) -> None:
+        """Tira do SVG o número de exemplo, marcado com `data-numero`.
+
+        A arte vai sem número: a aplicação escreve o de cada etiqueta.
+
+        Args:
+            root (ElementTree.Element): Elemento `<svg>`, alterado no lugar.
+
+        Returns:
+            None.
+        """
+        for parent in list(root.iter()):
+            for child in list(parent):
+                if "data-numero" in child.attrib:
+                    parent.remove(child)
 
     @staticmethod
     def _svg_size(root: ElementTree.Element) -> tuple[float, float]:
@@ -191,7 +210,7 @@ class LabelArtAdapter:
             tuple[float, float]: Largura e altura, em unidades do desenho.
 
         Raises:
-            TaggingError: Se não houver dimensões válidas.
+            ArtError: Se não houver dimensões válidas.
         """
         try:
             if "viewBox" in root.attrib:
@@ -205,9 +224,9 @@ class LabelArtAdapter:
                 width, height = (float(match[1]) for match in matches if match)
                 root.set("viewBox", f"0 0 {width} {height}")
         except ValueError as error:
-            raise TaggingError("O SVG da arte não informa o seu tamanho.") from error
+            raise ArtError("O SVG da arte não informa o seu tamanho.") from error
         if not (0 < width < float("inf") and 0 < height < float("inf")):
-            raise TaggingError("O SVG da arte não informa o seu tamanho.")
+            raise ArtError("O SVG da arte não informa o seu tamanho.")
         return width, height
 
     @staticmethod
@@ -222,10 +241,10 @@ class LabelArtAdapter:
             None.
 
         Raises:
-            TaggingError: Se um lado for mais de oito vezes o outro.
+            ArtError: Se um lado for mais de oito vezes o outro.
         """
         if max(width, height) > _MAX_RATIO * min(width, height):
-            raise TaggingError("A arte é comprida demais para uma etiqueta.")
+            raise ArtError("A arte é comprida demais para uma etiqueta.")
 
     @staticmethod
     def _to_png(image: Image.Image) -> bytes:

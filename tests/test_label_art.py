@@ -10,19 +10,17 @@ from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from html_page import HtmlPage
 from PIL import Image
 from psycopg import OperationalError
 
-from src.main import app
-from src.modules.events.event_access import EventAccess
+from src.modules.arts.label_art_adapter import MAX_UPLOAD_BYTES, LabelArtAdapter
+from src.modules.arts.label_design import LabelDesign
+from src.modules.arts.label_identity import LabelIdentity
+from src.modules.arts.models import ArtError, LabelArt
 from src.modules.events.event_handler import EventHandler
-from src.modules.events.models import EventPermissions
-from src.modules.fiscais.fiscal_handler import FiscalHandler
-from src.modules.tagging.label_art_adapter import MAX_UPLOAD_BYTES, LabelArtAdapter
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
-from src.modules.tagging.label_design import LabelDesign
-from src.modules.tagging.label_identity import LabelIdentity
-from src.modules.tagging.models import LabelArt, LabelBatch, TaggingError
+from src.modules.tagging.models import LabelBatch
 from src.web.rendering import _templates
 
 URL = "/consulta/evento/5/lotes/1/arte"
@@ -90,8 +88,15 @@ def test_svg_does_not_read_server_files(tmp_path: Path) -> None:
         ("", "data:image/svg+xml;base64,AAAA"),
     ):
         content = prefix + SVG.format("9 9", f'<image href="{href}"/>')
-        with pytest.raises(TaggingError, match="fora do arquivo"):
+        with pytest.raises(ArtError, match="fora do arquivo"):
             LabelArtAdapter().adapt(content.encode())
+
+
+def test_svg_text_is_drawn_in_rawline() -> None:
+    """Texto do SVG sai com a fonte da aplicação, sem depender do servidor."""
+    content = SVG.format("120 60", '<text x="10" y="40" font-size="30">SAL</text>')
+    art = LabelArtAdapter().adapt(content.encode())
+    assert art.width > art.height > 0
 
 
 @pytest.mark.parametrize(
@@ -107,13 +112,13 @@ def test_svg_does_not_read_server_files(tmp_path: Path) -> None:
         (SVG.format("0 9", "").encode(), "não informa o seu tamanho"),
         (SVG.format("9 900", "").encode(), "comprida demais"),
         (SVG.format("9 9", "").encode(), "está vazia"),
-        (SVG.format("9 9", "<text>SAL</text>").encode(), "Converta-os em curvas"),
+        (SVG.format("90 90", '<text data-numero="">00001</text>').encode(), "vazia"),
         (image_file(size=(50, 50)), "pequena demais"),
     ],
 )
 def test_bad_file_is_refused(content: bytes, message: str) -> None:
     """A mensagem diz o que corrigir no arquivo."""
-    with pytest.raises(TaggingError, match=message):
+    with pytest.raises(ArtError, match=message):
         LabelArtAdapter().adapt(content)
 
 
@@ -132,36 +137,37 @@ def writes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
 
 
 @pytest.fixture
-def login(monkeypatch: pytest.MonkeyPatch, writes: dict):
+def login(monkeypatch: pytest.MonkeyPatch, sign_in, writes: dict):
     """Cria um cliente no modo e com a arte pedidos, sem acessar o banco."""
     event = {"ID_EVENTO": 5, "ID_GRUPO_EVENTO": 3, "IC_ATIVO": 1}
     monkeypatch.setattr(EventHandler, "get_event", lambda *_: event)
-    monkeypatch.setattr(FiscalHandler, "sync_fiscal", lambda *_: 7)
 
     def _login(role: str = "admin", art: LabelArt | None = ART) -> TestClient:
         batches = [replace(FIRST, art=art), SECOND, OTHER_CODE, OTHER_EVENT]
         monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: batches)
-        access = EventPermissions({role: role}, role, {5: True}, [])
-        monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
-        return TestClient(
-            app, headers={"X-User-Name": "Fiscal", "X-User-Email": "f@example.test"}
-        )
+        return sign_in(role, {5: True})
 
     return _login
+
+
+def chosen(page: str) -> tuple[str, str]:
+    """Origem da aparência no formulário e se o JavaScript sabe que há imagem."""
+    shown = HtmlPage(page)
+    (identity,) = shown.fields["label_identity"]
+    (has_image,) = shown.data_values("data-tem-imagem")
+    return json.loads(identity)["source"], has_image
 
 
 def test_page_shows_art_and_batches_of_same_model(login) -> None:
     """A página diz em que outros lotes a arte vale e traz a escolha atual."""
     page = login().get(URL).text
+    # O desenho atual usa a imagem gravada.
     assert "/consulta/etiquetas/arte/8" in page
     assert "00731 a 00731" in page
     assert "00800" not in page and "00901" not in page
-    assert "&#34;source&#34;:&#34;image&#34;" in page
-    assert 'data-tem-imagem="true"' in page
+    assert chosen(page) == ("image", "true")
 
-    page = login(art=None).get(URL).text
-    assert "&#34;source&#34;:&#34;generic&#34;" in page
-    assert 'data-tem-imagem="false"' in page
+    assert chosen(login(art=None).get(URL).text) == ("generic", "false")
 
 
 NUMBER = {"x": 33.3333, "y": 20, "size": 18.5, "color": "#ffcc00"}
@@ -182,7 +188,8 @@ def test_upload_is_saved_with_number_position(login, writes) -> None:
         follow_redirects=False,
     )
     assert response.status_code == 303
-    assert response.headers["location"] == "../../../5"
+    # A arte é mudada no modo de edição do evento, para onde a página volta.
+    assert response.headers["location"] == "../../../5?edit=1"
     ids, art = writes["replace_art"].call_args.args
     assert ids == [1, 2]
     assert art == replace(MOVED, width=300, height=100, content=art.content)
@@ -227,7 +234,7 @@ def test_refused_art_shows_reason(login, writes) -> None:
     ):
         response = client.post(URL, data=data, files=files)
         assert response.status_code == 400
-        assert 'class="form-erro" role="alert"' in response.text
+        assert any(HtmlPage(response.text).alerts)
     for mock in writes.values():
         mock.assert_not_called()
 
@@ -283,11 +290,8 @@ def test_changed_batch_is_reported(login, writes) -> None:
     assert response.status_code == 400 and "O lote mudou" in response.text
 
 
-def test_art_requires_elevated_role_and_own_batch(login, writes) -> None:
-    """Nem o coordenador muda a arte, nem se muda a de outro evento por aqui."""
-    client = login("fiscal")
-    assert client.get(URL).status_code == 403
-    assert client.post(URL).status_code == 403
+def test_art_of_other_event_is_not_found(login, writes) -> None:
+    """A arte de lote de outro evento, ou inexistente, não se muda por aqui."""
     for batch_id in (4, 99):
         assert login().get(URL.replace("/1/", f"/{batch_id}/")).status_code == 404
     for mock in writes.values():

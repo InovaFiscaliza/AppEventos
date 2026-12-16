@@ -1,7 +1,6 @@
 {% extends "query/layout.html" %}
 
-{# As chaves de status também compõem a classe CSS consulta-<status>. #}
-{% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
+{% from "query/event_card.html" import event_card with context %}
 
 {% block query_content %}
 <section aria-labelledby="consulta-eventos-titulo">
@@ -11,17 +10,16 @@
         {# Pesquisa única para as duas seções. Limpar fica à esquerda da lupa, que assim não muda de lugar. #}
         <div class="consulta-ferramentas">
             {% if filters.is_applied %}
-            <a class="consulta-icone consulta-limpar" href="{{ url_for('query_event') }}?all=1"
+            <a class="consulta-icone consulta-limpar" href="{{ url_for('query_event_list') }}"
                aria-label="Limpar filtros" data-dica="Limpar filtros"></a>
             {% endif %}
             {# <details> abre o painel sem JS; app.js o fecha com Esc ou clique fora (data-fecha-fora). #}
             <details class="consulta-busca" data-fecha-fora{% if filter_error %} open{% endif %}>
                 <summary class="consulta-icone consulta-pesquisar{% if filters.is_applied %} consulta-icone-ativo{% endif %}"
                          aria-label="Pesquisar eventos" data-dica="Pesquisar eventos"></summary>
-                {# GET: os filtros ficam na URL. all=1 mantém a lista com evento de trabalho selecionado. #}
-                <form class="wf-panel consulta-busca-painel" method="get" action="{{ url_for('query_event') }}"
+                {# GET: os filtros ficam na URL. #}
+                <form class="wf-panel consulta-busca-painel" method="get" action="{{ url_for('query_event_list') }}"
                       role="search" aria-label="Pesquisar eventos">
-                    <input type="hidden" name="all" value="1">
                     <div class="form-field">
                         <label for="filtro-nome">Nome do evento</label>
                         <input id="filtro-nome" name="name" type="search" class="form-control"
@@ -75,7 +73,7 @@
         {% for chip in filter_chips %}
         <li>
             {{ chip.label }}
-            <a href="{{ url_for('query_event') }}?{{ chip.query }}" aria-label="Remover filtro {{ chip.label }}"></a>
+            <a href="{{ url_for('query_event_list') }}{% if chip.query %}?{{ chip.query }}{% endif %}" aria-label="Remover filtro {{ chip.label }}"></a>
         </li>
         {% endfor %}
     </ul>
@@ -96,17 +94,7 @@
         <ul class="consulta-cartoes">
             {% for event in events %}
             <li>
-                <a class="wf-panel consulta-cartao" href="{{ url_for('query_event_detail', event_id=event.id) }}">
-                    {% if event.status %}
-                    <span class="consulta-situacao consulta-{{ event.status }}">{{ status_labels[event.status] }}</span>
-                    {% endif %}
-                    <strong>{{ event.name }}</strong>
-                    <span class="consulta-dado consulta-local">{{ event.municipality or "Local não informado" }}</span>
-                    <span class="consulta-dado consulta-periodo">{{ event.period }}</span>
-                    <span class="consulta-dado consulta-coordenador">
-                        <span class="sr-only">Coordenador: </span>{{ event.coordinator or "Coordenador não informado" }}
-                    </span>
-                </a>
+                {{ event_card(event) }}
             </li>
             {% endfor %}
         </ul>
@@ -134,14 +122,7 @@
         <ul class="consulta-cartoes">
             {% for event in inactive_events %}
             <li>
-                <a class="wf-panel consulta-cartao" href="{{ url_for('query_event_detail', event_id=event.id) }}">
-                    <strong>{{ event.name }}</strong>
-                    <span class="consulta-dado consulta-local">{{ event.municipality or "Local não informado" }}</span>
-                    <span class="consulta-dado consulta-periodo">{{ event.period }}</span>
-                    <span class="consulta-dado consulta-coordenador">
-                        <span class="sr-only">Coordenador: </span>{{ event.coordinator or "Coordenador não informado" }}
-                    </span>
-                </a>
+                {{ event_card(event) }}
             </li>
             {% endfor %}
         </ul>

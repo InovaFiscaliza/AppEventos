@@ -1,5 +1,6 @@
 """Testes do formulário de teste e etiquetagem."""
 
+import json
 import re
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -7,13 +8,12 @@ from urllib.parse import urljoin
 
 import pytest
 from fastapi.testclient import TestClient
+from html_page import HtmlPage
 from psycopg import OperationalError
 
-from src.main import app
 from src.modules.events.event_access import EventAccess
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.models import EventPermissions
-from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.tagging.models import (
     Entity,
     Responsible,
@@ -26,6 +26,7 @@ from src.web.forms.tagging_form import label_ranges
 from src.web.rendering import _templates
 
 FISCAL_ID = 42
+FORM_URL = "/cadastro/teste-e-etiquetagem"
 # Linhas devolvidas por cada método list_* do TaggingHandler.
 OPTIONS = {
     "list_profiles": [
@@ -90,32 +91,12 @@ LINKED = {
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    """Cliente de um fiscal da equipe do evento 5, sem evento selecionado.
-
-    Args:
-        monkeypatch (pytest.MonkeyPatch): Substitui o acesso ao banco.
-
-    Returns:
-        TestClient: Cliente HTTP identificado.
-    """
-    monkeypatch.setattr(FiscalHandler, "sync_fiscal", lambda self, profile: FISCAL_ID)
-    access = EventPermissions(
-        {"fiscal": "Fiscal"},
-        "fiscal",
-        {5: False},
-        [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}],
-    )
-    monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
+def client(monkeypatch: pytest.MonkeyPatch, sign_in) -> TestClient:
+    """Cliente de um fiscal da equipe do evento 5, sem evento selecionado."""
     monkeypatch.setattr(
         EventHandler,
         "get_event",
-        lambda self, event_id: {
-            "ID_EVENTO": event_id,
-            "MUNICIPIO": "Salvador (BA)",
-            "VR_LATITUDE": Decimal("-12.974612"),
-            "VR_LONGITUDE": Decimal("-38.510239"),
-        },
+        lambda self, event_id: {"ID_EVENTO": event_id},
     )
     for method, rows in OPTIONS.items():
         monkeypatch.setattr(TaggingHandler, method, lambda self, rows=rows: rows)
@@ -146,8 +127,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             {"ID_FISCAL": FISCAL_ID, "NO_FISCAL": "Eric"},
         ],
     )
-    identity = {"X-User-Name": "Eric", "X-User-Email": "eric@example.test"}
-    return TestClient(app, headers=identity)
+    events = [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}]
+    return sign_in("fiscal", {5: False}, events, FISCAL_ID)
 
 
 def select_event(client: TestClient) -> None:
@@ -160,75 +141,79 @@ def test_form_needs_work_event(client: TestClient) -> None:
     page = client.get("/cadastro/teste-e-etiquetagem").text
 
     assert "Em qual evento você vai registrar?" in page
-    assert 'id="formulario-teste"' not in page
+    assert FORM_URL not in HtmlPage(page).forms
 
 
-def test_form_shows_event_place_and_options(client: TestClient) -> None:
-    """O formulário traz o local do evento, a equipe e as listas do banco."""
+def test_form_shows_options(client: TestClient) -> None:
+    """O formulário traz o campo de local e as listas do banco."""
     select_event(client)
-    page = client.get("/cadastro/teste-e-etiquetagem").text
+    page = HtmlPage(client.get("/cadastro/teste-e-etiquetagem").text)
 
-    assert 'id="formulario-teste"' in page
-    assert 'value="Salvador (BA)"' in page
-    assert 'value="-12.974612"' in page
-    assert 'name="location"' in page
-    assert 'value="PJ"' in page and 'value="OUTORGADO"' in page
+    assert FORM_URL in page.forms and "location" in page.fields
+    assert page.options["entity_profile"] == {
+        "PJ": "Pessoa Jurídica",
+        "PF": "Pessoa Física",
+    }
+    assert page.options["license"] == {"OUTORGADO": "Outorgado"}
     # Os contatos ficam no painel de responsáveis, não na entidade.
-    assert 'id="responsaveis"' in page and 'name="entity_contact"' not in page
+    assert "Responsáveis pela entidade no evento" in page.text
+    assert "entity_contact" not in page.fields
     # O texto do banco é escapado no HTML.
-    assert '<option value="RADIO">Rádio &lt;portátil&gt;</option>' in page
+    assert page.options["equipment_type"]["RADIO"] == "Rádio <portátil>"
     # O campo do tipo "Outros" só aparece com essa opção escolhida.
-    assert re.search(r'id="tipo-equipamento-outro-campo"[^>]*hidden', page)
+    assert "equipment_type_other" in page.hidden_fields
     # O tipo de aplicação mostra a faixa só quando a tem.
-    assert '<option value="1">SLP / UHF (360-470 MHz)</option>' in page
-    assert '<option value="2">Radiação Restrita</option>' in page
-    assert 'id="emissao-largura" class="form-control" type="text"' in page
-    assert "js/tagging-form-11.js" in page
+    assert page.options["emissao-tipo-aplicacao"] == {
+        "": "Selecione o tipo",
+        "1": "SLP / UHF (360-470 MHz)",
+        "2": "Radiação Restrita",
+    }
 
 
 def test_form_offers_permissions_with_batch_ranges(client: TestClient) -> None:
     """A permissão é escolhida no formulário e leva a numeração dos lotes dela."""
     select_event(client)
-    page = " ".join(client.get("/cadastro/teste-e-etiquetagem").text.split())
+    page = HtmlPage(client.get("/cadastro/teste-e-etiquetagem").text)
 
-    assert (
-        'name="permission" value="TODOS" required data-faixas=\'[[1, 2000]]\'' in page
-    )
-    assert "data-faixas='[[21001, 25000]]'" in page
+    assert "permission" in page.required
+    ranges = {
+        item["value"]: json.loads(item["data-faixas"])
+        for item in page.data
+        if item.get("name") == "permission"
+    }
+    assert ranges == {"TODOS": [[1, 2000]], "NAO_PERMITIDO": [[21001, 25000]]}
 
 
 def test_form_brings_label_drawing_of_each_batch(client: TestClient) -> None:
-    """Cada lote leva o desenho da etiqueta, com a cor e a sigla, sem número."""
+    """Cada lote leva ao JavaScript o desenho da etiqueta, com a sigla e sem número."""
     select_event(client)
-    page = client.get("/cadastro/teste-e-etiquetagem").text
+    page = HtmlPage(client.get("/cadastro/teste-e-etiquetagem").text)
 
-    models = re.findall(
-        r'<template class="etiqueta-modelo" data-inicial="(\d+)" data-final="(\d+)">'
-        r"(.*?)</template>",
-        page,
-        re.DOTALL,
-    )
-    assert [model[:2] for model in models] == [("1", "2000"), ("21001", "25000")]
-    single, forbidden = models[0][2], models[1][2]
-    assert 'viewBox="0 0 122 70"' in single and 'fill="#FB7405">RIO</text>' in single
-    # O lote não permitido usa o molde largo, com a sigla em duas linhas escapadas.
-    assert 'viewBox="0 0 264 70"' in forbidden
-    assert ">DO NOT USE</text>" in forbidden
-    assert ">&lt;NÃO USE&gt;</text>" in forbidden
-    for drawing in (single, forbidden):
-        assert re.search(r'<text data-numero=""[^>]*></text>', drawing)
+    drawings = [
+        (item["data-inicial"], item["data-final"], item["text"])
+        for item in page.data
+        if "data-inicial" in item
+    ]
+    assert drawings == [
+        ("1", "2000", "RIO ANATEL"),
+        ("21001", "25000", "DO NOT USE <NÃO USE> ANATEL"),
+    ]
+    # O número fica vazio, para o JavaScript preenchê-lo.
+    numbers = [item["text"] for item in page.data if "data-numero" in item]
+    assert numbers == ["", ""]
 
 
 def test_form_checks_current_fiscal(client: TestClient) -> None:
     """Quem cadastra já vem incluído; a equipe inteira alimenta a busca."""
     select_event(client)
-    page = " ".join(client.get("/cadastro/teste-e-etiquetagem").text.split())
+    page = HtmlPage(client.get("/cadastro/teste-e-etiquetagem").text)
 
-    assert f'<input type="hidden" name="fiscal_ids" value="{FISCAL_ID}">' in page
-    assert 'name="fiscal_ids" value="7"' not in page
+    assert page.fields["fiscal_ids"] == [str(FISCAL_ID)]
     # A busca lê a equipe inteira; o JS tira dos resultados quem já está no teste.
-    assert '<li data-id="7" data-nome="Daniel"></li>' in page
-    assert f'<li data-id="{FISCAL_ID}" data-nome=' in page
+    team = [
+        (item["data-id"], item["data-nome"]) for item in page.data if "data-id" in item
+    ]
+    assert team == [("7", "Daniel"), (str(FISCAL_ID), "Eric")]
 
 
 def test_form_reports_database_failure(
@@ -244,7 +229,7 @@ def test_form_reports_database_failure(
     page = client.get("/cadastro/teste-e-etiquetagem").text
 
     assert "Não foi possível carregar o formulário" in page
-    assert 'id="formulario-teste"' not in page
+    assert FORM_URL not in HtmlPage(page).forms
 
 
 # --- Gravação ---
@@ -277,14 +262,7 @@ VALID_FORM = {
 
 @pytest.fixture
 def saved(monkeypatch: pytest.MonkeyPatch) -> list:
-    """Substitui a gravação e a leitura de entidades do TaggingHandler.
-
-    Args:
-        monkeypatch (pytest.MonkeyPatch): Substitui o acesso ao banco.
-
-    Returns:
-        list: Registros recebidos por insert_test.
-    """
+    """Substitui a gravação e a leitura de entidades do TaggingHandler."""
     records: list = []
 
     def insert(self, record):
@@ -455,7 +433,7 @@ def test_save_rejects_invalid_data(
 
     assert response.status_code == 400
     assert message in response.text
-    assert 'value="Cabine 01"' in response.text
+    assert HtmlPage(response.text).fields["location"] == ["Cabine 01"]
     assert saved == []
 
 
@@ -567,12 +545,11 @@ def test_form_keeps_person_contact_after_error(client: TestClient, saved: list) 
     select_event(client)
     page = client.post(
         "/cadastro/teste-e-etiquetagem", data={**PERSON_FORM, "location": ""}
-    ).text
+    )
+    page = HtmlPage(page.text)
 
-    assert 'id="entidade-contato"' in page
-    assert 'name="own_email"' in page and 'value="maria@exemplo.com"' in page
-    assert 'value="84 99999-0000"' in page
-    assert "responsavel-propria" not in page
+    assert page.fields["own_email"] == ["maria@exemplo.com"]
+    assert page.fields["own_phone"] == ["84 99999-0000"]
 
 
 def test_save_chosen_person_sends_her_contact(
@@ -799,19 +776,19 @@ def test_form_shows_opening_time_and_chosen_entity(
         lambda self, event_id, entity_id: [LINKED] if entity_id == 3 else [],
     )
     select_event(client)
-    page = client.get("/cadastro/teste-e-etiquetagem?entity_id=3").text
+    page = HtmlPage(client.get("/cadastro/teste-e-etiquetagem?entity_id=3").text)
 
-    assert 'name="opened_at" value="20' in page
-    assert re.search(
-        r'id="teste-data-hora"[^>]*value="\d\d/\d\d/\d{4} \d\d:\d\d"', page
-    )
-    assert 'name="entity_id" value="3"' in page
-    assert re.search(r'id="entidade-nome"[^>]*disabled', page)
+    assert page.fields["opened_at"][0].startswith("20")
+    (shown_time,) = page.fields["teste-data-hora"]
+    assert re.fullmatch(r"\d\d/\d\d/\d{4} \d\d:\d\d", shown_time)
+    assert page.fields["entity_id"] == ["3"]
+    assert "entity_name" in page.disabled_fields
     # Vinculado: editável (✎), sem o × de remover, com o ID para atualizar o cadastro.
-    assert re.search(r"<tr data-responsavel data-vinculado>\s*<td>Carlos<", page)
-    assert 'name="responsible_ids" value="10"' in page
-    assert "Editar responsável Carlos" in page
-    assert "Remover responsável Carlos" not in page
+    linked = [item["text"] for item in page.data if "data-vinculado" in item]
+    assert len(linked) == 1 and linked[0].startswith("Carlos ")
+    assert page.fields["responsible_ids"] == ["10"]
+    assert "Editar responsável Carlos" in page.buttons
+    assert "Remover responsável Carlos" not in page.buttons
 
     # Após erro, o vinculado corrigido volta uma vez só, com a correção.
     page = client.post(
@@ -823,9 +800,10 @@ def test_form_shows_opening_time_and_chosen_entity(
             "responsible_ids": ["10"],
             "responsible_names": ["Carlos Alberto"],
         },
-    ).text
-    assert page.count('name="responsible_ids" value="10"') == 1
-    assert "<td>Carlos Alberto<" in page and "<td>Carlos<" not in page
+    )
+    page = HtmlPage(page.text)
+    assert page.fields["responsible_ids"] == ["10"]
+    assert page.fields["responsible_names"] == ["Carlos Alberto"]
 
 
 # --- Consulta ---
@@ -860,15 +838,7 @@ STORED_TEST = {
 
 @pytest.fixture
 def stored(monkeypatch: pytest.MonkeyPatch, saved: list) -> list:
-    """Simula um teste gravado no evento 5 e registra as atualizações.
-
-    Args:
-        monkeypatch (pytest.MonkeyPatch): Substitui o acesso ao banco.
-        saved (list): Fixture que já substitui a leitura de entidades.
-
-    Returns:
-        list: Pares (test_id, registro) recebidos por update_test.
-    """
+    """Simula um teste gravado no evento 5 e registra as atualizações."""
     updates: list = []
     monkeypatch.setattr(
         TaggingHandler,
@@ -888,35 +858,16 @@ def stored(monkeypatch: pytest.MonkeyPatch, saved: list) -> list:
     return updates
 
 
-def test_query_menu_blocks_records_without_event(client: TestClient) -> None:
-    """Sem evento selecionado, só a consulta de eventos fica disponível."""
-    menu = " ".join(client.get("/consulta").text.split())
-
-    assert 'href="http://testserver/consulta/evento"' in menu
-    assert 'href="http://testserver/consulta/teste-e-etiquetagem"' not in menu
-    assert menu.count("modulo-opcao-bloqueada") == 3
-
-
-def test_registration_menu_blocks_records_without_event(client: TestClient) -> None:
-    """Sem evento selecionado, o fiscal não tem cadastro disponível."""
-    menu = " ".join(client.get("/cadastro").text.split())
-
-    assert 'href="http://testserver/cadastro/evento"' not in menu
-    assert 'href="http://testserver/cadastro/teste-e-etiquetagem"' not in menu
-    assert 'href="http://testserver/cadastro/incidente"' not in menu
-    assert 'href="http://testserver/cadastro/emissao-suspeita"' not in menu
-    assert menu.count("modulo-opcao-bloqueada") == 4
-
-
 def test_query_lists_tests_of_work_event(client: TestClient, stored: list) -> None:
     """A lista mostra os testes do evento de trabalho no horário de Brasília."""
     select_event(client)
     page = client.get("/consulta/teste-e-etiquetagem").text
 
-    assert "Consultando o evento" in page
-    assert 'href="http://testserver/consulta/teste-e-etiquetagem/99"' in page
-    assert "Globo" in page and "Rádio &lt;portátil&gt; × 1" in page
-    assert "20/06/2026 19:30" in page
+    shown = HtmlPage(page)
+    assert "Consultando o evento" in shown.text
+    assert "/consulta/teste-e-etiquetagem/99" in shown.links
+    assert "Globo" in shown.text and "Rádio <portátil> × 1" in shown.text
+    assert "20/06/2026 19:30" in shown.text
 
 
 def test_query_detail_is_read_only_then_editable(
@@ -924,25 +875,22 @@ def test_query_detail_is_read_only_then_editable(
 ) -> None:
     """O detalhe abre em leitura; ?edit=1 libera os campos e o salvar."""
     select_event(client)
-    page = client.get("/consulta/teste-e-etiquetagem/99").text
-    assert "form-somente-leitura" in page
-    assert 'class="consulta-icone consulta-editar"' in page
-    assert 'value="Cabine 01"' in page
+    url = "/consulta/teste-e-etiquetagem/99"
+    page = HtmlPage(client.get(url).text)
+    assert "location" in page.disabled_fields
+    assert page.link_targets["Editar teste"] == f"{url}?edit=1"
+    assert page.fields["location"] == ["Cabine 01"]
     # A homologação gravada volta no campo e na linha fixa das observações.
-    assert 'name="approval_number"' in page and 'value="01234-20-01234"' in page
-    assert '<strong id="observacao-homologacao-numero">01234-20-01234</strong>' in page
-    assert ">Rádio reserva</textarea>" in page
-    # A emissão gravada mostra a largura digitada e o texto do tipo, e envia o ID.
-    assert '<td>12.5<input type="hidden" name="bandwidths" value="12.5"></td>' in page
-    assert (
-        "<td>SLP / UHF (360-470 MHz)"
-        '<input type="hidden" name="application_type_ids" value="1"></td>'
-    ) in page
+    assert page.fields["approval_number"] == ["01234-20-01234"]
+    assert "01234-20-01234" in page.text
+    assert page.fields["notes"] == ["Rádio reserva"]
+    # A emissão gravada mostra a largura digitada e envia o ID do tipo.
+    assert page.fields["bandwidths"] == ["12.5"] and "12.5" in page.text
+    assert page.fields["application_type_ids"] == ["1"]
 
-    page = client.get("/consulta/teste-e-etiquetagem/99?edit=1").text
-    assert "form-somente-leitura" not in page
-    assert 'form="formulario-teste" class="consulta-icone consulta-salvar"' in page
-    assert 'action="http://testserver/consulta/teste-e-etiquetagem/99"' in page
+    page = HtmlPage(client.get(f"{url}?edit=1").text)
+    assert "location" not in page.disabled_fields
+    assert "Salvar alterações" in page.buttons and url in page.forms
 
 
 def test_query_saves_changes(client: TestClient, stored: list) -> None:
@@ -999,7 +947,7 @@ def test_work_event_failure_is_reported(
     page = client.get("/cadastro/teste-e-etiquetagem").text
 
     assert "Não foi possível consultar seus eventos" in page
-    assert 'id="formulario-teste"' not in page
+    assert FORM_URL not in HtmlPage(page).forms
 
 
 def test_page_reads_permissions_once(
@@ -1019,7 +967,7 @@ def test_page_reads_permissions_once(
     )
     page = client.get("/cadastro/teste-e-etiquetagem").text
 
-    assert 'id="formulario-teste"' in page
+    assert FORM_URL in HtmlPage(page).forms
     assert len(calls) == 1
 
 
@@ -1058,7 +1006,7 @@ def test_form_shows_labels_as_ranges(client: TestClient) -> None:
     ).text
 
     assert "00001 a 00010 (10)" in page and "00031 a 00040 (10)" in page
-    assert page.count('name="labels"') == 20
+    assert len(HtmlPage(page).fields["labels"]) == 20
 
 
 def test_save_ignores_approval_number_when_not_approved(
@@ -1143,21 +1091,33 @@ def test_form_sends_event_emissions_for_overlap_warning(
     select_event(client)
     page = client.get("/cadastro/teste-e-etiquetagem").text
 
-    assert (
-        "data-emissoes-evento='"
-        '[{"bandwidth": "40000", "frequency": "2400", "test_id": 12}]\''
-    ) in page
-    assert "Faixa ocupada (MHz)" in page and 'colspan="5"' in page
-    assert (
-        'data-url="http://testserver/cadastro/teste-e-etiquetagem/etiquetas-usadas"'
-        in page
-    )
+    shown = HtmlPage(page)
+    (emissions,) = shown.data_values("data-emissoes-evento")
+    assert json.loads(emissions) == [
+        {"bandwidth": "40000", "frequency": "2400", "test_id": 12}
+    ]
+    assert "Faixa ocupada (MHz)" in shown.text
+    used_labels_url = f"http://testserver{FORM_URL}/etiquetas-usadas"
+    assert used_labels_url in shown.data_values("data-url")
 
     # Na edição, as emissões do próprio teste ficam de fora da lista do evento.
     page = client.get("/consulta/teste-e-etiquetagem/99?edit=1").text
     assert calls[-1] == (5, 99)
-    assert 'data-teste="99"' in page
-    assert '<td class="teste-emissao-faixa"></td>' in page
+    assert HtmlPage(page).data_values("data-teste") == ["99"]
+
+
+def test_copa_mold_draws_code_color_and_number_slot() -> None:
+    """Com sigla e cor, vale o molde da Copa; o não permitido é largo, em duas linhas."""
+    macro = _templates.env.get_template("forms/label_svg.html").module.label_svg
+
+    single = str(macro("RIO", "#FB7405", ""))
+    assert 'viewBox="0 0 122 70"' in single and 'fill="#FB7405">RIO</text>' in single
+    forbidden = str(macro("DO NOT USE / <NÃO USE>", "#D50100", "", True))
+    assert 'viewBox="0 0 264 70"' in forbidden
+    assert ">DO NOT USE</text>" in forbidden and ">&lt;NÃO USE&gt;</text>" in forbidden
+    # O número fica vazio, para o JavaScript preenchê-lo.
+    for drawing in (single, forbidden):
+        assert re.search(r'<text data-numero=""[^>]*></text>', drawing)
 
 
 def test_label_without_code_is_generic() -> None:

@@ -3,9 +3,12 @@
  * Novo lote e página da arte.
  *
  * 1. Faixas: confere a faixa digitada e a acrescenta à lista, uma linha por faixa.
+ *    A página pode acrescentar uma conferência própria pela propriedade
+ *    `findConflict` do elemento .etiquetas-faixas (Consulta › Grupo de eventos).
  * 2. Aparência: padrão, modelo com cor e texto ou arquivo, com prévia. O desenho é
  *    do servidor (label_svg.html); aqui só o número da arte enviada muda de lugar.
- * 3. Blocos: liga as duas partes e confere o que falta antes do envio.
+ * 3. Blocos: liga as duas partes e confere o que falta antes do envio. Sem faixa,
+ *    nada do bloco é gravado: a aparência some, dá lugar a um aviso e não é enviada.
  */
 (() => {
     "use strict";
@@ -58,24 +61,40 @@
         const typed = () => inputs.map((input) => input.value.trim());
 
         /**
-         * Confere a faixa digitada contra todas as do formulário.
+         * Confere a faixa digitada contra todas as do formulário e, se a página
+         * der `box.findConflict`, contra as que ela conhece fora da lista.
+         *
+         * Entre as faixas locais (bloco "local" do grupo), sedes de prefixos
+         * diferentes podem repetir números: nunca valem no mesmo evento.
          * @returns {[string, HTMLInputElement]|null} Mensagem e campo a corrigir.
          */
         function findProblem() {
-            const [, first, last] = typed();
+            const [typedCode, first, last] = typed();
+            const code = typedCode.replace(/\s+/g, " ").toLowerCase();
             if (!/^[0-9]+$/.test(first)) return ["Informe a primeira etiqueta só com números.", firstInput];
             if (last && !/^[0-9]+$/.test(last)) return ["Informe a última etiqueta só com números.", lastInput];
             const [start, end] = [Number(first), Number(last || first)];
             if (end > MAX_NUMBER) return ["O número é grande demais para etiqueta.", lastInput];
             if (start > end) return ["A última etiqueta vem antes da primeira.", lastInput];
-            const rows = box.closest("form").querySelectorAll(".etiquetas-bloco:not(:disabled) tr[data-faixa]");
-            const repeated = Array.from(rows, readRow)
+            const rows = Array.from(box.closest("form").querySelectorAll(".etiquetas-bloco:not(:disabled) tr[data-faixa]"));
+            const isOtherSeat = (row, range) => (
+                prefix === "local"
+                && row.closest(".etiquetas-faixas").dataset.campoPrefixo === "local"
+                && range.code.toLowerCase() !== code
+            );
+            const repeated = rows
+                .map((row) => [row, readRow(row)])
+                .filter(([row, range]) => !isOtherSeat(row, range))
+                .map(([, range]) => range)
                 .find((range) => start <= Number(range.last) && Number(range.first) <= end);
-            if (!repeated) return null;
-            return [
-                `Há números repetidos na faixa ${repeated.code}${repeated.first} a ${repeated.code}${repeated.last}.`,
-                firstInput,
-            ];
+            if (repeated) {
+                return [
+                    `Há números repetidos na faixa ${repeated.code}${repeated.first} a ${repeated.code}${repeated.last}.`,
+                    firstInput,
+                ];
+            }
+            const conflict = box.findConflict?.({ code: typedCode.replace(/\s+/g, " "), first: start, last: end });
+            return conflict ? [conflict, firstInput] : null;
         }
 
         /** Acrescenta a faixa digitada à lista; devolve false se ela for recusada. */
@@ -134,6 +153,7 @@
 
         return {
             add,
+            hasRanges: () => Boolean(body.querySelector("tr[data-faixa]")),
             isPending: () => Boolean(firstInput.value.trim() || lastInput.value.trim()),
             sample() {
                 const row = body.querySelector("tr[data-faixa]");
@@ -163,6 +183,8 @@
         const textInput = box.querySelector(".etiquetas-texto");
         const numberSize = box.querySelector(".etiquetas-numero-tamanho");
         const numberColor = box.querySelector(".etiquetas-numero-cor");
+        const numberValue = box.querySelector(".etiquetas-numero-valor");
+        const fileName = box.querySelector(".etiquetas-arquivo-nome");
         const preview = box.querySelector(".etiquetas-previa-desenho");
         const previewHint = box.querySelector(".etiquetas-previa-dica");
         const previewError = box.querySelector(".etiquetas-previa-erro");
@@ -332,6 +354,8 @@
                 isTooBig ? "Os arquivos das etiquetas devem somar até 1 MB." : "",
             );
             fileInput.reportValidity();
+            fileName.textContent = fileInput.files[0]?.name || fileName.dataset.vazio;
+            fileInput.closest(".etiquetas-arquivo").classList.toggle("etiquetas-arquivo-escolhido", Boolean(fileInput.files[0]));
             imageDrawing = null;
             refresh();
             if (fileInput.files[0] && !isTooBig) fetchPreview(fileInput.files[0]);
@@ -341,6 +365,8 @@
         fileInput.addEventListener("change", changeFile);
         for (const input of [colorInput, textInput]) input.addEventListener("input", refresh);
         for (const input of [numberSize, numberColor]) input.addEventListener("input", store);
+        const showSize = () => { numberValue.textContent = `${numberSize.value}%`; };
+        numberSize.addEventListener("input", showSize);
         preview.addEventListener("click", (event) => {
             const drawing = event.target.closest("svg");
             if (!drawing || !isImage()) return;
@@ -366,6 +392,7 @@
             // Vazio num formulário novo.
         }
         writeIdentity(saved || { source: "generic" });
+        showSize();
         showPanels();
         return { refresh };
     }
@@ -374,17 +401,40 @@
     // 3. Blocos
     // =========================================================================
 
+    /**
+     * Mostra a aparência só no bloco com faixa. Sem faixa, um aviso ocupa o lugar
+     * dela, e a escolha e o arquivo não são enviados: nada do bloco é gravado.
+     * @param {object} block Bloco com `ranges` e `identityBox`.
+     * @returns {void}
+     */
+    function syncAppearance({ ranges, identityBox, emptyNote }) {
+        if (!ranges || !identityBox || !emptyNote) return;
+        const hasRanges = ranges.hasRanges();
+        identityBox.hidden = !hasRanges;
+        emptyNote.hidden = hasRanges;
+        for (const field of identityBox.querySelectorAll('input[name$="_identity"], input[type="file"]')) {
+            field.disabled = !hasRanges;
+        }
+    }
+
     const blocks = Array.from(document.querySelectorAll(".etiquetas-bloco"), (element) => {
         const rangesBox = element.querySelector(".etiquetas-faixas");
         const identityBox = element.querySelector(".etiquetas-aparencia");
-        const block = { element, ranges: null, identity: null };
-        if (rangesBox) block.ranges = setupRanges(rangesBox, () => block.identity?.refresh());
+        const emptyNote = element.querySelector(".etiquetas-aparencia-vazia");
+        const block = { element, ranges: null, identity: null, identityBox, emptyNote };
+        if (rangesBox) {
+            block.ranges = setupRanges(rangesBox, () => {
+                syncAppearance(block);
+                block.identity?.refresh();
+            });
+        }
         if (identityBox) {
             // Sem faixas na página (arte de um lote), a etiqueta vem dos atributos.
             const { codigo, numeroExemplo } = identityBox.dataset;
             const getSample = block.ranges ? block.ranges.sample : () => ({ code: codigo, first: numeroExemplo });
             block.identity = setupIdentity(identityBox, getSample);
         }
+        syncAppearance(block);
         return block;
     });
 

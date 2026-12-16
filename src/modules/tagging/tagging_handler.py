@@ -4,7 +4,7 @@ import re
 from typing import cast
 
 from src.infra.db_handler import DbRow
-from src.modules.tagging.label_art_reader import LabelArtReader
+from src.modules.arts.label_art_reader import LabelArtReader
 from src.modules.tagging.models import (
     OTHER_EQUIPMENT_TYPE,
     SINGLE_PLACE,

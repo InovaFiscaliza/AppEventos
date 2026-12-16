@@ -18,6 +18,7 @@ Cada área de `src/web/` guarda seus templates e estáticos:
 | `query/` | `query/layout.html` (menu Consulta), `<tipo>_query.html` e `<tipo>_query_detail.html` | `query_static`: `query.css` |
 | `forms/` | `forms/<funcionalidade>_form.html` | `forms_static`: `registration-forms-<n>.css` e `<funcionalidade>-form[-<n>].js` |
 | `tickets/` | Criada com a primeira tela, com a mesma estrutura de `registration/`. | |
+| `fiscais/` | `fiscais/fiscais.html` (diretório de fiscais) | `fiscais_static`: `fiscais.css` e `fiscais.js` |
 
 Um componente usado por várias áreas vai para `layout/` se pertencer à moldura (diálogos, seletores, avisos) ou para `forms/` se for um formulário.
 

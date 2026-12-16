@@ -1,0 +1,162 @@
+{% extends "layout/base.html" %}
+
+{# Diretório de fiscais: filtros, lista e troca dos perfis elevados. #}
+{# Recebe denied (texto da recusa, fora do modo elevado) ou: fiscais, total, departments, #}
+{# filters (FiscalFilters), role_options (filtro de perfil), role_labels (perfis editáveis), #}
+{# own_fiscal_id (o próprio fiscal, que não se edita) e notice. #}
+
+{% block title %}Fiscais - AppEventos{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('fiscais_static', path='css/fiscais.css') }}?v=1">
+{% endblock %}
+
+{% block content %}
+<div class="modulo">
+    <nav class="modulo-caminho" aria-label="Caminho de navegação">
+        <a href="{{ url_for('index') }}" aria-label="Início">
+            <span class="icone icone-inicio" aria-hidden="true"></span>
+        </a>
+        <span class="modulo-caminho-separador" aria-hidden="true">›</span>
+        <span aria-current="page">Fiscais</span>
+    </nav>
+
+    {% if denied %}
+    <section class="wf-panel fiscais-painel">
+        <p>{{ denied }}</p>
+    </section>
+    {% else %}
+    <section class="wf-panel fiscais-painel" aria-labelledby="fiscais-titulo">
+        <div class="fiscais-topo">
+            <h1 id="fiscais-titulo" class="wf-panel-title">
+                Fiscais
+                <span class="fiscais-contagem" role="status">
+                    {%- if filters.is_applied %}{{ fiscais | length }} de {{ total }}{% else %}{{ total }}{% endif -%}
+                    <span class="sr-only"> {{ "fiscal" if total == 1 else "fiscais" }}</span>
+                </span>
+            </h1>
+            <p>Atribua ou retire os perfis de Administrador e Desenvolvedor. O fiscal passa a usá-los ao ativar o modo no menu do usuário.</p>
+        </div>
+
+        {# GET: os filtros ficam na URL. #}
+        <form class="fiscais-filtros" method="get" action="{{ url_for('fiscais') }}" role="search" aria-label="Pesquisar fiscais">
+            <div class="form-field">
+                <label for="filtro-fiscal">Nome ou e-mail</label>
+                <input id="filtro-fiscal" name="search" type="search" class="form-control"
+                       maxlength="200" autocomplete="off" value="{{ filters.search or '' }}">
+            </div>
+            <div class="form-field">
+                <label for="filtro-lotacao">Lotação</label>
+                <div class="select-shell">
+                    <select id="filtro-lotacao" name="department" class="form-control">
+                        <option value="">Todas as lotações</option>
+                        {% for department in departments %}
+                        <option value="{{ department }}"{% if department == filters.department %} selected{% endif %}>{{ department }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="form-field">
+                <label for="filtro-perfil">Perfil</label>
+                <div class="select-shell">
+                    <select id="filtro-perfil" name="role" class="form-control">
+                        <option value="">Todos os perfis</option>
+                        {% for key, label in role_options.items() %}
+                        <option value="{{ key }}"{% if key == filters.role %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="acoes fiscais-filtros-acoes">
+                {% if filters.is_applied %}
+                <a class="btn btn-secondary" href="{{ url_for('fiscais') }}">Limpar</a>
+                {% endif %}
+                <button type="submit" class="btn btn-primary">Pesquisar</button>
+            </div>
+        </form>
+
+        {% if fiscais %}
+        {# A tabela rola na horizontal no celular. #}
+        <div class="fiscais-tabela-rolagem">
+            <table class="fiscais-tabela">
+                <thead>
+                    <tr>
+                        <th scope="col">Fiscal</th>
+                        <th scope="col">Lotação</th>
+                        <th scope="col">Perfis</th>
+                        <th scope="col"><span class="sr-only">Ações</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fiscal in fiscais %}
+                    <tr>
+                        <td>
+                            <span class="fiscais-nome">{{ fiscal.name }}</span>
+                            {% if fiscal.email %}<a class="fiscais-detalhe" href="mailto:{{ fiscal.email }}">{{ fiscal.email }}</a>{% endif %}
+                            {% if fiscal.job_title %}<span class="fiscais-detalhe">{{ fiscal.job_title }}</span>{% endif %}
+                        </td>
+                        <td>
+                            {{ fiscal.department or "Não informada" }}
+                            {% if fiscal.location %}<span class="fiscais-detalhe">{{ fiscal.location }}</span>{% endif %}
+                        </td>
+                        <td>
+                            <ul class="fiscais-perfis" aria-label="Perfis de {{ fiscal.name }}">
+                                {% for key, label in role_labels.items() if key in fiscal.roles %}
+                                <li class="fiscais-perfil fiscais-perfil-{{ key }}">{{ label }}</li>
+                                {% else %}
+                                <li class="fiscais-sem-perfil">Fiscal</li>
+                                {% endfor %}
+                            </ul>
+                        </td>
+                        <td class="fiscais-acoes">
+                            {% if fiscal.id == own_fiscal_id %}
+                            <span class="fiscais-editar fiscais-editar-bloqueado"
+                                  title="Seus perfis são alterados por outro administrador ou desenvolvedor."
+                                  aria-label="Seus perfis são alterados por outro administrador ou desenvolvedor."></span>
+                            {% else %}
+                            {# fiscais.js preenche o diálogo com os data-*; app.js o abre. #}
+                            <button type="button" class="fiscais-editar" data-abre-dialogo="fiscal-perfis"
+                                    data-acao="{{ url_for('save_fiscal_roles', fiscal_id=fiscal.id) }}" data-nome="{{ fiscal.name }}"
+                                    data-perfis="{{ fiscal.roles | sort | join(' ') }}"
+                                    aria-label="Alterar perfis de {{ fiscal.name }}" title="Alterar perfis"></button>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif total %}
+        <p>Nenhum fiscal encontrado com esses filtros.</p>
+        {% else %}
+        <p>Nenhum fiscal cadastrado.</p>
+        {% endif %}
+    </section>
+
+    <dialog id="fiscal-perfis" class="wf-panel dialogo-confirmacao" aria-labelledby="fiscal-perfis-titulo">
+        {# fiscais.js troca o action pelo endereço do fiscal escolhido. #}
+        <form method="post" action="">
+            <h2 id="fiscal-perfis-titulo" class="wf-panel-title">Perfis de <span id="fiscal-perfis-nome">fiscal</span></h2>
+            {# Os filtros voltam no redirecionamento, para a lista continuar como estava. #}
+            {% for key, value in filters.as_query().items() %}
+            <input type="hidden" name="{{ key }}" value="{{ value }}">
+            {% endfor %}
+            <fieldset class="fiscais-opcoes">
+                <legend>Perfis elevados</legend>
+                {% for key, label in role_labels.items() %}
+                <label><input type="checkbox" name="roles" value="{{ key }}"> {{ label }}</label>
+                {% endfor %}
+            </fieldset>
+            <p class="fiscais-observacao">Sem nenhum perfil marcado, fica só o acesso de fiscal.</p>
+            <div class="acoes">
+                <button type="submit" formmethod="dialog" formnovalidate class="btn btn-secondary">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Salvar perfis</button>
+            </div>
+        </form>
+    </dialog>
+    <script src="{{ url_for('fiscais_static', path='js/fiscais.js') }}?v=1"></script>
+    {% endif %}
+</div>
+
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% endblock %}

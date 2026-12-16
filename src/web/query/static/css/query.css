@@ -1,6 +1,6 @@
 /* Menu Consulta: listas, filtros e barra de ferramentas dos registros consultados.
    Tudo aqui é exclusivo da Consulta (prefixo consulta-); o que ela divide com o
-   Cadastro está em layout.css e registration-forms-24.css.
+   Cadastro está em layout.css e registration-forms-26.css.
 
    Seções:
    1. Barra do registro consultado
@@ -461,4 +461,184 @@
 
 .consulta-lote-novo > form {
     margin-top: 1rem;
+}
+
+/* ===== Grupos de eventos ===== */
+
+/* Contagem ao lado do título da seção. */
+.consulta-titulo > .consulta-contagem {
+    margin-inline-start: 0.5rem;
+    vertical-align: middle;
+}
+
+.consulta-eventos::before { content: "\f073"; }
+
+/* Primeiros eventos do grupo, no cartão da lista. */
+.consulta-grupo-eventos {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    padding-inline-start: 1.5rem;
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+}
+
+/* Ícone da arte da etiqueta (imagem) e lixeira indisponível. */
+.consulta-arte::before { content: "\f03e"; }
+
+.consulta-icone.consulta-icone-bloqueado {
+    color: var(--wf-text-muted);
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Faixas de um modelo de etiqueta. */
+.consulta-lote-faixas {
+    margin: 0.125rem 0 0;
+    padding-inline-start: 1.25rem;
+    color: var(--wf-text-muted);
+}
+
+/* Página do grupo: os painéis ficam na grade de .form-registro, que dá o espaço
+   entre eles, nos modos de leitura e de edição. */
+.consulta-grupo > section.wf-panel {
+    margin: 0;
+    padding: 1.25rem;
+}
+
+/* Dica do modo de edição, com a lixeira geral à direita, na mesma coluna das
+   lixeiras de cada modelo. */
+.consulta-lotes-topo {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
+.consulta-lotes-topo > :last-child:not(:first-child) {
+    flex: none;
+    margin-inline-start: auto;
+}
+
+.consulta-lotes-dica {
+    margin: 0;
+    color: var(--wf-text-muted);
+}
+
+/* Novo lote: "Onde vale" ocupa a linha; no lote regional, divide-a com o
+   evento. O espaço até as faixas é o mesmo entre os campos da página. */
+.consulta-lote-escopo {
+    margin: 1rem 0;
+}
+
+.consulta-lote-escopo:has(#lote-vale option:not([value="regional"]):checked) > .form-field:first-child {
+    grid-column: 1 / -1;
+}
+
+.consulta-lote-escopo:has(#lote-vale option:not([value="regional"]):checked) > .consulta-lote-evento {
+    display: none;
+}
+
+/* No celular, como as faixas do Novo lote (.etiquetas-entrada), um abaixo do outro. */
+@media (max-width: 600px) {
+    .consulta-lote-escopo {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Faixas editáveis de um modelo: a tabela ocupa a linha inteira, abaixo do desenho
+   e dos ícones, e rola sozinha se não couber, sem atravessar o painel. */
+.consulta-faixas-rolagem {
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow-x: auto;
+}
+
+.consulta-faixas-edicao {
+    margin-top: 0;
+}
+
+/* Os campos da tabela têm o desenho dos campos da página (.form-field input e
+   select, em layout.css): mesma altura, fonte, borda e cantos. */
+.consulta-faixas-edicao .form-control {
+    min-width: 6rem;
+    height: 45px;
+    padding-block: 0;
+    padding-inline-start: 0.85rem;
+    border: 1px solid var(--borda);
+    border-radius: 9px;
+    font-size: 0.875rem;
+}
+
+/* Nas listas, o espaço à direita fica para a seta (.select-shell). */
+.consulta-faixas-edicao input.form-control {
+    padding-inline-end: 0.85rem;
+}
+
+/* O tema pinta a borda dos campos obrigatórios de tabela; aqui todos são iguais. */
+.consulta-faixas-edicao .form-control:required {
+    border-color: var(--borda);
+}
+
+/* A borda acima não pode apagar a do foco (.form-control:focus, em layout.css). */
+.consulta-faixas-edicao .form-control:focus {
+    border-color: #93c5fd;
+}
+
+/* Usadas e Excluir: só a largura do conteúdo, sem quebrar o título. */
+.consulta-faixas-edicao th:nth-last-child(-n + 2),
+.consulta-faixas-edicao td:nth-last-child(-n + 2) {
+    width: 1%;
+    white-space: nowrap;
+}
+
+.consulta-faixas-edicao th:last-child,
+.consulta-faixas-edicao td:last-child {
+    text-align: center;
+}
+
+/* Faixa que se sobrepõe a outra, achada no navegador (event-group-batches-1.js):
+   a linha fica em vermelho claro, com a barra à esquerda, e o envio é segurado. */
+tr.consulta-faixa-conflito > td {
+    background: #fdecea;
+}
+
+tr.consulta-faixa-conflito > td:first-child {
+    box-shadow: inset 4px 0 0 #b3261e;
+}
+
+#conflitos-etiquetas > p {
+    margin: 0;
+}
+
+/* O tema zera a aparência de todo input; a caixa de seleção volta ao desenho nativo. */
+.consulta-faixas-edicao input[type="checkbox"] {
+    -webkit-appearance: auto;
+    appearance: auto;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+}
+
+.consulta-faixas-edicao input[type="checkbox"]:disabled {
+    cursor: not-allowed;
+}
+
+/* Ligar ou desligar uma faixa: link ao lado do texto dela. */
+.consulta-faixa-acao {
+    display: inline;
+    margin-inline-start: 0.5rem;
+}
+
+.consulta-faixa-acao > button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--wf-accent);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
 }

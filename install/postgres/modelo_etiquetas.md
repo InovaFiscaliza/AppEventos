@@ -113,7 +113,7 @@ gravados em porcentagem da arte.
 
 Nos modelos só se escolhem a cor e o texto; sem texto, vale o prefixo de cada faixa. A
 escolha é gravada em JSON em `TX_DESENHO` (`{"model": "side", "color": "#0150AE",
-"text": ""}`) e validada em `src/modules/tagging/label_design.py`, que também define o
+"text": ""}`) e validada em `src/modules/arts/label_design.py`, que também define o
 tamanho e o lugar do número. Cada arte tem a imagem ou o modelo, nunca os dois (CHECK).
 
 ## Faixas e prefixo

@@ -13,6 +13,7 @@ if __name__ == "__main__" and not __package__:
 
 from src.config import SESSION_SECRET
 from src.infra.debugger import start_debugger
+from src.web.fiscais import router as fiscais
 from src.web.layout import router as layout
 from src.web.query import router as query
 from src.web.registration import router as registration
@@ -35,6 +36,7 @@ for static_dir in sorted((APP_DIR / "web").glob("*/static")):
 app.include_router(layout.router)
 app.include_router(registration.router)
 app.include_router(query.router)
+app.include_router(fiscais.router)
 
 
 @app.get("/health")

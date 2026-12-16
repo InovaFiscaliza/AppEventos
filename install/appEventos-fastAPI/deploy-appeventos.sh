@@ -11,6 +11,8 @@ fi
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 container_name="appEventos-fastAPI"
 image_name="appeventos-fastapi:debian12"
+# Anexos de testes de etiquetagem, emissões e incidentes: fora do código, no /home.
+attachments_dir="${APPEVENTOS_ATTACHMENTS_DIR:-$HOME/appeventos-dados/anexos}"
 SSH_PASSWORD="${SSH_PASSWORD:-changeme}"
 export SSH_PASSWORD
 
@@ -18,6 +20,7 @@ if [[ ! -d /appEventos ]]; then
     echo "ERROR: Create /appEventos on the Podman host before deploying." >&2
     exit 1
 fi
+mkdir -p "$attachments_dir"
 if podman container exists "$container_name"; then
     echo "ERROR: appEventos-fastAPI already exists; no resources were replaced." >&2
     exit 1
@@ -32,6 +35,7 @@ podman run -d \
     -e EFISCALIZA_CA_FILE \
     -e SSH_PASSWORD -e "APP_MODULE=${APP_MODULE:-bootstrap:app}" \
     -v /appEventos:/appEventos:z \
+    -v "$attachments_dir":/var/lib/appeventos/anexos:Z \
     -v appeventos-fastapi-ssh:/var/lib/appeventos-ssh \
     "$image_name"
 

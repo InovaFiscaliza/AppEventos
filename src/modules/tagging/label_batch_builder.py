@@ -3,10 +3,12 @@
 from collections.abc import Mapping
 from dataclasses import replace
 
-from src.modules.tagging.label_identity import LabelIdentity
+from src.modules.arts.label_identity import LabelIdentity
+from src.modules.arts.models import ArtError
 from src.modules.tagging.label_ranges import LabelRanges
 from src.modules.tagging.models import (
     BATCH_SCOPES,
+    GroupLabelFieldsData,
     LabelBatch,
     LabelFieldsData,
     TaggingError,
@@ -39,10 +41,13 @@ class LabelBatchBuilder:
         Args:
             data (LabelFieldsData): Valores recebidos do formulário.
             images (Mapping[str, bytes]): Arquivos enviados, pelas chaves
-                `label_image` e `forbidden_image`.
+                `label_image`, `local_image` e `forbidden_image`.
             group_id (int | None): Grupo do evento, se houver.
             scope (str): Onde valem as etiquetas permitidas; chave de BATCH_SCOPES.
             has_forbidden (bool): Se as de uso não permitido são aceitas.
+
+        Com GroupLabelFieldsData, monta também os lotes locais, que aguardam o
+        evento da sede do prefixo.
 
         Returns:
             list[LabelBatch]: Lotes ainda sem o evento ou o grupo novo. Os de uma
@@ -74,10 +79,31 @@ class LabelBatchBuilder:
                     images.get("forbidden_image", b""),
                 )
             )
-        LabelRanges.check_disjoint(item for _, ranges, *_ in blocks for item in ranges)
+        shared = [item for _, ranges, *_ in blocks for item in ranges]
+        LabelRanges.check_disjoint(shared)
+        if isinstance(data, GroupLabelFieldsData):
+            local = LabelRanges.parse(
+                data.local_codes, data.local_firsts, data.local_lasts
+            )
+            if any(item.code is None for item in local):
+                raise TaggingError("Informe o prefixo da sede em cada faixa local.")
+            # Sedes diferentes podem repetir números; as faixas gerais, não.
+            for item in local:
+                LabelRanges.check_disjoint([*shared, item])
+            blocks.append(
+                (
+                    LabelBatch(group_id, None, BATCH_SCOPES["waiting"], 0, 0),
+                    local,
+                    data.local_identity,
+                    images.get("local_image", b""),
+                )
+            )
         batches = []
         for model, ranges, identity, image in blocks:
-            art = LabelIdentity.parse(identity).build_art(image)
+            try:
+                art = LabelIdentity.parse(identity).build_art(image)
+            except ArtError as error:
+                raise TaggingError(str(error)) from error
             if art is not None and not ranges:
                 raise TaggingError(
                     "Adicione ao menos uma faixa para usar a etiqueta escolhida."

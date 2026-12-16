@@ -7,7 +7,7 @@
 {% set confirmation_title = "Confirmar alterações do evento" %}
 {% set confirmation_label = "Salvar alterações" %}
 <div class="consulta-barra">
-    <a class="consulta-voltar" href="{{ url_for('query_event') }}?all=1">Todos os eventos</a>
+    <a class="consulta-voltar" href="{{ url_for('query_event_list') }}">Todos os eventos</a>
     {# Botões de ícone com dica (data-dica) ao passar o mouse ou focar. #}
     <div class="consulta-ferramentas">
         {% if not is_active %}
@@ -34,7 +34,15 @@
     </div>
 </div>
 {% include "forms/event_form.html" %}
-{% if read_only %}{% include "query/event_label_batches.html" %}{% endif %}
+{% include "query/event_label_batches.html" %}
+{# Os lotes têm formulários próprios e ficam fora do formulário do evento; o Salvar #}
+{# vem depois deles e envia o do evento pelo atributo form. #}
+{% if not read_only %}
+<div id="acoes-evento" class="acoes-pagina acoes">
+    <a class="btn btn-secondary" href="{{ url_for('query_event_detail', event_id=event_id) }}">Cancelar</a>
+    <button type="submit" form="formulario-evento" class="btn btn-primary">Salvar alterações</button>
+</div>
+{% endif %}
 {% if read_only and can_delete %}
 <dialog id="excluir-evento" class="wf-panel dialogo-confirmacao" aria-labelledby="excluir-evento-titulo" aria-describedby="excluir-evento-texto">
     <h2 id="excluir-evento-titulo" class="wf-panel-title">Excluir evento</h2>

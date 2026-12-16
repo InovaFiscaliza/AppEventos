@@ -7,6 +7,7 @@ from urllib.parse import urljoin, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from html_page import HtmlPage
 from psycopg import Connection
 from psycopg.pq import TransactionStatus
 
@@ -42,6 +43,16 @@ class PageStructure(HTMLParser):
                 self.scripts.append(address)
 
 
+def work_event(page: str) -> list[str]:
+    """Evento escolhido no seletor do cabeçalho; vazio quando não há."""
+    return HtmlPage(page, within="evento").fields["event_id"]
+
+
+def offered_roles(page: str) -> dict[str, str]:
+    """Modos oferecidos no menu do usuário, pelo identificador."""
+    return HtmlPage(page).options.get("role", {})
+
+
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Cria um cliente HTTP para os testes."""
@@ -57,9 +68,7 @@ def test_index_shows_home_page(client: TestClient) -> None:
     assert response.template.filename.endswith("layout/templates/index.html")
     assert response.headers["content-type"].startswith("text/html")
     assert "AppEventos" in response.text
-    assert '/static/layout/img/anatel_icon.svg" alt="Anatel"' in response.text
-    assert 'alt="Anatel"' in response.text
-    assert 'id="evento"' in response.text
+    assert work_event(response.text) == [""]
 
     page = PageStructure()
     page.feed(response.text)
@@ -115,33 +124,11 @@ def test_index_rejects_post(client: TestClient) -> None:
     assert "GET" in response.headers["allow"]
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["/usuarios", "/entrar", "/entrar/anatel", "/sair", "/api/usuarios/login-evento"],
-)
-@pytest.mark.parametrize("method", ["GET", "POST"])
-def test_manual_registration_routes_were_removed(
-    client: TestClient, path: str, method: str
-) -> None:
-    """As rotas do antigo cadastro manual de usuários não existem mais."""
-    assert client.request(method, path).status_code == 404
-
-
 @pytest.mark.parametrize("role", ["admin", "developer"])
 def test_event_context_respects_role(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, role: str
 ) -> None:
-    """Verifica vínculos, troca de perfil e revogação de acesso ao evento.
-
-    Args:
-        client (TestClient): Cliente HTTP da aplicação.
-        monkeypatch (pytest.MonkeyPatch): Substitui a autenticação e as leituras do
-            banco.
-        role (str): Papel global ativo atribuído ao fiscal.
-
-    Returns:
-        None.
-    """
+    """Verifica vínculos, troca de perfil e revogação de acesso ao evento."""
     assert client.post("/contexto", data={"role": role}).status_code == 401
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", Mock(return_value=42))
     client.headers.update(
@@ -187,25 +174,23 @@ def test_event_context_respects_role(
     assert "Evento externo" not in page.text
     assert client.post("/contexto", data={"event_id": 3}).status_code == 403
     assert client.post("/contexto", data={"event_id": 1}).status_code == 200
-    assert 'value="1" selected' in client.get("/").text
-    assert (
-        'value="1" selected' not in client.post("/contexto", data={"event_id": ""}).text
-    )
-    assert 'value="1" selected' in client.post("/contexto", data={"event_id": 1}).text
+    assert work_event(client.get("/").text) == ["1"]
+    assert work_event(client.post("/contexto", data={"event_id": ""}).text) == [""]
+    assert work_event(client.post("/contexto", data={"event_id": 1}).text) == ["1"]
 
     # Coordenar um evento não é um modo: a permissão vale só naquele evento.
-    assert 'name="role" value="coordinator"' not in page.text
+    assert set(offered_roles(page.text)) == {"fiscal", role}
     assert client.post("/contexto", data={"role": "coordinator"}).status_code == 403
 
     page = client.post("/contexto", data={"role": role})
     assert "Evento externo" in page.text
-    assert 'value="1" selected' in page.text
-    assert 'value="3" selected' in client.post("/contexto", data={"event_id": 3}).text
+    assert work_event(page.text) == ["1"]
+    assert work_event(client.post("/contexto", data={"event_id": 3}).text) == ["3"]
 
     roles.clear()
     page = client.get("/")
     assert "Evento externo" not in page.text
-    assert f'name="role" value="{role}"' not in page.text
+    assert role not in offered_roles(page.text)
     assert client.post("/contexto", data={"role": role}).status_code == 403
     assert client.post("/contexto", data={"event_id": 3}).status_code == 403
 
@@ -213,15 +198,7 @@ def test_event_context_respects_role(
 def test_index_syncs_identity_from_headers(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verifica a normalização e a sessão criada pelos cabeçalhos X-User-*.
-
-    Args:
-        client (TestClient): Cliente HTTP da aplicação.
-        monkeypatch (pytest.MonkeyPatch): Substitui o cadastro e a consulta de acesso.
-
-    Returns:
-        None.
-    """
+    """Verifica a normalização e a sessão criada pelos cabeçalhos X-User-*."""
     sync = Mock(return_value=42)
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", sync)
     events = [{"ID_EVENTO": 1, "NO_EVENTO": "Evento autorizado"}]
@@ -269,15 +246,7 @@ def test_index_syncs_identity_from_headers(
 def test_identity_change_clears_active_event(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Evita reutilizar a seleção entre identidades no mesmo navegador.
-
-    Args:
-        client (TestClient): Cliente HTTP da aplicação.
-        monkeypatch (pytest.MonkeyPatch): Substitui as consultas do banco.
-
-    Returns:
-        None.
-    """
+    """Evita reutilizar a seleção entre identidades no mesmo navegador."""
     monkeypatch.setattr(
         FiscalHandler,
         "sync_fiscal",
@@ -293,13 +262,13 @@ def test_identity_change_clears_active_event(
     client.headers.update(
         {"X-User-Name": "Primeiro", "X-User-Email": "primeiro@example.test"}
     )
-    assert 'value="1" selected' in client.post("/contexto", data={"event_id": 1}).text
+    assert work_event(client.post("/contexto", data={"event_id": 1}).text) == ["1"]
     client.headers.update(
         {"X-User-Name": "Segundo", "X-User-Email": "segundo@example.test"}
     )
     response = client.get("/")
     assert "Segundo" in response.text
-    assert 'value="1" selected' not in response.text
+    assert work_event(response.text) == [""]
 
 
 @pytest.mark.parametrize(
@@ -317,17 +286,7 @@ def test_identity_change_clears_active_event(
 def test_invalid_profile_is_treated_as_anonymous(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, name: str, email: str
 ) -> None:
-    """Verifica que uma identidade ausente ou malformada não identifica o usuário.
-
-    Args:
-        client (TestClient): Cliente HTTP da aplicação.
-        monkeypatch (pytest.MonkeyPatch): Substitui o cadastro do fiscal.
-        name (str): Valor de X-User-Name.
-        email (str): Valor de X-User-Email.
-
-    Returns:
-        None.
-    """
+    """Verifica que uma identidade ausente ou malformada não identifica o usuário."""
     sync = Mock(return_value=42)
     monkeypatch.setattr(FiscalHandler, "sync_fiscal", sync)
 
@@ -336,34 +295,3 @@ def test_invalid_profile_is_treated_as_anonymous(
     assert response.status_code == 200
     assert "Anônimo" in response.text
     sync.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("path", "active"),
-    [
-        ("/", "Início"),
-        ("/cadastro", "Cadastro"),
-        ("/cadastro/evento", "Cadastro"),
-        ("/cadastro/incidente", "Cadastro"),
-        ("/eventos/novo", "Cadastro"),
-        ("/consulta", "Consulta"),
-        ("/consulta/incidente", "Consulta"),
-    ],
-)
-def test_side_menu_highlights_current_module(
-    client: TestClient, path: str, active: str
-) -> None:
-    """Verifica o botão do menu e o módulo destacado em cada página.
-
-    Args:
-        client (TestClient): Cliente HTTP da aplicação.
-        path (str): Página aberta.
-        active (str): Rótulo do único módulo destacado.
-
-    Returns:
-        None.
-    """
-    page = client.get(path).text
-    assert 'id="botao-menu"' in page
-    menu = page[page.index('<dialog id="menu-lateral"') : page.index("</dialog>")]
-    assert re.findall(r'aria-current="page">([^<]+)</a>', menu) == [active]

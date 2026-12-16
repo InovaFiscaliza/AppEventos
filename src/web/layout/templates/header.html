@@ -20,6 +20,10 @@
                         <a href="{{ url_for('registration') }}">Cadastro</a>
                         <a href="{{ url_for('index') }}consulta">Consulta</a>
                         <span>Tickets</span>
+                        {# O diretório de fiscais só aparece nos modos Administrador e Desenvolvedor. #}
+                        {% if event_permissions is defined and event_permissions.is_elevated %}
+                        <a href="{{ url_for('fiscais') }}">Fiscais</a>
+                        {% endif %}
                     </nav>
 
                     {% include "layout/event_select.html" %}

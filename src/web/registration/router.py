@@ -11,6 +11,8 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from psycopg import Error
 
+from src.modules.arts.label_identity import LabelIdentity
+from src.modules.arts.models import ArtError
 from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_access import EventAccess
 from src.modules.events.event_group_registration import EventGroupRegistration
@@ -25,7 +27,6 @@ from src.modules.events.models import (
 from src.modules.events.team_suggestion import TeamSuggestion
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.session.user_session import UserSession
-from src.modules.tagging.label_identity import LabelIdentity
 from src.modules.tagging.models import (
     MAX_BATCH_CODE_LENGTH,
     TaggingError,
@@ -412,7 +413,7 @@ def preview_label(
         raise HTTPException(status, "Só administradores desenham etiquetas.")
     try:
         art = LabelIdentity.parse(identity).build_art(images.get("image", b""))
-    except TaggingError as error:
+    except ArtError as error:
         raise HTTPException(400, str(error)) from error
     encoded = b64encode(art.content).decode() if art and art.content else ""
     return render_page(

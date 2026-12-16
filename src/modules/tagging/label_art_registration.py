@@ -6,9 +6,9 @@ from contextlib import closing, contextmanager
 
 from psycopg import Error
 
-from src.infra.db_handler import DbRow
+from src.modules.arts.label_identity import LabelIdentity
+from src.modules.arts.models import ArtError
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
-from src.modules.tagging.label_identity import LabelIdentity
 from src.modules.tagging.models import (
     LabelBatch,
     TaggingError,
@@ -32,12 +32,16 @@ class LabelArtRegistration:
         LabelArtRegistration: Fluxo da arte, sem estado próprio.
     """
 
-    def find_models(self, batch_id: int, event: DbRow) -> list[LabelBatch]:
+    def find_models(
+        self, batch_id: int, event_id: int | None, group_id: int | None
+    ) -> list[LabelBatch]:
         """Localiza o lote e os outros do mesmo modelo.
 
         Args:
             batch_id (int): Lote cuja arte é aberta.
-            event (DbRow): Evento de cuja página partiu o pedido.
+            event_id (int | None): Evento de cuja página partiu o pedido; None
+                na página do grupo, que alcança os lotes de todas as sedes.
+            group_id (int | None): Grupo do evento, ou o grupo consultado.
 
         Returns:
             list[LabelBatch]: O lote pedido e, depois dele, os do mesmo modelo.
@@ -47,24 +51,22 @@ class LabelArtRegistration:
                 falhar (`unavailable`).
         """
         with self._translate_db_error(), closing(LabelBatchHandler()) as handler:
-            batches = handler.list_batches(event["ID_EVENTO"], event["ID_GRUPO_EVENTO"])
+            batches = handler.list_batches(event_id, group_id)
         batch = next((item for item in batches if item.id == batch_id), None)
         if batch is None:
-            raise TaggingError("O lote não existe mais neste evento.")
-        if batch.event_id not in (None, event["ID_EVENTO"]):
+            raise TaggingError("O lote não existe mais.")
+        if event_id is not None and batch.event_id not in (None, event_id):
             raise TaggingError(
                 f"O lote {batch.title} é de outro evento. Mude a arte na página dele."
             )
         others = [item for item in batches if item.id != batch_id]
         return [batch, *(item for item in others if item.model() == batch.model())]
 
-    def save(
-        self, identity: LabelIdentity, content: bytes, batches: list[LabelBatch]
-    ) -> None:
+    def save(self, identity: str, content: bytes, batches: list[LabelBatch]) -> None:
         """Grava a aparência escolhida em todos os lotes do modelo.
 
         Args:
-            identity (LabelIdentity): Escolha da tela.
+            identity (str): Escolha da tela, em JSON (LabelIdentity).
             content (bytes): Arquivo SVG, PNG ou JPG. Vazio mantém a imagem atual.
             batches (list[LabelBatch]): Lotes de find_models.
 
@@ -75,7 +77,10 @@ class LabelArtRegistration:
             TaggingError: Se a escolha ou o arquivo for recusado, os lotes
                 tiverem mudado ou o banco falhar (`unavailable`).
         """
-        art = identity.build_art(content, batches[0].art)
+        try:
+            art = LabelIdentity.parse(identity).build_art(content, batches[0].art)
+        except ArtError as error:
+            raise TaggingError(str(error)) from error
         ids = [batch.id for batch in batches if batch.id is not None]
         with self._translate_db_error(), closing(LabelBatchHandler()) as handler:
             saved = (

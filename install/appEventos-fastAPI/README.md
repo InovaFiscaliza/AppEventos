@@ -16,6 +16,7 @@ SSH. Não depende dos arquivos ou da configuração do RF.Fusion.
 | Uvicorn interno | `127.0.0.1:8080` |
 | Rede | `podman`, IP atribuído automaticamente |
 | Volume compartilhado | `/appEventos:/appEventos:z` |
+| Anexos | `$HOME/appeventos-dados/anexos:/var/lib/appeventos/anexos:Z` |
 | Chaves SSH | Volume `appeventos-fastapi-ssh` |
 
 ## Deploy
@@ -32,6 +33,12 @@ dependências da imagem; não instala pacotes no host nem modifica o conteúdo d
 volume compartilhado. O diretório é montado com `:z` para compartilhamento
 SELinux com o container PostgreSQL do appEventos. Os arquivos da aplicação
 permanecem no host; não são servidos diretamente pelo NGINX.
+
+Os anexos (testes de etiquetagem, emissões e incidentes) ficam fora do código,
+em `$HOME/appeventos-dados/anexos` do usuário dono do Podman (partição `/home`),
+criado pelo deploy se não existir. `APPEVENTOS_ATTACHMENTS_DIR` troca esse
+caminho. No container, a pasta aparece em `/var/lib/appeventos/anexos`, montada
+com `:Z` porque só este container a usa. O NGINX aceita envios de até 100 MB.
 
 ## Acessos
 

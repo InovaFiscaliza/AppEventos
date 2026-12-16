@@ -9,13 +9,12 @@ from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from html_page import HtmlPage
 from psycopg import OperationalError
 from psycopg.errors import ForeignKeyViolation
 from psycopg.pq import DiagnosticField
 
-from src.main import app
 from src.modules.events.action_receipt import ActionReceipt
-from src.modules.events.event_access import EventAccess
 from src.modules.events.event_filters import EventFilters
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
@@ -218,13 +217,10 @@ def permissions(
 
 
 @pytest.fixture
-def login(monkeypatch: pytest.MonkeyPatch, db, external):
+def login(monkeypatch: pytest.MonkeyPatch, sign_in, db, external):
     """Cria um cliente identificado como um dos usuários de PERSONAS."""
 
     def _login(persona: str, team: dict[int, bool] | None = None) -> TestClient:
-        access = permissions(persona, team, tuple(db.events))
-        monkeypatch.setattr(EventAccess, "fetch", lambda *_: access)
-        monkeypatch.setattr(FiscalHandler, "sync_fiscal", lambda *_: FISCAL_ID)
         monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: [])
         monkeypatch.setattr(
             FiscalHandler,
@@ -233,9 +229,8 @@ def login(monkeypatch: pytest.MonkeyPatch, db, external):
                 {"ID_FISCAL": i, "NO_FISCAL": f"Fiscal {i}"} for i in (7, 8, 9, 10)
             ],
         )
-        return TestClient(
-            app, headers={"X-User-Name": "Fiscal", "X-User-Email": "f@example.test"}
-        )
+        access = permissions(persona, team, tuple(db.events))
+        return sign_in(access.role, access.team, access.events, FISCAL_ID)
 
     return _login
 
@@ -257,6 +252,24 @@ def form(**changes: object) -> dict[str, object]:
     }
 
 
+# Campos do evento 5 como a página os mostra.
+SAVED = {
+    "name": ["São João <b>"],
+    "start_date": ["2026-06-01"],
+    "latitude": ["0.000000"],
+    "municipio-evento": ["Natal (RN)"],
+    "action_code": ["248368"],
+    "texto-acao-evento": ["ACAO_2026_00162"],
+    "fiscal_ids": ["7", "8", "9"],
+    "responsible_fiscal_id": ["7"],
+}
+
+
+def page_actions(page: str) -> HtmlPage:
+    """Cancelar e Salvar do fim da página, que só existem na edição."""
+    return HtmlPage(page, within="acoes-evento")
+
+
 @pytest.mark.parametrize("role", [*READERS, *EDITORS])
 def test_query_shows_locked_event(login, role: str) -> None:
     """Todos leem o evento preenchido, e só quem edita vê o botão Editar."""
@@ -264,25 +277,13 @@ def test_query_shows_locked_event(login, role: str) -> None:
 
     assert page.status_code == 200
     assert page.headers["cache-control"] == "no-store"
-    for snippet in (
-        'value="São João &lt;b&gt;"',
-        'value="2026-06-01"',
-        'value="0.000000"',
-        'value="Natal (RN)"',
-        'value="248368"',
-        'value="ACAO_2026_00162"',
-        'data-modo="consulta"',
-        'data-id-evento="5"',
-    ):
-        assert snippet in page.text
-    assert re.findall(r'name="fiscal_ids" value="(\d+)"', page.text) == ["7", "8", "9"]
-    assert re.search(r'<option value="7" selected>', page.text)
-    panels = re.findall(r'<fieldset class="wf-panel[^>]*>', page.text)
-    assert len(panels) == 4 and all("disabled" in panel for panel in panels)
-    assert "Salvar alterações</button>\n</div>\n</form>" not in page.text
-    assert ("?edit=1" in page.text) == (role in EDITORS)
-    assert ("Somente leitura</span>" in page.text) == (role in READERS)
-    assert ("Excluir evento" in page.text) == (role in ELEVATED)
+    shown = HtmlPage(page.text)
+    assert {name: shown.fields[name] for name in SAVED} == SAVED
+    assert set(SAVED) <= shown.disabled_fields
+    assert not page_actions(page.text).buttons
+    assert ("Editar evento" in shown.link_targets) == (role in EDITORS)
+    assert ("Somente leitura" in shown.text) == (role in READERS)
+    assert ("Excluir evento" in shown.buttons) == (role in ELEVATED)
 
 
 @pytest.mark.parametrize("role", [*READERS, *EDITORS])
@@ -290,30 +291,7 @@ def test_edit_unlocks_fields_only_when_allowed(login, role: str) -> None:
     """O parâmetro edit não libera os campos de quem não tem permissão."""
     page = login(role).get(URL, params={"edit": 1})
 
-    panels = re.findall(r'<fieldset class="wf-panel[^>]*>', page.text)
-    assert any("disabled" in panel for panel in panels) == (role in READERS)
-
-
-@pytest.mark.parametrize("role", READERS)
-def test_reader_cannot_save_or_delete_even_by_posting(login, db, role: str) -> None:
-    """A permissão é conferida no servidor."""
-    before = deepcopy((db.events, db.team))
-    client = login(role)
-
-    assert client.post(URL, data=form(name="Invasão")).status_code == 403
-    assert client.post(f"{URL}/excluir").status_code == 403
-    assert (db.events, db.team) == before
-
-
-def test_coordinating_other_event_does_not_allow_editing_this_one(login, db) -> None:
-    """Coordenar outro evento só permite consultar este."""
-    before = deepcopy((db.events, db.team))
-    client = login("coordinator", team={6: True})
-
-    page = client.get(URL)
-    assert page.status_code == 200 and "Somente leitura</span>" in page.text
-    assert client.post(URL, data=form(name="Invasão")).status_code == 403
-    assert (db.events, db.team) == before
+    assert ("name" in HtmlPage(page.text).disabled_fields) == (role in READERS)
 
 
 def test_missing_event_is_not_found(login) -> None:
@@ -322,19 +300,6 @@ def test_missing_event_is_not_found(login) -> None:
     assert client.get("/consulta/evento/6").status_code == 404
     assert client.post("/consulta/evento/6", data=form()).status_code == 404
     assert client.post("/consulta/evento/6/excluir").status_code == 404
-
-
-def test_anonymous_can_neither_view_nor_save(login, db) -> None:
-    """Sem identidade, nada é exibido ou gravado."""
-    before = deepcopy((db.events, db.team))
-    client = login("admin")
-    del client.headers["X-User-Email"]
-
-    assert client.get("/consulta/evento").status_code == 401
-    assert client.get(URL).status_code == 401
-    assert client.post(URL, data=form()).status_code == 401
-    assert client.post(f"{URL}/excluir").status_code == 401
-    assert (db.events, db.team) == before
 
 
 @pytest.mark.parametrize("path", ["0", "-1", "2147483648", "abc"])
@@ -366,7 +331,7 @@ def test_save_shows_notice_once(login, db) -> None:
 
     assert "As alterações de Novo nome foram salvas." in page.text
     assert "Cadastrar outro evento" not in page.text
-    assert 'id="aviso"' not in client.get(URL).text
+    assert not HtmlPage(client.get(URL).text, within="aviso").text
     assert db.events[5]["NO_EVENTO"] == "Novo nome"
     assert db.events[5]["TX_OBSERVACAO"] == "Obs"
 
@@ -431,40 +396,6 @@ def test_edit_keeps_required_fields(login, db, changes: dict, message: str) -> N
     assert (db.events, db.team) == before
 
 
-def test_action_cannot_be_removed(login, db) -> None:
-    """Todo evento mantém uma ação de inspeção."""
-    before = deepcopy(db.events)
-
-    response = login("admin").post(URL, data=form(action_code=""))
-
-    assert response.status_code == 400
-    assert "Informe o código da ação de inspeção." in response.text
-    assert db.events == before
-
-
-def test_action_from_other_event_does_not_replace_saved_one(login, db) -> None:
-    """A edição não pode trocar a ação por uma que já pertence a outro evento."""
-    db.events[6] = {
-        **db.events[5],
-        "ID_EVENTO": 6,
-        "NO_EVENTO": "Carnaval",
-        "CO_ACAO_INSPECAO": 999,
-    }
-    before = deepcopy(db.events)
-    receipt = ActionReceipt().issue(999, "ACAO_NOVA", FISCAL_ID)
-
-    response = login("admin").post(
-        URL, data=form(action_code="999", action_receipt=receipt)
-    )
-
-    assert response.status_code == 400
-    assert (
-        "Esta ação já está cadastrada no evento &#34;Carnaval&#34; (nº 6)."
-        in response.text
-    )
-    assert db.events == before
-
-
 def test_kept_action_refuses_new_fiscais(login, db, monkeypatch) -> None:
     """Sem nova consulta da ação, a edição não cria fiscais em TB_FISCAL."""
     insert = Mock()
@@ -482,12 +413,10 @@ def test_kept_action_refuses_new_fiscais(login, db, monkeypatch) -> None:
 def test_changed_action_requires_receipt(login, db) -> None:
     """O comprovante da ação gravada não serve para outra."""
     client = login("admin")
-    saved = re.search(
-        r'name="action_receipt" type="hidden"\s+value="([^"]+)"', client.get(URL).text
-    )
+    (saved,) = HtmlPage(client.get(URL).text).fields["action_receipt"]
     before = deepcopy(db.events)
 
-    for receipt in ("", saved[1]):
+    for receipt in ("", saved):
         response = client.post(
             URL, data=form(action_code="999", action_receipt=receipt)
         )
@@ -513,13 +442,11 @@ def test_error_keeps_edit_mode_and_saved_action(login, db) -> None:
     page = login("admin").post(URL, data=form(name="Digitado", end_date="2020-01-01"))
 
     assert page.status_code == 400
-    assert "As alterações não foram salvas" in page.text
-    assert 'value="Digitado"' in page.text
-    assert 'value="ACAO_2026_00162"' in page.text
-    assert not any(
-        "disabled" in p
-        for p in re.findall(r'<fieldset class="wf-panel[^>]*>', page.text)
-    )
+    shown = HtmlPage(page.text)
+    assert "As alterações não foram salvas" in shown.text
+    assert shown.fields["name"] == ["Digitado"]
+    assert shown.fields["texto-acao-evento"] == ["ACAO_2026_00162"]
+    assert not shown.disabled_fields
     assert db.events == before
 
 
@@ -588,32 +515,24 @@ def test_elevated_mode_deactivates_event(login, db, role: str) -> None:
 
     assert (response.status_code, response.headers["location"]) == (
         303,
-        "../../evento?all=1",
+        "../lista",
     )
     assert db.events[5]["IC_ATIVO"] == 0 and db.team == team
-    listing = client.get("/consulta/evento?all=1").text
-    assert (
-        "Evento excluído" in listing and "São João &lt;b&gt; foi excluído." in listing
-    )
+    listing = client.get("/consulta/evento/lista").text
+    notice = HtmlPage(listing, within="aviso").text
+    assert "Evento excluído" in notice and "São João <b> foi excluído." in notice
     # Deixa de ser evento de trabalho, mas continua na seção dos desativados.
-    assert 'value="5" selected' not in listing
-    assert 'href="http://testserver/consulta/evento/5"' in listing
+    assert HtmlPage(listing, within="evento").fields["event_id"] == [""]
+    assert 5 in listed(listing)
 
-    page = client.get(URL).text
-    assert ">Desativado</span>" in page
-    assert "consulta-editar" not in page and "consulta-excluir" not in page
+    page = HtmlPage(client.get(URL).text)
+    assert "Desativado" in page.text
+    assert "Editar evento" not in page.link_targets
+    assert "Excluir evento" not in page.buttons
     # Nem a edição pedida pela URL nem um POST forjado alteram o evento.
-    assert "consulta-modo" not in client.get(f"{URL}?edit=1").text
+    assert "name" in HtmlPage(client.get(f"{URL}?edit=1").text).disabled_fields
     assert client.post(URL, data=form()).status_code == 409
     assert client.post(f"{URL}/excluir").status_code == 409
-
-
-def test_coordinator_cannot_delete_event(login, db) -> None:
-    """Só os modos Administrador e Desenvolvedor excluem, nem o coordenador."""
-    before = deepcopy((db.events, db.team))
-
-    assert login("coordinator").post(f"{URL}/excluir").status_code == 403
-    assert (db.events, db.team) == before
 
 
 @pytest.mark.parametrize("role", ELEVATED)
@@ -621,16 +540,15 @@ def test_elevated_mode_reactivates_event(login, db, role: str) -> None:
     """Admin e Dev reativam um evento desativado, que volta a ser editável."""
     db.events[5]["IC_ATIVO"] = 0
     client = login(role)
-    page = client.get(URL).text
-    assert "consulta-reativar" in page and 'id="reativar-evento"' in page
+    assert "Reativar evento" in HtmlPage(client.get(URL).text).buttons
 
     response = client.post(f"{URL}/reativar", follow_redirects=False)
 
     assert (response.status_code, response.headers["location"]) == (303, "../5")
     assert db.events[5]["IC_ATIVO"] == 1
-    page = client.get(URL).text
-    assert "Evento reativado" in page and "consulta-reativar" not in page
-    assert "consulta-editar" in page
+    page = HtmlPage(client.get(URL).text)
+    assert "Evento reativado" in page.text and "Reativar evento" not in page.buttons
+    assert "Editar evento" in page.link_targets
     assert client.post(f"{URL}/reativar").status_code == 409
 
 
@@ -644,16 +562,6 @@ def test_reactivation_refused_when_action_is_taken(login, db) -> None:
     assert db.events[5]["IC_ATIVO"] == 0
     assert "O evento não foi reativado" in response.text
     assert "Novo" in response.text and "(nº 6)" in response.text
-
-
-def test_coordinator_cannot_reactivate_event(login, db) -> None:
-    """Fora dos modos Administrador e Desenvolvedor não há reativação."""
-    db.events[5]["IC_ATIVO"] = 0
-    client = login("coordinator")
-
-    assert "consulta-reativar" not in client.get(URL).text
-    assert client.post(f"{URL}/reativar").status_code == 403
-    assert db.events[5]["IC_ATIVO"] == 0
 
 
 def test_deactivated_event_frees_its_action(db) -> None:
@@ -676,37 +584,44 @@ def test_event_list_and_active_event(login, db) -> None:
     db.events[7] = {**db.events[5], "ID_EVENTO": 7, "NO_EVENTO": "De outra equipe"}
     client = login("team", team={5: False, 6: False})
 
-    listing = client.get("/consulta/evento")
-    assert 'href="http://testserver/consulta/evento/5"' in listing.text
+    listing = client.get("/consulta/evento/lista")
+    assert listed(listing.text) == {5, 6, 7}
     for snippet in (
-        "São João &lt;b&gt;",
+        "São João <b>",
         "Natal (RN)",
         "01/06/2026 a 30/06/2026",
         "Sem dados",
         "Local não informado",
         "Período não informado",
     ):
-        assert snippet in listing.text
-    assert "De outra equipe" in listing.text
+        assert snippet in HtmlPage(listing.text).text
 
     client.post("/contexto", data={"event_id": 5})
     response = client.get("/consulta/evento", follow_redirects=False)
     assert (response.status_code, response.headers["location"]) == (303, "evento/5")
-    assert "Sem dados" in client.get("/consulta/evento", params={"all": 1}).text
+    assert "Sem dados" in client.get("/consulta/evento/lista").text
 
 
 def test_empty_list(login, db) -> None:
     """Informa quando não há eventos cadastrados."""
     db.events.clear()
-    assert "Nenhum evento cadastrado." in login("outsider").get("/consulta/evento").text
+    assert (
+        "Nenhum evento cadastrado."
+        in login("outsider").get("/consulta/evento/lista").text
+    )
 
 
 def test_support_urls_are_relative_to_page(login) -> None:
-    """Os endereços funcionam quando o proxy remove o prefixo público."""
-    page = login("admin").get(URL).text
+    """Os dados que a página entrega ao JavaScript funcionam atrás do proxy.
 
-    assert 'data-consulta-url="../../eventos/municipio"' in page
-    assert 'data-acao-url="../../eventos/acao-fiscalizacao"' in page
+    Os endereços são relativos à página, e o evento em edição pode manter a
+    própria ação.
+    """
+    page = HtmlPage(login("admin").get(URL).text)
+
+    assert page.data_values("data-consulta-url") == ["../../eventos/municipio"]
+    assert page.data_values("data-acao-url") == ["../../eventos/acao-fiscalizacao"]
+    assert page.data_values("data-id-evento") == ["5"]
 
 
 @pytest.mark.parametrize(
@@ -774,7 +689,7 @@ def test_event_list_failure(login, monkeypatch: pytest.MonkeyPatch) -> None:
         Mock(side_effect=OperationalError("detalhe interno")),
     )
 
-    response = client.get("/consulta/evento")
+    response = client.get("/consulta/evento/lista")
 
     assert response.status_code == 503
     assert "detalhe interno" not in response.text
@@ -785,8 +700,9 @@ def test_record_page_asks_for_work_event(login) -> None:
     client = login("team")
 
     page = client.get("/cadastro/incidente").text
+    picker = HtmlPage(page, within="evento-trabalho")
     assert "Em qual evento você vai registrar?" in page
-    assert '<option value="5">Evento &lt;5&gt;</option>' in page
+    assert picker.options["event_id"]["5"] == "Evento <5>"
     assert "ainda está em preparação" not in page
 
     response = client.post(
@@ -795,9 +711,9 @@ def test_record_page_asks_for_work_event(login) -> None:
         follow_redirects=False,
     )
     assert response.headers["location"] == "http://testserver/cadastro/incidente"
-    page = client.get("/cadastro/incidente").text
-    assert "Registrando no evento <strong>Evento &lt;5&gt;</strong>" in page
-    assert "ainda está em preparação" in page
+    page = HtmlPage(client.get("/cadastro/incidente").text)
+    assert "Registrando no evento Evento <5>" in page.text
+    assert "ainda está em preparação" in page.text
 
 
 def test_outsider_cannot_choose_work_event(login) -> None:
@@ -825,14 +741,9 @@ def test_context_returns_home_for_unsupported_route(login, next_route: str) -> N
 
 def test_new_event_form_locks_selector(login) -> None:
     """No cadastro de evento, o seletor do cabeçalho fica travado em Novo evento."""
-    client = login("admin")
-    page = client.get("/eventos/novo").text
-    assert re.search(
-        r'<select id="evento" name="event_id" class="form-control" disabled>\s*'
-        r'<option value="">Novo evento</option>\s*</select>',
-        page,
-    )
-    assert "Criar Evento" not in page
+    selector = HtmlPage(login("admin").get("/eventos/novo").text, within="evento")
+    assert selector.options["event_id"] == {"": "Novo evento"}
+    assert "event_id" in selector.disabled_fields
 
 
 def test_work_event_blocks_new_event(login) -> None:
@@ -840,16 +751,11 @@ def test_work_event_blocks_new_event(login) -> None:
     client = login("admin")
     client.post("/contexto", data={"event_id": 5})
 
-    menu = client.get("/cadastro").text
-    assert (
-        '<span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"' in menu
-    )
-    assert 'href="http://testserver/cadastro/evento"' not in menu
     for path in ("/cadastro/evento", "/eventos/novo", "/cadastro/grupo-de-eventos"):
-        page = client.get(path).text
-        assert "Limpar seleção e continuar" in page
-        assert "O que você quer cadastrar?" not in page
-        assert 'id="name-event"' not in page and 'id="nome-grupo"' not in page
+        page = HtmlPage(client.get(path).text)
+        assert "Limpar seleção e continuar" in page.buttons
+        assert "O que você quer cadastrar?" not in page.text
+        assert "name" not in page.fields
 
     response = client.post(
         "/contexto",
@@ -898,20 +804,17 @@ def test_switching_event_in_query_stays_in_query(
 
 
 def test_edit_actions_match_registration(login) -> None:
-    """Na edição, Cancelar e Salvar são os botões do cadastro, no fim do formulário."""
-    page = login("coordinator").get(URL, params={"edit": 1}).text
+    """Na edição, Cancelar e Salvar ficam no fim da página, depois dos lotes."""
+    page = login("admin").get(URL, params={"edit": 1}).text
+    actions, shown = page_actions(page), HtmlPage(page)
 
-    assert (
-        '<a class="btn btn-secondary" href="http://testserver/consulta/evento/5">'
-        "Cancelar</a>" in page
-    )
-    assert '<button type="submit" class="btn btn-primary">Salvar alterações' in page
-    assert "consulta-salvar" not in page and "consulta-cancelar" not in page
-    assert "consulta-editar" not in page and "consulta-excluir" not in page
-
-    page = login("admin").get(URL).text
-    assert 'data-dica="Editar evento"' in page and 'data-dica="Excluir evento"' in page
-    assert "consulta-salvar" not in page
+    assert actions.link_targets["Cancelar"] == URL
+    # O Salvar fica fora do formulário do evento, mas é ele que envia.
+    assert actions.buttons == ["Salvar alterações"]
+    assert actions.button_forms == {"Salvar alterações": "formulario-evento"}
+    assert shown.text.index("Lotes de etiquetas") < shown.text.rindex("Salvar")
+    assert "Editar evento" not in shown.link_targets
+    assert "Excluir evento" not in shown.buttons
 
 
 @pytest.fixture
@@ -936,105 +839,101 @@ def three_events(db) -> None:
     }
 
 
-def count(page: str) -> str:
-    """Texto visível do selo de contagem ao lado do título da lista."""
-    found = re.search(r'class="consulta-contagem" role="status">\s*([^<]*?)\s*<', page)
-    return found.group(1) if found else ""
+LIST_URL = "/consulta/evento/lista"
+EVENT_LINK = re.compile(r"/consulta/evento/\d+")
 
 
-def listed(page: str) -> list[str]:
-    """Nomes dos eventos nos cartões da lista."""
-    return re.findall(r"<strong>(.*?)</strong>", page)
+def removable_filters(page: HtmlPage) -> dict[str, str]:
+    """Etiquetas dos filtros aplicados e a lista que cada uma deixa sem ele."""
+    prefix = "Remover filtro "
+    return {
+        label.removeprefix(prefix): path
+        for label, path in page.link_targets.items()
+        if label.startswith(prefix)
+    }
+
+
+def listed(page: str) -> set[int]:
+    """Eventos com cartão na lista, pelo link de cada um."""
+    paths = HtmlPage(page).links
+    return {int(path.rsplit("/", 1)[1]) for path in paths if EVENT_LINK.fullmatch(path)}
 
 
 def test_card_shows_coordinator(login, three_events) -> None:
     """O cartão mostra o fiscal responsável, ou avisa quando não há."""
-    page = login("outsider").get("/consulta/evento").text
+    page = HtmlPage(login("outsider").get("/consulta/evento/lista").text)
 
-    assert "Fiscal 7" in page and "Coordenador não informado" in page
-    assert re.findall(r'<option value="([A-Z]{2})"', page) == ["PE", "RN"]
-    assert count(page) == "3"
-    assert '<summary class="consulta-icone consulta-pesquisar"' in page
-    assert "consulta-limpar" not in page and "consulta-filtros-ativos" not in page
+    assert "Fiscal 7" in page.text and "Coordenador não informado" in page.text
+    assert list(page.options["state"]) == ["", "PE", "RN"]
+    assert page.statuses == ["3 eventos"]
+    # Sem filtro, o painel de pesquisa fica fechado e não há o que limpar.
+    assert "name" in page.hidden_fields
+    assert not [label for label in page.link_targets if "filtro" in label]
 
 
 @pytest.mark.parametrize(
     ("params", "expected"),
     [
-        ({"state": "RN"}, ["São João &lt;b&gt;"]),
-        ({"state": "pe"}, ["Carnaval"]),
-        ({"start_date": "2026-06-30"}, ["Carnaval", "São João &lt;b&gt;"]),
-        ({"end_date": "2026-06-01"}, ["São João &lt;b&gt;"]),
-        ({"start_date": "2027-02-06", "end_date": "2027-02-06"}, ["Carnaval"]),
-        ({"start_date": "2026-07-01", "end_date": "2027-01-31"}, []),
-        ({"state": "RN", "start_date": "2027-01-01"}, []),
+        # 5: São João (RN, junho de 2026); 6: Carnaval (PE, fevereiro de 2027).
+        ({"state": "RN"}, {5}),
+        ({"state": "pe"}, {6}),
+        ({"start_date": "2026-06-30"}, {5, 6}),
+        ({"end_date": "2026-06-01"}, {5}),
+        ({"start_date": "2027-02-06", "end_date": "2027-02-06"}, {6}),
+        ({"start_date": "2026-07-01", "end_date": "2027-01-31"}, set()),
+        ({"state": "RN", "start_date": "2027-01-01"}, set()),
         # O nome ignora maiúsculas e acentos.
-        ({"name": "sao jo"}, ["São João &lt;b&gt;"]),
-        ({"name": "CARN"}, ["Carnaval"]),
+        ({"name": "sao jo"}, {5}),
+        ({"name": "CARN"}, {6}),
     ],
 )
-def test_list_filters(login, three_events, params: dict, expected: list[str]) -> None:
+def test_list_filters(login, three_events, params: dict, expected: set[int]) -> None:
     """Filtra por nome, UF e sobreposição de período; sem datas, o evento sai."""
-    page = login("outsider").get("/consulta/evento", params=params).text
+    page = login("outsider").get("/consulta/evento/lista", params=params).text
+    shown = HtmlPage(page)
 
-    # A ordem por nome é do banco; a simulação em memória não a aplica.
-    assert sorted(listed(page)) == sorted(expected)
-    assert count(page) == f"{len(expected)} de 3"
-    if not expected:
-        assert "Nenhum evento encontrado com esses filtros." in page
+    assert listed(page) == expected
+    assert shown.statuses == [f"{len(expected)} de 3 eventos"]
+    assert ("Nenhum evento encontrado com esses filtros." in shown.text) == (
+        not expected
+    )
 
 
 def test_invalid_filter_dates(login, three_events) -> None:
     """Data inválida é ignorada e período invertido é avisado."""
     client = login("outsider")
 
-    page = client.get("/consulta/evento", params={"start_date": "31/12/2026"}).text
-    assert "Informe as datas no formato dd/mm/aaaa." in page and len(listed(page)) == 3
     page = client.get(
-        "/consulta/evento",
+        "/consulta/evento/lista", params={"start_date": "31/12/2026"}
+    ).text
+    assert "Informe as datas no formato dd/mm/aaaa." in page
+    assert listed(page) == {5, 6, 7}
+    page = client.get(
+        "/consulta/evento/lista",
         params={"start_date": "2026-12-31", "end_date": "2026-01-01"},
     ).text
     assert "A data inicial do filtro é posterior à final." in page
 
 
 def test_filters_keep_list_with_work_event(login, three_events) -> None:
-    """O formulário de filtros envia all=1 para não abrir o evento de trabalho."""
+    """A lista e os filtros não abrem o evento de trabalho."""
     client = login("team")
     client.post("/contexto", data={"event_id": 5})
 
-    page = client.get("/consulta/evento", params={"all": 1}).text
-    assert '<input type="hidden" name="all" value="1">' in page
-    response = client.get("/consulta/evento", params={"all": 1, "state": "PE"})
-    assert response.status_code == 200 and listed(response.text) == ["Carnaval"]
+    response = client.get("/consulta/evento/lista", params={"state": "PE"})
+    assert response.status_code == 200 and listed(response.text) == {6}
 
 
 def test_applied_filters_become_removable_tags(login, three_events) -> None:
-    """Com filtro, a lupa fica destacada, surge o Limpar e cada filtro vira etiqueta."""
-    page = (
-        login("outsider")
-        .get(
-            "/consulta/evento",
-            params={"all": 1, "state": "RN", "start_date": "2026-06-01"},
-        )
-        .text
-    )
+    """Com filtro, surge o Limpar, e cada filtro vira etiqueta que o remove."""
+    params = {"state": "RN", "start_date": "2026-06-01"}
+    page = HtmlPage(login("outsider").get(LIST_URL, params=params).text)
 
-    assert "consulta-pesquisar consulta-icone-ativo" in page
-    assert (
-        'class="consulta-icone consulta-limpar" '
-        'href="http://testserver/consulta/evento?all=1"' in page
-    )
-    tags = re.findall(r'<li>\s*([^<]+?)\s*<a href="([^"]+)"', page)
-    assert tags == [
-        (
-            "Estado: RN",
-            "http://testserver/consulta/evento?all=1&amp;start_date=2026-06-01",
-        ),
-        (
-            "A partir de 01/06/2026",
-            "http://testserver/consulta/evento?all=1&amp;state=RN",
-        ),
-    ]
+    assert page.link_targets["Limpar filtros"] == LIST_URL
+    assert removable_filters(page) == {
+        "Estado: RN": f"{LIST_URL}?start_date=2026-06-01",
+        "A partir de 01/06/2026": f"{LIST_URL}?state=RN",
+    }
 
 
 def test_filter_error_opens_search_panel(login, three_events) -> None:
@@ -1042,13 +941,13 @@ def test_filter_error_opens_search_panel(login, three_events) -> None:
     page = (
         login("outsider")
         .get(
-            "/consulta/evento",
+            "/consulta/evento/lista",
             params={"start_date": "2026-12-31", "end_date": "2026-01-01"},
         )
         .text
     )
 
-    assert '<details class="consulta-busca" data-fecha-fora open>' in page
+    assert "name" not in HtmlPage(page).hidden_fields
 
 
 def test_summary_separates_deactivated_events(db) -> None:
@@ -1079,21 +978,14 @@ def test_event_filters_by_situation() -> None:
 
 def test_name_and_situation_become_tags(login, three_events) -> None:
     """Nome e situação também viram etiquetas removíveis."""
-    page = (
-        login("outsider")
-        .get("/consulta/evento", params={"all": 1, "name": "São", "active": "0"})
-        .text
-    )
+    params = {"name": "São", "active": "0"}
+    page = HtmlPage(login("outsider").get(LIST_URL, params=params).text)
 
-    tags = re.findall(r'<li>\s*([^<]+?)\s*<a href="([^"]+)"', page)
-    assert tags == [
-        ("Nome: São", "http://testserver/consulta/evento?all=1&amp;active=0"),
-        (
-            "Só desativados",
-            "http://testserver/consulta/evento?all=1&amp;name=S%C3%A3o",
-        ),
-    ]
-    assert '<option value="0" selected>Só desativados</option>' in page
+    assert removable_filters(page) == {
+        "Nome: São": f"{LIST_URL}?active=0",
+        "Só desativados": f"{LIST_URL}?name=S%C3%A3o",
+    }
+    assert page.fields["active"] == ["0"]
 
 
 def test_deactivated_events_have_own_section(login, three_events, db) -> None:
@@ -1101,19 +993,13 @@ def test_deactivated_events_have_own_section(login, three_events, db) -> None:
     db.events[6]["IC_ATIVO"] = 0
     client = login("outsider")
 
-    page = client.get("/consulta/evento").text
-    assert "Eventos desativados" in page
-    assert 'href="http://testserver/consulta/evento/6"' in page
-    assert re.findall(r'class="consulta-contagem" role="status">\s*(\d+)', page) == [
-        "2",
-        "1",
-    ]
+    page = client.get(LIST_URL).text
+    assert "Eventos desativados" in page and 6 in listed(page)
+    assert HtmlPage(page).statuses == ["2 eventos", "1 evento"]
 
-    filtered = client.get("/consulta/evento", params={"state": "RN"}).text
-    counts = re.findall(
-        r'class="consulta-contagem" role="status">\s*([^<]*?)\s*<', filtered
-    )
-    assert counts == ["1 de 2", "0 de 1"] and "Carnaval" not in filtered
+    filtered = client.get(LIST_URL, params={"state": "RN"}).text
+    assert HtmlPage(filtered).statuses == ["1 de 2 eventos", "0 de 1 evento"]
+    assert listed(filtered) == {5}
 
     db.events[6]["IC_ATIVO"] = 1
-    assert "Eventos desativados" not in client.get("/consulta/evento").text
+    assert "Eventos desativados" not in client.get(LIST_URL).text

@@ -1,7 +1,7 @@
 /* CSS compartilhado por todas as páginas, carregado depois dos temas do OutSystems.
    Aqui ficam os componentes usados em mais de um menu (Cadastro, Consulta) ou em
    mais de um formulário. O que é exclusivo de uma área fica no CSS dela
-   (registration-forms-24.css, query.css).
+   (registration-forms-26.css, query.css).
 
    Seções, na ordem em que aparecem na tela:
    1. Fontes
@@ -740,6 +740,7 @@ body:has(.menu-lateral[open]) {
 .icone-cadastro::before { content: "\f044"; }
 .icone-consulta::before { content: "\f002"; }
 .icone-tickets::before { content: "\f145"; }
+.icone-fiscais::before { content: "\f0c0"; }
 
 /* Tipos de registro (as chaves de registration_types e query_types) */
 .icone-evento::before { content: "\f073"; }

@@ -7,7 +7,8 @@ Este arquivo é o ponto de entrada. Cada assunto tem uma única fonte: não repi
 | Regras de negócio | [.instructions/REGRAS.md](.instructions/REGRAS.md) |
 | Infraestrutura, contêineres, NGINX, PostgreSQL e implantação | [skill-architecture](.instructions/skills/skill-architecture/SKILL.md) |
 | Estilo e qualidade de código, docstrings e JSDoc | [skill-coding](.instructions/skills/skill-coding/SKILL.md) |
-| Onde colocar código Python, SQL, testes e scripts | [skill-devbackend](.instructions/skills/skill-devbackend/SKILL.md) |
+| Onde colocar código Python, SQL e scripts | [skill-devbackend](.instructions/skills/skill-devbackend/SKILL.md) |
+| Testes: o que testar, onde, fixtures compartilhados e escrita | [skill-testing](.instructions/skills/skill-testing/SKILL.md) |
 | Onde colocar templates, CSS e JS; identidade visual | [skill-devfrontend](.instructions/skills/skill-devfrontend/SKILL.md) |
 | Mapa dos arquivos e execução local | [README.md](README.md) |
 | Nomes no código e glossário do domínio | Este arquivo |
