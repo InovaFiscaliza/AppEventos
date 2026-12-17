@@ -1,0 +1,189 @@
+{# Campos de etiquetas, controlados por label-fields-6.js. Cada bloco fica em um elemento #}
+{# .etiquetas-bloco e usa um prefixo de campo: "label" (permitidas) ou "forbidden". #}
+
+{% from "events/label_svg.html" import label_sample, label_svg %}
+
+{# Faixas: cada uma vira uma linha com inputs hidden <prefixo>_codes, _firsts e _lasts. #}
+{# codes, firsts e lasts são as listas devolvidas pelo servidor quando há erro. #}
+{% macro label_ranges(prefix, codes, firsts, lasts) %}
+<div class="etiquetas-faixas" data-campo-prefixo="{{ prefix }}">
+    <div class="etiquetas-entrada">
+        <div class="form-field">
+            <label for="{{ prefix }}-faixa-prefixo">Prefixo</label>
+            <input id="{{ prefix }}-faixa-prefixo" class="form-control etiquetas-entrada-prefixo" type="text"
+                   maxlength="30" autocomplete="off" placeholder="Opcional">
+        </div>
+        <div class="form-field">
+            <label for="{{ prefix }}-faixa-primeira">Primeira etiqueta</label>
+            <input id="{{ prefix }}-faixa-primeira" class="form-control etiquetas-entrada-primeira" type="text"
+                   maxlength="10" inputmode="numeric" autocomplete="off" placeholder="Ex.: 00001">
+        </div>
+        <div class="form-field">
+            <label for="{{ prefix }}-faixa-ultima">Última etiqueta</label>
+            <input id="{{ prefix }}-faixa-ultima" class="form-control etiquetas-entrada-ultima" type="text"
+                   maxlength="10" inputmode="numeric" autocomplete="off" placeholder="Ex.: 02000">
+        </div>
+        <div class="acoes">
+            <button type="button" class="btn btn-secondary etiquetas-adicionar">Adicionar faixa</button>
+        </div>
+    </div>
+    <p class="teste-erro etiquetas-erro" role="alert"></p>
+    <table class="teste-emissoes">
+        <thead>
+            <tr>
+                <th scope="col">Prefixo</th>
+                <th scope="col">Primeira</th>
+                <th scope="col">Última</th>
+                <th scope="col">Quantidade</th>
+                <th scope="col"><span class="sr-only">Ações</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr class="teste-emissoes-vazio"{% if firsts %} hidden{% endif %}><td colspan="5">Nenhuma faixa adicionada.</td></tr>
+            {% for first in firsts %}
+            {% set code = codes[loop.index0] if loop.index0 < codes | length else "" %}
+            {% set last = lasts[loop.index0] if loop.index0 < lasts | length else "" %}
+            <tr data-faixa>
+                <td>{{ code or "—" }}<input type="hidden" name="{{ prefix }}_codes" value="{{ code }}"></td>
+                <td>{{ first }}<input type="hidden" name="{{ prefix }}_firsts" value="{{ first }}"></td>
+                <td>{{ last }}<input type="hidden" name="{{ prefix }}_lasts" value="{{ last }}"></td>
+                <td>{{ (last or first) | int - first | int + 1 }}</td>
+                <td><button type="button" class="teste-remover" aria-label="Remover faixa {{ code }}{{ first }}"
+                            title="Remover faixa">×</button></td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endmacro %}
+
+{# Aparência: cinco cartões (padrão, três modelos e arquivo) e, abaixo, só o que o #}
+{# escolhido pede. A escolha vai em JSON no input hidden <prefixo>_identity #}
+{# (LabelIdentity) e o arquivo, em <prefixo>_image. #}
+{# - value: o JSON devolvido pelo servidor, ou vazio. preview_url: rota preview_label. #}
+{# - art: LabelArt já gravada, na página da arte; permite salvar sem reenviar o arquivo. #}
+{# - code e number: etiqueta da prévia, na página sem faixas. #}
+{# Quem chama com um bloco call põe nele o desenho inicial da prévia. #}
+{# is_hidden: bloco sem faixa; a escolha fica escondida e não é enviada (label-fields-6.js a mostra). #}
+{% macro label_identity(prefix, value, preview_url, is_forbidden=false, art=none, code="", number="", is_hidden=false) %}
+{% set color = "#B3261E" if is_forbidden else "#0150AE" %}
+{% set text = "NÃO USE" if is_forbidden else "RIO" %}
+<div class="etiquetas-aparencia" data-previa-url="{{ preview_url }}" data-proibida="{{ is_forbidden | lower }}"
+     data-codigo="{{ code or '' }}" data-numero-exemplo="{{ number }}"
+     data-tem-imagem="{{ (art is not none and art.design is none) | lower }}"{% if is_hidden %} hidden{% endif %}>
+    <input type="hidden" name="{{ prefix }}_identity" value="{{ value }}"{% if is_hidden %} disabled{% endif %}>
+    <fieldset class="etiquetas-modelos">
+        <legend class="etiquetas-subtitulo">Modelo da etiqueta</legend>
+        {% for key, label in (("generic", "Padrão"), ("side", "Lateral"), ("top", "Tarja"), ("wide", "Larga"), ("image", "Minha arte")) %}
+        <label>
+            <input type="radio" name="{{ prefix }}_model" value="{{ key }}"{% if loop.first %} checked{% endif %}>
+            <span class="etiquetas-modelo">
+                {% if key == "image" %}
+                <span class="etiquetas-modelo-arquivo" aria-hidden="true">SVG, PNG ou JPG</span>
+                {% elif key == "generic" %}
+                {{ label_svg("", none, "00001", is_forbidden) }}
+                {% else %}
+                {{ label_sample(key, color, text) }}
+                {% endif %}
+            </span>
+            {{ label }}
+        </label>
+        {% endfor %}
+    </fieldset>
+
+    <div class="etiquetas-ajustes">
+        <div>
+            <fieldset class="etiquetas-painel" data-painel="design" hidden disabled>
+                <legend class="sr-only">Cor e texto da etiqueta</legend>
+                <div class="form-grade">
+                    <div class="form-field">
+                        <label for="{{ prefix }}-cor">Cor</label>
+                        <input id="{{ prefix }}-cor" class="form-control etiquetas-cor" type="color" value="{{ color | lower }}">
+                    </div>
+                    <div class="form-field">
+                        <label for="{{ prefix }}-texto">Texto</label>
+                        <input id="{{ prefix }}-texto" class="form-control etiquetas-texto" type="text" maxlength="30"
+                               autocomplete="off" placeholder="Em branco, usa o prefixo"
+                               value="{{ 'NÃO USE' if is_forbidden else '' }}">
+                    </div>
+                </div>
+            </fieldset>
+            <fieldset class="etiquetas-painel" data-painel="image" hidden disabled>
+                <legend class="sr-only">Arquivo da etiqueta</legend>
+                {# O input cobre a área toda, transparente: clicar ou soltar o arquivo nela o escolhe. #}
+                <div class="form-field">
+                    <label for="{{ prefix }}-arquivo">Arquivo da etiqueta</label>
+                    <div class="etiquetas-arquivo">
+                        <input id="{{ prefix }}-arquivo" name="{{ prefix }}_image" class="etiquetas-arquivo-input" type="file"
+                               accept=".svg,.png,.jpg,.jpeg,image/svg+xml,image/png,image/jpeg"
+                               aria-describedby="{{ prefix }}-arquivo-dica" data-maximo="1000000">
+                        <svg class="etiquetas-arquivo-icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
+                        </svg>
+                        <span class="etiquetas-arquivo-texto">
+                            <span class="etiquetas-arquivo-nome"
+                                  data-vazio="{{ 'Arte salva. Escolha outra para trocar' if art is not none and art.design is none else 'Escolha ou arraste o arquivo' }}">
+                                {{- 'Arte salva. Escolha outra para trocar' if art is not none and art.design is none else 'Escolha ou arraste o arquivo' -}}
+                            </span>
+                            <span id="{{ prefix }}-arquivo-dica" class="etiquetas-arquivo-dica">SVG, PNG ou JPG, até 1 MB, sem o número</span>
+                        </span>
+                        <span class="etiquetas-arquivo-botao" aria-hidden="true">Procurar</span>
+                    </div>
+                </div>
+                <div class="form-grade">
+                    <div class="form-field">
+                        <label for="{{ prefix }}-numero-tamanho">Tamanho do número</label>
+                        <div class="etiquetas-numero-faixa">
+                            <input id="{{ prefix }}-numero-tamanho" class="etiquetas-numero-tamanho" type="range" min="5" max="100" value="25">
+                            <output class="etiquetas-numero-valor" for="{{ prefix }}-numero-tamanho">25%</output>
+                        </div>
+                    </div>
+                    <div class="form-field">
+                        <label for="{{ prefix }}-numero-cor">Cor do número</label>
+                        <input id="{{ prefix }}-numero-cor" class="form-control etiquetas-numero-cor" type="color" value="#000000">
+                    </div>
+                </div>
+            </fieldset>
+        </div>
+        <div class="etiquetas-previa">
+            <p class="etiquetas-previa-titulo">Prévia</p>
+            <div class="etiquetas-previa-desenho">{% if caller %}{{ caller() }}{% endif %}</div>
+            <p class="etiquetas-previa-dica" hidden>Clique na etiqueta para marcar onde fica o número, ou use as setas do teclado.</p>
+            <p class="teste-erro etiquetas-previa-erro" role="alert"></p>
+        </div>
+    </div>
+</div>
+{% endmacro %}
+
+{# Os blocos dos cadastros. Somem com "Possui teste de etiquetagem?" = Não (CSS), e o de #}
+{# uso não permitido também no evento de grupo, porque lá essas etiquetas são do grupo. #}
+{# has_local acrescenta, no cadastro do grupo, as etiquetas locais de cada sede. #}
+{# data: EventFormData ou EventGroupFormData, ou um dicionário com os mesmos campos. #}
+{% macro label_blocks(data, preview_url, allowed_hint, has_local=false) %}
+{% for prefix, title, hint, is_forbidden in (
+    ("label", "Etiquetas permitidas (opcional)", allowed_hint, false),
+    ("local", "Etiquetas locais, por sede (opcional)",
+     "Cada prefixo é uma sede, como RIO ou SAL, e só vale nela. Os lotes ficam aguardando até serem ligados ao evento da sede, na Consulta do grupo. Com um modelo de texto em branco, cada sede mostra o próprio prefixo; a arte de cada uma pode ser mudada depois.", false),
+    ("forbidden", "Etiquetas de uso não permitido (opcional)", "As que marcam equipamentos reprovados no teste.", true),
+) if has_local or prefix != "local" %}
+<fieldset class="wf-panel etiquetas-bloco{% if is_forbidden %} etiquetas-nao-permitidas{% endif %}"
+          data-titulo="{{ 'não permitidas' if is_forbidden else 'permitidas' }}">
+    <legend>{{ title }}</legend>
+    <p>{{ hint }}</p>
+    {# Duas colunas: as faixas e, ao lado, a etiqueta. Sem faixa, nada do bloco é gravado: #}
+    {# o modelo só aparece depois da primeira, e até lá um aviso ocupa o lugar dele. #}
+    {% set has_ranges = (data[prefix ~ "_firsts"] or []) | length > 0 %}
+    <div class="etiquetas-corpo">
+        <section>
+            <h3 class="etiquetas-subtitulo">Numeração</h3>
+            {{ label_ranges(prefix, data[prefix ~ "_codes"] or [], data[prefix ~ "_firsts"] or [], data[prefix ~ "_lasts"] or []) }}
+        </section>
+        {{ label_identity(prefix, data[prefix ~ "_identity"] or "", preview_url, is_forbidden, is_hidden=not has_ranges) }}
+        <section class="etiquetas-aparencia-vazia"{% if has_ranges %} hidden{% endif %}>
+            <h3 class="etiquetas-subtitulo">Modelo da etiqueta</h3>
+            <p>Adicione uma faixa para escolher o modelo. Sem faixa, nada deste bloco é gravado.</p>
+        </section>
+    </div>
+</fieldset>
+{% endfor %}
+{% endmacro %}

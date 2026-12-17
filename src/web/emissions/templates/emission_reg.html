@@ -1,0 +1,15 @@
+{# Cadastro de emissão suspeita no evento de trabalho. #}
+{# Mesma estrutura de tagging/tagging_reg.html. A rota de gravação ainda não existe #}
+{# (etapa 6): até lá, form_action fica vazio e o envio volta para esta página. #}
+{% extends "layout/registration_layout.html" %}
+
+{% block registration_form %}
+{% include "layout/work_event_picker.html" %}
+
+{% if work_event %}
+{% set mode = "cadastro" %}
+{% set form_action = "" %}
+{% set read_only = false %}
+{% include "emissions/emission_form.html" %}
+{% endif %}
+{% endblock %}

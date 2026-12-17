@@ -36,34 +36,37 @@ O depurador fica desligado por padrão e só aceita conexões de dentro do cont�
 
 ```text
 src/
-├── main.py                 # Cria o app, registra os roteadores e publica /static/<área>
+├── main.py                 # Cria o app, registra os roteadores e publica /static/<pasta>
 ├── config.py               # Configuração compartilhada da aplicação
-├── web/                    # Interface, uma pasta por área da barra superior
-│   ├── rendering.py        # render_page: única saída HTML; templates nomeados por área
-│   ├── layout/             # Moldura de todas as páginas
-│   │   ├── router.py       # Página inicial e cabeçalho (evento de trabalho e modo)
+├── web/                    # Interface: a moldura comum e uma pasta por módulo de src/modules
+│   ├── layout/             # Comum a todas as páginas
+│   │   ├── router.py       # Página inicial, cabeçalho (evento de trabalho e modo) e menus Cadastro e Consulta
+│   │   ├── rendering.py    # render_page: única saída HTML; templates nomeados pela pasta
 │   │   ├── header.py       # Contexto do cabeçalho de todas as páginas
 │   │   ├── work_event.py   # Contexto do evento de trabalho
-│   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, notice_dialog, work_event_picker
-│   │   └── static/         # Temas, layout.css, app.js, fontes e imagens
-│   ├── registration/       # Menu Cadastro
-│   │   ├── router.py       # Evento (com município e ação), teste e etiquetagem, incidente, emissão
-│   │   └── templates/      # layout.html (menu) e <tipo>_reg.html
-│   ├── query/              # Menu Consulta
-│   │   ├── router.py       # Evento (lista, detalhe, edição, exclusão) e demais consultas
-│   │   ├── templates/      # layout.html (menu), <tipo>_query.html e <tipo>_query_detail.html
-│   │   └── static/         # query.css, event-group-batches-1.js
-│   ├── fiscais/            # Menu Fiscais (só nos modos Administrador e Desenvolvedor)
-│   │   ├── router.py       # Diretório de fiscais e troca dos perfis elevados
-│   │   ├── templates/      # fiscais.html
-│   │   └── static/         # fiscais.css, fiscais.js
-│   └── forms/              # Formulários usados pelo Cadastro e pela Consulta
-│       ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
-│       ├── label_images.py # Arquivos de etiqueta enviados com os formulários
-│       ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
-│       ├── templates/      # event_form.html, tagging_form.html, label_svg.html (desenho da etiqueta), label_fields.html (faixas e aparência), label_preview.html
-│       └── static/         # registration-forms-26.css, event-form-6.js, label-fields-6.js, tagging-form-11.js
-├── modules/                # Regras por entidade do domínio
+│   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, notice_dialog, work_event_picker, registration_layout e query_layout (menus)
+│   │   └── static/         # Temas, layout.css, forms-2.css (formulários), query.css (listas da Consulta), app.js, fontes e imagens
+│   ├── events/             # Evento e grupo de eventos (modules/events), com os lotes e a arte das etiquetas
+│   │   ├── router.py       # Cadastro e consulta de evento e de grupo, lotes, arte e buscas (município, ação)
+│   │   ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
+│   │   ├── label_images.py # Arquivos de etiqueta enviados com os formulários
+│   │   ├── templates/      # event_form, event_reg, event_query, event_group_*, event_card, label_svg (desenho da etiqueta), label_fields, label_preview, label_art
+│   │   └── static/         # event-form-7.js, label-fields-6.js, event-group-batches-1.js
+│   ├── tagging/            # Teste e etiquetagem (modules/tagging)
+│   │   ├── router.py       # Cadastro e consulta do teste, buscas e anexos
+│   │   ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
+│   │   ├── attachment_uploads.py # Arquivos de anexo enviados com o formulário
+│   │   ├── templates/      # tagging_form, tagging_reg, tagging_query, tagging_query_detail
+│   │   └── static/         # tagging-form-13.js
+│   ├── emissions/          # Emissão suspeita (modules/emissions): router.py e templates, em construção
+│   ├── issues/             # Incidente (modules/issues): router.py e templates, em construção
+│   └── fiscais/            # Menu Fiscais (só nos modos Administrador e Desenvolvedor)
+│       ├── router.py       # Diretório de fiscais e troca dos perfis elevados
+│       ├── templates/      # fiscais.html
+│       └── static/         # fiscais.css, fiscais.js
+├── modules/                # Regras por entidade do domínio; src/web tem uma pasta para cada um com tela
+│   ├── emissions/                  # Emissão suspeita, em construção
+│   ├── issues/                     # Incidente, em construção
 │   ├── events/
 │   │   ├── models.py               # Formulário, erros, permissões e perfis
 │   │   ├── event_access.py         # Perfis disponíveis e eventos autorizados
@@ -93,7 +96,8 @@ src/
 │       ├── label_ranges.py         # Validação das faixas, com prefixo
 │       ├── label_batch_builder.py  # Lotes informados nos cadastros de evento e de grupo
 │       ├── label_batch_registration.py # Regras dos lotes: cadastro, ligação à sede e exclusão
-│       ├── tagging_handler.py      # Acesso ao banco do teste, entidades e dimensões
+│       ├── tagging_attachments.py  # Regras dos anexos do teste: tipos, limites e arquivos na pasta
+│       ├── tagging_handler.py      # Acesso ao banco do teste, entidades, dimensões e anexos
 │       └── tagging_registration.py # Regras do teste: validação, CPF/CNPJ, cadastro, edição e exclusão
 ├── utils/
 │   ├── efiscaliza_api.py      # Consulta ações e seleções do eFiscaliza
@@ -101,10 +105,11 @@ src/
 └── infra/
     ├── db_handler.py       # Única porta para o PostgreSQL: conexões, transações e CRUD parametrizado
     ├── events_db.py        # DbHandler configurado para o esquema SC_EVENTOS
+    ├── file_store.py       # Arquivos na pasta de anexos (APPEVENTOS_ATTACHMENTS_PATH)
     └── debugger.py         # Abre o depurador quando a depuração está ligada
 ```
 
-As regras sobre onde colocar código novo estão nas skills [skill-devbackend](.instructions/skills/skill-devbackend/SKILL.md) e [skill-devfrontend](.instructions/skills/skill-devfrontend/SKILL.md). Por exemplo, para alterar os campos do evento, comece por `src/web/forms/templates/event_form.html`; para alterar uma regra de cadastro, edite `src/modules/events/event_registration.py`.
+As regras sobre onde colocar código novo estão nas skills [skill-devbackend](.instructions/skills/skill-devbackend/SKILL.md) e [skill-devfrontend](.instructions/skills/skill-devfrontend/SKILL.md). Por exemplo, para alterar os campos do evento, comece por `src/web/events/templates/event_form.html`; para alterar uma regra de cadastro, edite `src/modules/events/event_registration.py`.
 
 A identificação do município parte da latitude e da longitude. `src/utils/municipalities_api.py` obtém do Ibama os códigos IBGE dos polígonos que intersectam o ponto, e `EventRegistration.identify_municipality` confirma, pelo `EventHandler`, se há um único município correspondente em `TB_MUNICIPIO`.
 

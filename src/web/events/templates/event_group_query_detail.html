@@ -1,0 +1,287 @@
+{% extends "layout/query_layout.html" %}
+{% from "events/event_card.html" import event_card with context %}
+{% from "events/label_svg.html" import label_svg %}
+{% from "events/label_fields.html" import label_ranges %}
+
+{# Um grupo de eventos: dados, eventos e etiquetas. No modo de edição (só elevado), a #}
+{# página toda vira um formulário: nome, teste, faixas, sedes e lotes novos, com Salvar #}
+{# no fim. Só nesse modo aparecem a arte e as lixeiras, que agem na hora. Variáveis: #}
+{# group (EventGroup), form (EventGroupEditData), events e inactive_events (Event), #}
+{# label_models (lotes por modelo, ou None se o banco falhou), read_only, can_edit, #}
+{# can_manage_batches e, se houver, error, notice, edit_rows (faixas digitadas, pelo ID #}
+{# do lote) e batch_form (Novo lote digitado). #}
+{% set permission_labels = {"UM_LOCAL": "Permitido em um local", "TODOS": "Permitido em todos", "NAO_PERMITIDO": "Não permitido"} %}
+{% set editing = not read_only %}
+{% block query_content %}
+<div class="consulta-barra">
+    <a class="consulta-voltar" href="{{ url_for('query_event_group') }}">Todos os grupos</a>
+    <div class="consulta-ferramentas">
+        {% if editing %}
+        <span class="consulta-modo">Editando</span>
+        {% elif not can_edit %}
+        <span class="consulta-leitura" tabindex="0"
+              data-dica="A edição exige o modo Administrador ou Desenvolvedor.">Somente leitura</span>
+        {% else %}
+        <a class="consulta-icone consulta-editar" href="{{ url_for('query_event_group_detail', group_id=group.id) }}?edit=1"
+           aria-label="Editar grupo" data-dica="Editar grupo"></a>
+        {% endif %}
+    </div>
+</div>
+
+{% if editing %}
+<form method="post" class="form-registro consulta-grupo" action="{{ url_for('save_query_event_group', group_id=group.id) }}">
+{% else %}
+<div class="form-registro consulta-grupo">
+{% endif %}
+{% if error %}
+<p class="form-erro" role="alert" tabindex="-1" autofocus>{{ error }}</p>
+{% endif %}
+<fieldset class="wf-panel"{% if not editing %} disabled{% endif %}>
+    <legend>{{ group.name }}</legend>
+    <div class="form-grade">
+        <div class="form-field">
+            <label for="nome-grupo">Nome do grupo</label>
+            <input id="nome-grupo" name="name" class="form-control" type="text" maxlength="200"
+                   required autocomplete="off" value="{{ form.name }}">
+        </div>
+        <div class="form-field">
+            <label for="teste-grupo">Possui teste de etiquetagem?</label>
+            <div class="select-shell">
+                <select id="teste-grupo" name="labeling_test" class="form-control" aria-describedby="teste-grupo-dica">
+                    <option value="0">Não</option>
+                    <option value="1"{% if form.labeling_test == "1" %} selected{% endif %}>Sim</option>
+                </select>
+            </div>
+            <small id="teste-grupo-dica">Com Não, as etiquetas do grupo saem dos cadastros, mas os lotes continuam gravados.</small>
+        </div>
+    </div>
+</fieldset>
+
+<section class="wf-panel" aria-labelledby="grupo-eventos-titulo">
+    <h2 id="grupo-eventos-titulo" class="consulta-titulo">
+        Eventos do grupo
+        {% if events %}<span class="consulta-contagem">{{ events | length }}</span>{% endif %}
+    </h2>
+    {% if events %}
+    <ul class="consulta-cartoes">
+        {% for event in events %}<li>{{ event_card(event) }}</li>{% endfor %}
+    </ul>
+    {% else %}
+    <p>Nenhum evento ativo neste grupo. O evento entra no grupo pelo campo "Possui grupo de eventos?" do cadastro dele.</p>
+    {% endif %}
+    {% if inactive_events %}
+    <h3 class="consulta-subtitulo">Eventos desativados <span class="consulta-contagem">{{ inactive_events | length }}</span></h3>
+    <ul class="consulta-cartoes">
+        {% for event in inactive_events %}<li>{{ event_card(event) }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+</section>
+
+{# A arte e as lixeiras só aparecem no modo de edição e agem na hora, sem esperar o Salvar. #}
+{% set manages = editing and can_manage_batches %}
+<section class="wf-panel consulta-lotes" aria-labelledby="grupo-lotes-titulo">
+    <h2 id="grupo-lotes-titulo" class="consulta-titulo">Etiquetas do grupo</h2>
+    {% if label_models is none %}
+    <p class="form-erro" role="alert">Não foi possível carregar as etiquetas{% if editing %}; elas não serão alteradas{% endif %}.</p>
+    {% elif not label_models %}
+    <p>Nenhuma etiqueta cadastrada.{% if editing %} Use Novo lote, abaixo.{% endif %}</p>
+    {% else %}
+    {% if editing %}
+    {# A lixeira geral fica na linha da dica, à direita, alinhada às dos modelos. #}
+    <div class="consulta-lotes-topo">
+        <p class="consulta-lotes-dica"><small>As faixas são gravadas com Salvar. O prefixo pode ser corrigido mesmo com etiquetas usadas; a faixa só muda se continuar com todas as etiquetas já usadas, e o lote com etiqueta usada não muda de evento nem é excluído. A arte e as lixeiras agem na hora: o que foi digitado e ainda não salvo se perde.</small></p>
+        {% if manages %}
+        <button type="button" class="consulta-icone consulta-excluir" data-abre-dialogo="excluir-etiquetas"
+                aria-label="Excluir todas as etiquetas do grupo" data-dica="Excluir todas as etiquetas"></button>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% set rows = edit_rows or {} %}
+    {# Um item por modelo impresso: a arte e as faixas que a usam. #}
+    <ul class="consulta-lotes-lista">
+        {% for model in label_models %}
+        {% set batch = model[0] %}
+        {% set used = model | sum(attribute="used") %}
+        {% set is_seat = batch.permission == "UM_LOCAL" %}
+        <li>
+            <div class="consulta-lote-etiqueta">
+                {{ label_svg(batch.code, batch.color, "%05d" | format(batch.first), batch.permission == "NAO_PERMITIDO", batch.art,
+                             url_for("label_art_image", art_id=batch.art.id) if batch.art else "") }}
+            </div>
+            <div class="consulta-lote-dados">
+                <strong>{{ batch.code or "Sem prefixo" }}</strong>
+                <span>{{ permission_labels.get(batch.permission, batch.permission) }} ·
+                    {%- if batch.is_waiting %} Aguardando o evento da sede
+                    {%- elif batch.event_id %} Vale só em {{ batch.event_name }}
+                    {%- else %} Vale em todo o grupo{% endif %}</span>
+                {% if not editing %}
+                <ul class="consulta-lote-faixas">
+                    {% for item in model %}
+                    <li>{{ item.range_text }} · {{ item.used }} de {{ item.last - item.first + 1 }} usadas</li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+            </div>
+            {% if manages %}
+            <div class="consulta-lote-acoes">
+                <a class="consulta-icone consulta-arte" href="{{ url_for('group_label_art', group_id=group.id, batch_id=batch.id) }}"
+                   aria-label="Arte das etiquetas {{ batch.title }}" data-dica="Arte da etiqueta"></a>
+                {% if used %}
+                <span class="consulta-icone consulta-excluir consulta-icone-bloqueado" tabindex="0" role="img"
+                      aria-label="Não é possível excluir: há etiquetas usadas em testes"
+                      data-dica="Há etiquetas usadas em testes: não pode ser excluída"></span>
+                {% else %}
+                <button type="button" class="consulta-icone consulta-excluir" data-abre-dialogo="excluir-modelo-{{ batch.id }}"
+                        aria-label="Excluir as etiquetas {{ batch.title }}" data-dica="Excluir arte e faixas"></button>
+                {% endif %}
+            </div>
+            {% endif %}
+            {% if editing %}
+            <div class="consulta-faixas-rolagem">
+                <table class="teste-emissoes consulta-faixas-edicao">
+                    <thead>
+                        <tr>
+                            <th scope="col">Prefixo</th>
+                            <th scope="col">Primeira</th>
+                            <th scope="col">Última</th>
+                            {% if is_seat %}<th scope="col">Evento</th>{% endif %}
+                            <th scope="col">Usadas</th>
+                            <th scope="col">Excluir</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in model %}
+                        {% set row = rows.get(item.id, {}) %}
+                        {% set label = item.title %}
+                        {% set chosen = row.event if row else (item.event_id or "") | string %}
+                        {# data-lote e data-permissao: event-group-batches-1.js confere as sobreposições. #}
+                        <tr data-lote="{{ item.id }}" data-permissao="{{ item.permission }}">
+                            <td>
+                                <input type="hidden" name="batch_ids" value="{{ item.id }}">
+                                {# Uma posição por faixa em cada lista: a que vale em todo o grupo não tem sede. #}
+                                {% if not is_seat %}<input type="hidden" name="batch_events" value="">{% endif %}
+                                <input class="form-control" type="text" name="batch_codes" maxlength="30" autocomplete="off"
+                                       aria-label="Prefixo de {{ label }}" value="{{ row.code if row else (item.code or '') }}">
+                            </td>
+                            <td><input class="form-control" type="text" name="batch_firsts" inputmode="numeric" maxlength="10" required
+                                       aria-label="Primeira etiqueta de {{ label }}" value="{{ row.first if row else '%05d' | format(item.first) }}"></td>
+                            <td><input class="form-control" type="text" name="batch_lasts" inputmode="numeric" maxlength="10" required
+                                       aria-label="Última etiqueta de {{ label }}" value="{{ row.last if row else '%05d' | format(item.last) }}"></td>
+                            {% if is_seat and not item.used %}
+                            <td>
+                                <div class="select-shell">
+                                    <select class="form-control" name="batch_events" aria-label="Evento de {{ label }}">
+                                        <option value="">Evento ainda não cadastrado</option>
+                                        {% for event in events %}
+                                        <option value="{{ event.id }}"{% if chosen == event.id | string %} selected{% endif %}>{{ event.name }}</option>
+                                        {% endfor %}
+                                        {% if item.event_id and item.event_id not in events | map(attribute="id") | list %}
+                                        <option value="{{ item.event_id }}"{% if chosen == item.event_id | string %} selected{% endif %}>{{ item.event_name }}</option>
+                                        {% endif %}
+                                    </select>
+                                </div>
+                            </td>
+                            {% elif is_seat %}
+                            <td><input type="hidden" name="batch_events" value="{{ item.event_id or '' }}">{{ item.event_name or "Evento ainda não cadastrado" }}</td>
+                            {% endif %}
+                            <td>{{ item.used }} de {{ item.last - item.first + 1 }}</td>
+                            <td>
+                                <input type="checkbox" name="deleted_batch_ids" value="{{ item.id }}"
+                                       aria-label="Excluir {{ label }}"
+                                       {%- if item.used %} disabled title="Há etiquetas usadas em testes"{% endif %}
+                                       {%- if row and row.deleted %} checked{% endif %}>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if editing %}
+    {% set scope = batch_form.scope if batch_form and batch_form.scope else "all" %}
+    {% set seat_event = batch_form.seat_event if batch_form else "" %}
+    {# Sem JS, o <details> abre normalmente; volta aberto com faixas digitadas. #}
+    <details class="consulta-lote-novo"{% if batch_form and batch_form.label_firsts %} open{% endif %}>
+        <summary>Novo lote</summary>
+        {# O campo Evento só aparece no lote regional (CSS em query.css). #}
+        <div class="form-grade consulta-lote-escopo">
+            <div class="form-field">
+                <label for="lote-vale">Onde vale</label>
+                <div class="select-shell">
+                    <select id="lote-vale" name="scope" class="form-control">
+                        {% for key, label in (
+                            ("all", "Permitido em todos os eventos do grupo"),
+                            ("forbidden", "Não permitido em todos os eventos do grupo"),
+                            ("regional", "Permitido regional"),
+                        ) %}
+                        <option value="{{ key }}"{% if key == scope %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="form-field consulta-lote-evento">
+                <label for="lote-evento">Evento</label>
+                <div class="select-shell">
+                    <select id="lote-evento" name="seat_event" class="form-control" aria-describedby="lote-evento-dica">
+                        <option value="">Evento ainda não cadastrado</option>
+                        {% for event in events %}
+                        <option value="{{ event.id }}"{% if seat_event == event.id | string %} selected{% endif %}>{{ event.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <small id="lote-evento-dica">Sem evento, o lote aguarda o cadastro dele; ligue-o depois, na coluna Evento. Os números não podem se repetir dentro de um mesmo evento.</small>
+            </div>
+        </div>
+        <div class="etiquetas-bloco">
+            {{ label_ranges("label", batch_form.label_codes if batch_form else [], batch_form.label_firsts if batch_form else [],
+                            batch_form.label_lasts if batch_form else []) }}
+            <p><small>Cada faixa vira um lote. O lote novo usa a arte dos que já existem com o mesmo prefixo, ou a etiqueta genérica.</small></p>
+        </div>
+    </details>
+    {% endif %}
+</section>
+
+{% if editing %}
+{# Faixas sobrepostas, achadas no navegador antes do envio; o servidor confere de novo. #}
+<div id="conflitos-etiquetas" class="form-erro" role="alert" tabindex="-1" hidden></div>
+<div class="acoes-pagina acoes">
+    <a class="btn btn-secondary" href="{{ url_for('query_event_group_detail', group_id=group.id) }}">Cancelar</a>
+    <button type="submit" class="btn btn-primary">Salvar alterações</button>
+</div>
+</form>
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-6.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/event-group-batches-1.js') }}"></script>
+{% else %}
+</div>
+{% endif %}
+
+{# Confirmações das lixeiras, fora do formulário de edição: um formulário não fica dentro de outro. #}
+{% if manages and label_models %}
+<dialog id="excluir-etiquetas" class="wf-panel dialogo-confirmacao" aria-labelledby="excluir-etiquetas-titulo">
+    <h2 id="excluir-etiquetas-titulo" class="wf-panel-title">Excluir todas as etiquetas</h2>
+    <p>Todas as artes e faixas do grupo, inclusive as ligadas às sedes, serão apagadas agora, e o que foi digitado e não salvo se perde. Se alguma etiqueta já foi usada em teste, nada é apagado. Esta ação não pode ser desfeita.</p>
+    <form method="post" action="{{ url_for('delete_group_label_batches', group_id=group.id) }}" class="acoes-pagina acoes">
+        <button type="submit" formmethod="dialog" class="btn btn-secondary" autofocus>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Excluir todas</button>
+    </form>
+</dialog>
+{% for model in label_models if not model | sum(attribute="used") %}
+{% set batch = model[0] %}
+<dialog id="excluir-modelo-{{ batch.id }}" class="wf-panel dialogo-confirmacao" aria-labelledby="excluir-modelo-{{ batch.id }}-titulo">
+    <h2 id="excluir-modelo-{{ batch.id }}-titulo" class="wf-panel-title">Excluir etiquetas {{ batch.code or "sem prefixo" }}</h2>
+    <p>A arte e {{ "a faixa" if model | length == 1 else "as " ~ (model | length) ~ " faixas" }} deste modelo serão apagadas agora
+        {%- if batch.event_id %} do evento {{ batch.event_name }}{% else %} de todo o grupo{% endif %}, e o que foi digitado e não salvo se perde. Esta ação não pode ser desfeita.</p>
+    <form method="post" action="{{ url_for('delete_group_label_batch', group_id=group.id, batch_id=batch.id) }}" class="acoes-pagina acoes">
+        <button type="submit" formmethod="dialog" class="btn btn-secondary" autofocus>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Excluir</button>
+    </form>
+</dialog>
+{% endfor %}
+{% endif %}
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% endblock %}

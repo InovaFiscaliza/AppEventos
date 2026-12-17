@@ -42,6 +42,8 @@ SUMMARIES = [
     summary(7, "São João", None),
 ]
 
+SUMMARY_NAMES = [row["NO_EVENTO"] for row in SUMMARIES]
+
 
 @pytest.fixture
 def login(monkeypatch: pytest.MonkeyPatch, sign_in):
@@ -74,6 +76,42 @@ def test_list_shows_groups_with_their_active_events(login) -> None:
     assert "1 evento" in page and "Copa - Salvador" in page
     assert "Copa - Recife" not in page and "São João" not in page
     assert "Nenhum evento ativo" in page
+
+
+def test_event_list_names_the_group_of_each_event(login) -> None:
+    """Na lista de eventos, o cartão do evento agrupado traz o nome do grupo."""
+    page = login("fiscal").get("/consulta/evento/lista").text
+    # Salvador (ativo) e Recife (desativado) são da Copa; São João é isolado.
+    assert page.count("Grupo de eventos: </span>Copa do Mundo") == 2
+    assert page.count("Grupo de eventos: </span>") == 2
+    # Na página do próprio grupo, a linha seria redundante.
+    assert "Grupo de eventos: </span>" not in login("fiscal").get(f"{URL}/3").text
+
+
+def test_event_list_suggests_groups_in_the_filter(login) -> None:
+    """O campo de grupo da pesquisa sugere os grupos cadastrados."""
+    page = login("fiscal").get("/consulta/evento/lista").text
+    assert 'list="filtro-grupo-opcoes"' in page
+    assert '<option value="Carnaval">' in page
+    assert '<option value="Copa do Mundo">' in page
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("copa", {"Copa - Salvador", "Copa - Recife"}),
+        ("  COPA DO MUNDO ", {"Copa - Salvador", "Copa - Recife"}),
+        ("carnaval", set()),
+        ("", {"Copa - Salvador", "Copa - Recife", "São João"}),
+    ],
+)
+def test_event_list_filters_by_group(login, typed: str, expected: set[str]) -> None:
+    """O filtro de grupo aceita um trecho do nome; o evento isolado não o atende."""
+    html = login("fiscal").get("/consulta/evento/lista", params={"group": typed}).text
+    shown = {name for name in SUMMARY_NAMES if f"<strong>{name}</strong>" in html}
+    assert shown == expected
+    # O filtro aplicado vira um chip removível.
+    assert (f"Grupo: {typed.strip()}" in HtmlPage(html).text) == bool(typed.strip())
 
 
 def test_detail_shows_events_and_batches_read_only(login) -> None:

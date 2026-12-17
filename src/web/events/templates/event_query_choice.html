@@ -1,0 +1,21 @@
+{% extends "layout/query_layout.html" %}
+
+{# Pergunta o que será consultado, como a escolha do Cadastro. notice: aviso pendente. #}
+{% block query_content %}
+<section class="wf-panel evento-trabalho" aria-labelledby="escolha-consulta-titulo">
+    <h2 id="escolha-consulta-titulo" class="wf-panel-title">O que você quer consultar?</h2>
+    <nav class="modulo-opcoes modulo-opcoes-duas" aria-labelledby="escolha-consulta-titulo">
+        <a class="modulo-opcao" href="{{ url_for('query_event_list') }}">
+            <span class="icone icone-evento" aria-hidden="true"></span>
+            <span>Eventos
+                <small>Cada evento, com local, período, equipe e lotes de etiquetas.</small></span>
+        </a>
+        <a class="modulo-opcao" href="{{ url_for('query_event_group') }}">
+            <span class="icone icone-grupo-de-eventos" aria-hidden="true"></span>
+            <span>Grupos de eventos
+                <small>Os grupos, os eventos de cada um e as etiquetas que eles dividem.</small></span>
+        </a>
+    </nav>
+</section>
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% endblock %}

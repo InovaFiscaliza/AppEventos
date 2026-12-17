@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from src.modules.arts.label_design import LAYOUTS, LabelDesign
 from src.modules.arts.label_identity import LabelIdentity
-from src.web.rendering import _templates
+from src.web.layout.rendering import _templates
 
 BLUE = "#0150AE"
 
@@ -16,7 +16,7 @@ def draw(model: str, text: str = "", code: str | None = "SAL") -> str:
     """Desenha o modelo pelo mesmo caminho das telas e confere o XML."""
     design = LabelDesign(model=model, color=BLUE, text=text)
     art = LabelIdentity(source="design", design=design).build_art(b"")
-    macro = _templates.env.get_template("forms/label_svg.html").module.label_svg
+    macro = _templates.env.get_template("events/label_svg.html").module.label_svg
     drawing = str(macro(code, None, "10600", False, art)).strip()
     ElementTree.fromstring(drawing)
     return drawing

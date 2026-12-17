@@ -34,7 +34,7 @@ class LabelLayout:
 
 
 # As medidas seguem a proporção de 2,5 × 1,8 cm e, no modelo largo, 5,0 × 1,8 cm. O
-# resto do desenho está em web/forms/templates/label_svg.html.
+# resto do desenho está em web/events/templates/label_svg.html.
 LAYOUTS = {
     "side": LabelLayout(122, 70, 35, 18, 19, "#FFFFFF"),
     "top": LabelLayout(122, 70, 50, 66, 30, "#1F2933"),

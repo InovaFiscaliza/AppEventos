@@ -12,14 +12,14 @@ EVENTS = [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}]
 REGISTRATION = {
     "Evento": "/cadastro/evento",
     "Teste e etiquetagem": "/cadastro/teste-e-etiquetagem",
-    "Incidente": "/cadastro/incidente",
     "Emissão suspeita": "/cadastro/emissao-suspeita",
+    "Incidente": "/cadastro/incidente",
 }
 QUERY = {
     "Evento": "/consulta/evento",
     "Teste e etiquetagem": "/consulta/teste-e-etiquetagem",
-    "Incidente": "/consulta/incidente",
     "Emissão suspeita": "/consulta/emissao-suspeita",
+    "Incidente": "/consulta/incidente",
 }
 
 

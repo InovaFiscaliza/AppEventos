@@ -21,6 +21,13 @@ MAX_LABEL_LENGTH = 30  # CO_ETIQUETA
 MAX_OTHER_EQUIPMENT_LENGTH = 100  # "tpEquipamento" em TX_OBSERVACAO
 MAX_APPROVAL_NUMBER_LENGTH = 30  # "codHomologacao" em TX_OBSERVACAO
 
+# Anexos do teste (TB_TESTE_ETIQUETAGEM_ANEXO). O NGINX do container aceita
+# corpos de até 100 MB: um envio fica abaixo disso com o resto do formulário.
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024  # Por arquivo.
+MAX_UPLOAD_BYTES = 90 * 1024 * 1024  # Soma dos arquivos de um envio.
+MAX_ATTACHMENTS = 20  # Por teste, somando os já gravados.
+MAX_ATTACHMENT_NAME_LENGTH = 255  # NO_ARQUIVO
+
 # Tipo de equipamento que pede a descrição digitada (CO_TIPO_EQUIPAMENTO).
 OTHER_EQUIPMENT_TYPE = "OUTROS"
 # CO_PERMISSAO do lote de sede: a etiqueta só vale no evento ligado ao lote.
@@ -79,6 +86,8 @@ class TaggingFormData(BaseModel):
         bandwidths (list[str]): Larguras de banda em kHz, como digitadas.
         application_type_ids (list[str]): Tipos de aplicação (ID_TIPO_APLICACAO).
         notes (str): Observações.
+        removed_attachment_ids (list[str]): Anexos gravados marcados para
+            exclusão, na edição. Os arquivos novos vêm à parte.
 
     Returns:
         TaggingFormData: Valores ainda sujeitos às regras de validação.
@@ -111,6 +120,7 @@ class TaggingFormData(BaseModel):
     bandwidths: list[str] = []
     application_type_ids: list[str] = []
     notes: str = ""
+    removed_attachment_ids: list[str] = []
 
 
 class TaggingError(ValueError):
@@ -319,8 +329,70 @@ class TaggingFrequency:
     bandwidth: Decimal
     application_type_id: int
 
-    def columns(self, test_id: int) -> dict[str, object]:
+    def columns(self, test_id: int, event_id: int) -> dict[str, object]:
         """Monta as colunas de TB_FREQ_EMITIDA.
+
+        Args:
+            test_id (int): ID_TESTE_ETIQUETAGEM.
+            event_id (int): ID_EVENTO, o mesmo do teste; a FK composta recusa
+                outro evento.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+        """
+        return {
+            "ID_EVENTO": event_id,
+            "ID_TESTE_ETIQUETAGEM": test_id,
+            "VR_FREQUENCIA_MHZ": self.frequency,
+            "VR_BW_KHZ": self.bandwidth,
+            "ID_TIPO_APLICACAO": self.application_type_id,
+        }
+
+
+@dataclass(frozen=True)
+class AttachmentUpload:
+    """Arquivo enviado com o formulário, ainda não validado.
+
+    Args:
+        file_name (str): Nome do arquivo no computador de quem enviou.
+        content (bytes): Conteúdo lido, que pode ter um byte além do limite.
+
+    Returns:
+        AttachmentUpload: Arquivo a validar.
+    """
+
+    file_name: str
+    content: bytes
+
+
+@dataclass(frozen=True)
+class TaggingAttachment:
+    """Um documento ou evidência do teste (TB_TESTE_ETIQUETAGEM_ANEXO).
+
+    O arquivo fica na pasta de anexos; a tabela guarda o nome original e a
+    referência do arquivo gravado.
+
+    Args:
+        file_name (str): NO_ARQUIVO, o nome exibido e usado no download.
+        content_type (str): DE_TIPO_CONTEUDO, deduzido da extensão conferida.
+        size (int): QT_TAMANHO_BYTES.
+        reference (str): TX_REFERENCIA_ARQUIVO, relativa à pasta de anexos.
+        path (str): NO_PATH, o caminho absoluto do arquivo gravado.
+
+    Returns:
+        TaggingAttachment: Anexo já gravado em disco.
+    """
+
+    TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM_ANEXO"
+
+    file_name: str
+    content_type: str
+    size: int
+    reference: str
+    path: str
+
+    def columns(self, test_id: int) -> dict[str, object]:
+        """Monta as colunas de TB_TESTE_ETIQUETAGEM_ANEXO.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
@@ -330,9 +402,11 @@ class TaggingFrequency:
         """
         return {
             "ID_TESTE_ETIQUETAGEM": test_id,
-            "VR_FREQUENCIA_MHZ": self.frequency,
-            "VR_BW_KHZ": self.bandwidth,
-            "ID_TIPO_APLICACAO": self.application_type_id,
+            "NO_ARQUIVO": self.file_name,
+            "DE_TIPO_CONTEUDO": self.content_type,
+            "QT_TAMANHO_BYTES": self.size,
+            "TX_REFERENCIA_ARQUIVO": self.reference,
+            "NO_PATH": self.path,
         }
 
 
@@ -415,6 +489,9 @@ class TaggingRecord:
             TB_FREQ_EMITIDA.
         labels (tuple[TaggingLabel, ...]): Linhas de TB_ETIQUETA.
         fiscais (tuple[TaggingFiscal, ...]): Linhas de TB_TESTE_ETIQUETAGEM_FISCAL.
+        attachments (tuple[TaggingAttachment, ...]): Anexos novos, já em disco.
+        removed_attachment_ids (tuple[int, ...]): Anexos gravados a apagar,
+            só na edição.
 
     Returns:
         TaggingRecord: Registro pronto para o TaggingHandler.
@@ -427,6 +504,8 @@ class TaggingRecord:
     frequencies: tuple[TaggingFrequency, ...] = ()
     labels: tuple[TaggingLabel, ...] = ()
     fiscais: tuple[TaggingFiscal, ...] = ()
+    attachments: tuple[TaggingAttachment, ...] = ()
+    removed_attachment_ids: tuple[int, ...] = ()
 
 
 # --- Lotes de etiqueta ---

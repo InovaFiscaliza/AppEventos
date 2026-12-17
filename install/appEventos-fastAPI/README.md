@@ -57,7 +57,9 @@ Os anexos (testes de etiquetagem, emissões e incidentes) ficam fora do código,
 em `$HOME/appeventos-dados/anexos` do usuário dono do Podman (partição `/home`),
 criado pelo deploy se não existir. `APPEVENTOS_ATTACHMENTS_DIR` troca esse
 caminho. No container, a pasta aparece em `/var/lib/appeventos/anexos`, montada
-com `:Z` porque só este container a usa. O NGINX aceita envios de até 100 MB.
+com `:Z` porque só este container a usa, e a aplicação a usa por padrão
+(`APPEVENTOS_ATTACHMENTS_PATH` troca o caminho dentro do container). O NGINX
+aceita envios de até 100 MB.
 
 ## Acessos
 

@@ -21,3 +21,8 @@ DB_CFG = {
 
 # Chave do cookie de sessão; sem a variável, as sessões expiram ao reiniciar o servidor.
 SESSION_SECRET = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
+
+# Pasta dos anexos, montada no container (install/appEventos-fastAPI/README.md).
+ATTACHMENTS_DIR = Path(
+    os.environ.get("APPEVENTOS_ATTACHMENTS_PATH") or "/var/lib/appeventos/anexos"
+)

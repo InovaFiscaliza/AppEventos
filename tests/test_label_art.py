@@ -21,7 +21,7 @@ from src.modules.arts.models import ArtError, LabelArt
 from src.modules.events.event_handler import EventHandler
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
 from src.modules.tagging.models import LabelBatch
-from src.web.rendering import _templates
+from src.web.layout.rendering import _templates
 
 URL = "/consulta/evento/5/lotes/1/arte"
 ART = LabelArt(400, 200, Decimal(25), Decimal(50), Decimal(20), "#FFFFFF", id=8)
@@ -324,7 +324,7 @@ def test_image_is_delivered_to_identified_users(
 
 def test_label_with_art_uses_image_and_position() -> None:
     """Com arte própria, o número vai para o lugar marcado nela."""
-    macro = _templates.env.get_template("forms/label_svg.html").module.label_svg
+    macro = _templates.env.get_template("events/label_svg.html").module.label_svg
     label = macro("SAL", "#0150AE", "00731", False, ART, "/arte/8")
     assert '<image href="/arte/8" width="400" height="200"/>' in label
     assert 'x="100.0" y="100.0"' in label and 'font-size="40.0"' in label

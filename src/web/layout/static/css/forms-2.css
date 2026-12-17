@@ -1,0 +1,1640 @@
+/* Formulários de registro, usados no Cadastro e, em modo leitura, na Consulta.
+   O que é comum ao formulário de evento e ao de teste e etiquetagem leva os
+   prefixos form-, equipe- e fiscal-; o que é de um só leva evento- ou teste-.
+
+   Seções:
+   1. Estrutura do formulário
+   2. Campo com botão
+   3. Equipe e fiscais
+   4. Modo leitura
+   5. Evento
+   6. Teste e etiquetagem */
+
+/* ===== 1. Estrutura do formulário ===== */
+
+.form-registro {
+    --form-painel-espaco: 1rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--form-painel-espaco);
+}
+
+.form-registro > * {
+    grid-column: 1 / -1;
+}
+
+/* Os painéis deste grupo participam diretamente da grade do formulário. */
+.form-campos {
+    display: contents;
+}
+
+/* Cada painel é um fieldset; o float tira a legenda da borda e a transforma em título. */
+.form-registro fieldset.wf-panel {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 1.25rem;
+}
+
+.form-registro fieldset.wf-panel > legend {
+    float: left;
+    width: 100%;
+    margin-bottom: 1rem;
+    padding: 0 0 0.5rem;
+    border-bottom: 1px solid var(--wf-border);
+    color: var(--wf-accent);
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.form-registro fieldset.wf-panel > legend + * {
+    clear: both;
+}
+
+/* Grade interna dos painéis: campos curtos dividem a linha. */
+.form-grade {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+.form-grade > .form-field,
+.equipe-selecao > .form-field {
+    margin: 0;
+}
+
+/* Campo que ocupa a linha inteira da grade. */
+.form-campo-largo {
+    grid-column: 1 / -1;
+}
+
+/* A opção selecionada controla a visibilidade mesmo sem JavaScript. */
+.form-grade:has(#in_group option[value="0"]:checked) > .evento-grupo {
+    display: none;
+}
+
+.form-grade:has(#in_group option[value="1"]:checked) > .evento-grupo[hidden] {
+    display: block;
+}
+
+/* Etiquetas (label_fields.html): só com teste de etiquetagem. As de uso não permitido
+   são do grupo, e o bloco some no evento que faz parte de um. */
+.form-registro:has([name="labeling_test"] option[value="0"]:checked) .etiquetas-bloco,
+.form-registro:has(#in_group option[value="1"]:checked) .etiquetas-nao-permitidas {
+    display: none;
+}
+
+.etiquetas-bloco > p {
+    margin: 0 0 1rem;
+    color: var(--wf-text-muted);
+    font-size: 0.875rem;
+}
+
+/* Prefixo, primeira, última e o botão na mesma linha; no celular, um por linha. */
+.etiquetas-entrada {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    gap: 0.75rem;
+    align-items: end;
+}
+
+.etiquetas-entrada > .form-field {
+    margin: 0;
+}
+
+@media (max-width: 600px) {
+    .etiquetas-entrada {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Faixas à esquerda e etiqueta à direita, separadas por uma linha. */
+.etiquetas-corpo {
+    display: grid;
+    gap: 1.5rem;
+}
+
+/* Sem faixa, o aviso ocupa o lugar da aparência (label-fields-6.js). */
+.etiquetas-corpo > .etiquetas-aparencia,
+.etiquetas-corpo > .etiquetas-aparencia-vazia {
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--wf-border);
+}
+
+.etiquetas-aparencia-vazia > p {
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: 0.875rem;
+}
+
+@media (min-width: 1200px) {
+    .etiquetas-corpo {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    }
+
+    .etiquetas-corpo > .etiquetas-aparencia,
+    .etiquetas-corpo > .etiquetas-aparencia-vazia {
+        padding: 0 0 0 1.5rem;
+        border-top: 0;
+        border-left: 1px solid var(--wf-border);
+    }
+}
+
+.etiquetas-subtitulo {
+    margin: 0 0 0.75rem;
+    padding: 0;
+    color: var(--azul);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.etiquetas-aparencia fieldset {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+/* Cartões: a miniatura é o próprio botão de escolha. */
+.etiquetas-modelos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.etiquetas-modelos > label {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+    cursor: pointer;
+}
+
+/* O rádio continua no lugar, para o teclado e o leitor de tela. */
+.etiquetas-modelos input {
+    position: absolute;
+    opacity: 0;
+}
+
+.etiquetas-modelo {
+    display: flex;
+    align-items: center;
+    padding: 0.5rem;
+    border: 2px solid var(--wf-border);
+    border-radius: 10px;
+    background: var(--wf-surface);
+}
+
+.etiquetas-modelo > .etiqueta {
+    width: auto;
+    height: 3.25rem;
+}
+
+.etiquetas-modelo-arquivo {
+    display: grid;
+    place-items: center;
+    width: 5.66rem;
+    height: 3.25rem;
+    border: 1px dashed var(--wf-border-strong);
+    border-radius: 5px;
+    color: var(--wf-text-muted);
+    font-size: 0.75rem;
+    text-align: center;
+}
+
+.etiquetas-modelos > label:hover > .etiquetas-modelo {
+    border-color: var(--wf-border-strong);
+}
+
+.etiquetas-modelos input:checked + .etiquetas-modelo {
+    border-color: var(--wf-accent);
+    background: #e8f2fb;
+}
+
+.etiquetas-modelos input:focus-visible + .etiquetas-modelo {
+    outline: 2px solid var(--wf-accent);
+    outline-offset: 2px;
+}
+
+/* Os poucos campos do cartão à esquerda e a prévia à direita. */
+.etiquetas-ajustes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+    margin-top: 1rem;
+}
+
+.etiquetas-ajustes > div {
+    flex: 1 1 18rem;
+    min-width: 0;
+}
+
+/* Sem campos (Padrão), a prévia começa na margem. */
+.etiquetas-ajustes > div:not(:has(> .etiquetas-painel:not([hidden]))):not(.etiquetas-previa) {
+    display: none;
+}
+
+.etiquetas-painel > .form-field {
+    margin: 0 0 1rem;
+}
+
+.etiquetas-painel input[type="range"] {
+    width: 100%;
+}
+
+/* A cor vira uma amostra arredondada dentro da caixa dos demais campos. */
+.etiquetas-painel input[type="color"] {
+    padding: 4px;
+    cursor: pointer;
+}
+
+.etiquetas-painel input[type="color"]::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.etiquetas-painel input[type="color"]::-webkit-color-swatch {
+    border: 1px solid var(--wf-border);
+    border-radius: 5px;
+}
+
+.etiquetas-painel input[type="color"]::-moz-color-swatch {
+    border: 1px solid var(--wf-border);
+    border-radius: 5px;
+}
+
+/* Tamanho do número: a régua na altura dos campos, com o valor ao lado. */
+.etiquetas-numero-faixa {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 38px;
+}
+
+.etiquetas-painel .etiquetas-numero-tamanho {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--wf-accent);
+    cursor: pointer;
+}
+
+.etiquetas-numero-valor {
+    min-width: 2.75rem;
+    color: var(--wf-text-strong);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+/* Arquivo: área tracejada como o cartão "Minha arte", com o input transparente por cima. */
+.etiquetas-arquivo {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border: 1px dashed var(--wf-border-strong);
+    border-radius: 8px;
+    background: var(--wf-surface);
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.etiquetas-arquivo:hover,
+.etiquetas-arquivo:has(.etiquetas-arquivo-input:active) {
+    border-color: var(--wf-accent);
+    background: #e8f2fb;
+}
+
+.etiquetas-arquivo:has(.etiquetas-arquivo-input:focus-visible) {
+    border-color: #93c5fd;
+    box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.24);
+}
+
+.etiquetas-arquivo.etiquetas-arquivo-escolhido {
+    border-style: solid;
+    border-color: var(--wf-accent);
+}
+
+.etiquetas-arquivo-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.etiquetas-arquivo-icone {
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: none;
+    stroke: var(--wf-accent);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.etiquetas-arquivo-texto {
+    display: grid;
+    flex: 1;
+    gap: 0.125rem;
+    min-width: 0;
+}
+
+.etiquetas-arquivo-nome {
+    overflow: hidden;
+    color: var(--wf-text-strong);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.etiquetas-arquivo-dica {
+    color: var(--wf-text-muted);
+    font-size: 0.75rem;
+}
+
+/* Parece o botão secundário da página; o clique é do input por cima. */
+.etiquetas-arquivo-botao {
+    flex: none;
+    padding: 0.45rem 0.875rem;
+    border: 1px solid var(--color-primary);
+    border-radius: var(--border-radius-intermediate);
+    background: var(--wf-surface);
+    color: var(--color-primary);
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+/* Moldura da prévia: ocupa a largura que sobra, com a etiqueta no centro. */
+.etiquetas-previa {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem 1rem;
+    border: 1px solid var(--wf-border);
+    border-radius: 10px;
+    background: var(--wf-surface-soft);
+}
+
+.etiquetas-previa-titulo {
+    justify-self: start;
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.etiquetas-previa-desenho {
+    max-width: 100%;
+}
+
+/* A arte enviada usa a largura toda, para o clique ser preciso. */
+.etiquetas-previa-marcavel {
+    display: grid;
+    justify-items: center;
+    width: 100%;
+}
+
+/* A largura segue a proporção da arte: o clique é medido sobre o desenho inteiro. */
+.etiquetas-previa-desenho > .etiqueta {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: 7rem;
+}
+
+.etiquetas-previa-marcavel > .etiqueta {
+    height: auto;
+    width: 100%;
+    max-width: 26rem;
+    cursor: crosshair;
+}
+
+.etiquetas-previa-dica {
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+}
+
+/* Campo somente leitura: preenchido pelo sistema. */
+.form-registro .form-control[readonly] {
+    background: var(--wf-surface-soft);
+}
+
+.form-registro textarea.form-control {
+    display: block;
+    width: 100%;
+    min-height: 6rem;
+    resize: vertical;
+}
+
+@media (max-width: 900px) {
+    .form-registro {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 30rem) {
+    .form-grade {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Monitores largos: a equipe ocupa a terceira coluna, e as observações, o
+   espaço sob as outras duas. O teste tem arranjo próprio, na seção 6. */
+@media (min-width: 1200px) {
+    .form-registro {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .form-registro > .equipe {
+        position: relative;
+        grid-column: auto;
+        grid-row: span 2;
+        min-height: 28rem;
+    }
+
+    .form-registro > .evento-observacoes {
+        grid-column: span 2;
+    }
+}
+
+/* ===== 2. Campo com botão ===== */
+
+/* Botão de ícone dentro do campo, à direita (consultar a ação, abrir o mapa, adicionar). */
+.form-campo-com-icone {
+    position: relative;
+}
+
+.form-campo-com-icone > .form-control {
+    padding-inline-end: 3rem;
+}
+
+.form-campo-acao {
+    position: absolute;
+    inset-block: 1px;
+    inset-inline-end: 1px;
+    display: grid;
+    place-items: center;
+    inline-size: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--border-radius-intermediate);
+    background: transparent;
+    color: var(--azul);
+    cursor: pointer;
+}
+
+.form-campo-acao:hover:enabled {
+    background: var(--wf-surface-soft);
+}
+
+.form-campo-acao:focus-visible {
+    outline: 2px solid var(--wf-accent);
+    outline-offset: -2px;
+}
+
+/* ===== 3. Equipe e fiscais ===== */
+
+.equipe-colunas {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--form-painel-espaco);
+}
+
+.equipe-selecao {
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+    min-inline-size: 0;
+}
+
+.equipe-painel {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 0;
+}
+
+.equipe-painel > .equipe-subtitulo {
+    display: block;
+    margin: 0 0 0.3rem;
+    font-size: 0.875rem;
+    font-weight: 700;
+    line-height: 1.5;
+    color: var(--azul);
+}
+
+#equipe-evento-vazia:not([hidden]),
+#fiscais-vazio:not([hidden]) {
+    display: flex;
+    align-items: center;
+    min-block-size: 45px;
+    margin: 0;
+}
+
+#equipe-fiscais-total {
+    margin-inline-start: 0.25rem;
+    color: var(--wf-text-muted);
+    font-weight: 400;
+}
+
+.equipe-status {
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: 0.875rem;
+}
+
+.equipe-status:not(:empty) {
+    margin-block-start: 0.375rem;
+}
+
+.equipe-lista {
+    display: grid;
+    gap: 0.375rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+}
+
+.equipe-lista:not(:empty) {
+    margin-block-start: 0.5rem;
+}
+
+/* Uma única caixa para a equipe (do evento ou do teste). Equipes grandes rolam dentro dela. */
+#equipe-fiscais-evento:not(:empty),
+#fiscais-lista:not(:empty) {
+    align-content: start;
+    gap: 0;
+    max-height: 16rem;
+    margin-block-start: 0;
+    overflow-y: auto;
+    border: 1px solid var(--borda);
+    border-radius: 9px;
+}
+
+/* Os resultados flutuam sobre a equipe, sem empurrar a tela enquanto se digita.
+   Vale para a busca de fiscais do evento e do teste. */
+.equipe-busca {
+    position: relative;
+}
+
+.equipe-resultados:not(:empty) {
+    position: absolute;
+    z-index: 2;
+    inset: calc(100% + 0.25rem) 0 auto;
+    gap: 0;
+    max-block-size: 14rem;
+    margin: 0;
+    overflow: auto;
+    border: 1px solid var(--borda);
+    border-radius: 9px;
+    background: var(--wf-surface);
+    box-shadow: 0 8px 24px #12345424;
+}
+
+/* Um fiscal na lista ou nos resultados, com o botão de incluir ou remover. */
+.fiscal-linha {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    min-block-size: 40px;
+    padding: 0 0.5rem 0 0.85rem;
+    color: var(--texto);
+    font-size: 0.875rem;
+}
+
+.fiscal-linha + .fiscal-linha {
+    border-top: 1px solid var(--wf-border);
+}
+
+.fiscal-linha:hover {
+    background: var(--wf-surface-soft);
+}
+
+.fiscal-linha > .btn {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    inline-size: 32px;
+    min-inline-size: 32px;
+    block-size: 32px;
+    min-block-size: 32px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+    color: var(--wf-accent);
+    font-size: 1.25rem;
+    line-height: 1;
+}
+
+.fiscal-linha > .btn:hover,
+.fiscal-linha > .btn:focus-visible {
+    background: #e8f2fb;
+    color: var(--wf-accent);
+}
+
+.fiscal-linha > .fiscal-remover:hover,
+.fiscal-linha > .fiscal-remover:focus-visible {
+    background: #fdeeed;
+    color: #b3261e;
+}
+
+/* Papel do fiscal no evento (Coordenador, Responsável). */
+.fiscal-papel {
+    flex: none;
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--border-radius-intermediate);
+    background: #e8f2fb;
+    color: var(--azul);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+/* Situação do fiscal no evento: azul quando já cadastrado; amarelo, com ícone e
+   o texto "Novo", quando vem da ação e será cadastrado ao salvar. */
+.fiscal-linha[data-situacao] {
+    border-inline-start: 4px solid var(--azul);
+}
+
+.fiscal-linha[data-situacao="novo"],
+.fiscal-linha[data-situacao="novo"]:hover {
+    border-inline-start-color: var(--color-warning);
+    background: var(--color-warning-light);
+}
+
+.fiscal-nome {
+    flex: 1;
+    min-inline-size: 0;
+}
+
+.fiscal-novo {
+    flex: none;
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--border-radius-intermediate);
+    background: var(--wf-surface);
+    color: #8a5a00;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.fiscal-novo::before {
+    margin-inline-end: 0.3rem;
+    content: "\f234";
+    font: 0.75rem/1 FontAwesome;
+}
+
+#responsible_fiscal_id[data-situacao="novo"],
+#responsible_fiscal_id > option[data-novo] {
+    border-color: var(--color-warning);
+    background-color: var(--color-warning-light);
+}
+
+.equipe-novos-aviso {
+    margin: 0.375rem 0 0;
+    color: #8a5a00;
+    font-size: 0.875rem;
+}
+
+@media (max-width: 650px) {
+    .equipe-colunas {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (min-width: 1200px) {
+    /* Fora do fluxo, a equipe não altera a altura da coluna: a lista ocupa o que sobra. */
+    .equipe-colunas {
+        position: absolute;
+        inset: 4.25rem 1.25rem 1.25rem; /* Começa abaixo do título do painel. */
+        grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    }
+
+    #equipe-fiscais-evento:not(:empty),
+    #fiscais-lista:not(:empty) {
+        flex: 1;
+        max-height: none;
+    }
+}
+
+/* ===== 4. Modo leitura ===== */
+
+/* Na Consulta, os fieldsets desabilitados bloqueiam os campos, e estas regras
+   mantêm a leitura confortável. Vem antes das regras de cada formulário, que
+   podem ajustá-las com o mesmo peso. */
+.form-somente-leitura .form-control:disabled {
+    background: var(--wf-surface-soft);
+    color: var(--texto);
+    opacity: 1;
+    -webkit-text-fill-color: var(--texto);
+    cursor: default;
+}
+
+.form-somente-leitura .form-control:disabled::placeholder {
+    -webkit-text-fill-color: transparent;
+}
+
+/* Some o que só serve para editar. */
+.form-somente-leitura :is(.form-campo-acao, .equipe-busca, .fiscal-remover),
+.form-somente-leitura .select-shell::after {
+    display: none;
+}
+
+/* ===== 5. Evento ===== */
+
+#municipio-evento-status {
+    margin: 0;
+}
+
+#municipio-evento-status:not(:empty) {
+    margin-block-start: 0.375rem;
+}
+
+/* Ícone do botão que consulta a ação no eFiscaliza. */
+.evento-acao-consultar > span::before {
+    content: "\f002";
+    font: 1rem/1 FontAwesome;
+}
+
+/* Diálogo da consulta da ação em andamento, com o ícone girando. */
+.aviso-carregando {
+    --cor-aviso: var(--wf-accent);
+    --fundo-aviso: #eaf1fb;
+    --icone-aviso: "\f110";
+}
+
+.aviso-carregando .aviso-icone::before {
+    animation: evento-acao-girar 1s linear infinite;
+}
+
+@keyframes evento-acao-girar {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .aviso-carregando .aviso-icone::before {
+        animation: none;
+    }
+}
+
+/* Situação da verificação da ação: verde, âmbar ou vermelho, com ícone e texto. */
+#campo-acao-evento[data-estado="verificada"],
+.evento-acao-status[data-estado="verificada"] {
+    --cor-acao: #1b7a3d;
+    --fundo-acao: #edf8f0;
+    --icone-acao: "\f058";
+}
+
+#campo-acao-evento:is([data-estado="pendente"], [data-estado="alterada"]),
+.evento-acao-status:is([data-estado="pendente"], [data-estado="alterada"]) {
+    --cor-acao: #8a5a00;
+    --fundo-acao: #fff6e0;
+    --icone-acao: "\f071";
+}
+
+#campo-acao-evento[data-estado="erro"],
+.evento-acao-status[data-estado="erro"] {
+    --cor-acao: #b3261e;
+    --fundo-acao: #fdeeed;
+    --icone-acao: "\f057";
+}
+
+#campo-acao-evento:is(
+    [data-estado="verificada"], [data-estado="pendente"], [data-estado="alterada"], [data-estado="erro"]
+) > .form-control {
+    border-color: var(--cor-acao);
+    background-color: var(--fundo-acao);
+}
+
+.evento-acao-status:is(
+    [data-estado="verificada"], [data-estado="pendente"], [data-estado="alterada"], [data-estado="erro"]
+) {
+    color: var(--cor-acao);
+    font-weight: 600;
+}
+
+.evento-acao-status:is(
+    [data-estado="verificada"], [data-estado="pendente"], [data-estado="alterada"], [data-estado="erro"]
+)::before {
+    margin-inline-end: 0.375rem;
+    content: var(--icone-acao);
+    font: 1rem/1 FontAwesome;
+}
+
+/* Mapa do seletor de ponto (layout/map_picker.html), no diálogo normal e expandido. */
+#mapa-selecao {
+    height: clamp(12rem, 35vh, 22rem);
+    margin-bottom: 1rem;
+    border: 1px solid var(--wf-border);
+    border-radius: var(--border-radius-supersoft);
+}
+
+/* Ícone de alfinete do botão que abre o mapa. */
+.mapa-acao > span {
+    position: relative;
+    inline-size: 18px;
+    block-size: 20px;
+}
+
+.mapa-acao > span::before,
+.mapa-acao > span::after {
+    position: absolute;
+    box-sizing: border-box;
+    content: "";
+}
+
+.mapa-acao > span::before {
+    inset: 2px 2px auto;
+    block-size: 14px;
+    border: 1.5px solid currentColor;
+    border-radius: 50% 50% 0 50%;
+    transform: rotate(45deg);
+}
+
+.mapa-acao > span::after {
+    inset: 7px 7px auto;
+    block-size: 4px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+}
+
+.mapa-modal {
+    box-sizing: border-box;
+    width: min(42rem, calc(100% - 2rem));
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 1rem;
+    overflow: auto;
+}
+
+.mapa-modal::backdrop {
+    background: rgb(0 0 0 / 45%);
+}
+
+.mapa-modal.mapa-expandido[open] {
+    display: grid;
+    grid-template-rows: auto auto minmax(8rem, 1fr) auto;
+    width: calc(100% - 1rem);
+    height: calc(100dvh - 1rem);
+    max-width: none;
+    max-height: none;
+}
+
+.mapa-expandido #mapa-selecao {
+    height: auto;
+}
+
+.mapa-cabecalho,
+.mapa-controles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.mapa-cabecalho {
+    justify-content: space-between;
+}
+
+.mapa-cabecalho h2 {
+    margin: 0;
+}
+
+.mapa-controles label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.mapa-controles input {
+    accent-color: var(--azul);
+}
+
+.mapa-controles > .btn {
+    min-block-size: 36px;
+    flex: none;
+    height: auto;
+    margin: 0;
+    padding: 0.375rem 0.625rem;
+    font-size: 0.875rem;
+    white-space: nowrap;
+}
+
+/* Resumo dos dados no diálogo de confirmação do cadastro. */
+.evento-resumo {
+    display: grid;
+    grid-template-columns: minmax(7rem, 1fr) minmax(0, 2fr);
+    gap: 0.5rem 1rem;
+    margin-block: 1rem 0;
+}
+
+.evento-resumo dt {
+    font-weight: 600;
+}
+
+.evento-resumo dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+/* ===== 6. Teste e etiquetagem ===== */
+
+/* Painéis em pares, na mesma altura (align-items: stretch) e na mesma largura:
+   data e local com os fiscais, entidade com os responsáveis. Quando os dois não
+   cabem, o flex-wrap os empilha. Sem ponto de quebra fixo: vale a largura
+   disponível, com ou sem menu lateral. */
+.teste-linha {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--form-painel-espaco);
+}
+
+.teste-linha > .wf-panel {
+    flex: 1 1 26rem;
+}
+
+/* Fiscais: como a "Equipe envolvida" do evento, a busca em cima e a lista
+   embaixo. Fica no fluxo, sem a posição absoluta da equipe do evento (seção 3,
+   telas largas), para a altura do painel acompanhar a do vizinho. */
+.teste-fiscais .equipe-colunas {
+    position: static;
+    grid-template: auto / minmax(0, 1fr);
+}
+
+.teste-fiscais #fiscais-lista:not(:empty) {
+    max-height: 16rem;
+}
+
+/* Grade de duas colunas iguais; uma só em telas estreitas. */
+.teste-grade {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+.teste-grade > .form-field {
+    margin: 0;
+}
+
+/* Item sempre na coluna da direita (ex.: número de homologação ao lado da
+   permissão). Com o campo oculto, a coluna fica vazia sem deslocar o resto. */
+.teste-coluna-direita {
+    grid-column: 2;
+}
+
+.teste-form .form-field[hidden] {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .teste-grade {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .teste-coluna-direita {
+        grid-column: auto;
+    }
+}
+
+/* Nova emissão: frequência | largura | tipo | botão numa linha em telas largas;
+   em telas médias, duas colunas com o botão abaixo, à direita; em telas
+   estreitas, uma coluna (regra de .teste-grade acima). A mensagem de erro ocupa
+   a linha toda e some vazia, para não abrir espaço. */
+.teste-emissao-linha {
+    align-items: end;
+}
+
+.teste-emissao-botao {
+    grid-column: 1 / -1;
+}
+
+.teste-emissao-linha > .teste-erro:empty {
+    display: none;
+}
+
+@media (min-width: 1024px) {
+    .teste-emissao-linha {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    }
+
+    .teste-emissao-botao {
+        grid-column: auto;
+    }
+}
+
+@media (max-width: 600px) {
+    .teste-emissao-botao > .btn {
+        flex: 1 1 auto;
+    }
+}
+
+/* Grupo de rádios ou caixas de seleção lado a lado. As classes form-opcoes e
+   form-opcao valem em qualquer formulário (ex.: grupo de eventos no evento). */
+.teste-form .teste-opcoes,
+.form-opcoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+/* Sem .sr-only: a legenda oculta (ex.: "Perfil da entidade") fica com 1px; com
+   width: 100% ela saía da tela e criava rolagem horizontal. */
+.teste-form .teste-opcoes > legend:not(.sr-only),
+.form-opcoes > legend:not(.sr-only) {
+    width: 100%;
+    margin-bottom: 0.3rem;
+    padding: 0;
+    color: var(--azul);
+    font-size: 0.875rem;
+    font-weight: 700;
+}
+
+.teste-form .teste-opcao,
+.form-opcao {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    color: var(--texto);
+    font-size: 0.875rem;
+    font-weight: 400;
+    cursor: pointer;
+}
+
+/* O tema zera a aparência de todo input (appearance: none) e some com rádios e
+   caixas de seleção; aqui eles voltam ao desenho nativo, na cor do sistema. */
+.teste-form .teste-opcao input,
+.form-opcao input {
+    -webkit-appearance: auto;
+    appearance: auto;
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+}
+
+/* Rótulo com uma caixa de seleção à direita (CPF/Passaporte). */
+.teste-rotulo-opcao {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 0.75rem;
+}
+
+.teste-rotulo-opcao > label:first-child {
+    margin-right: auto;
+}
+
+/* Faixa aceita pela permissão: linha própria, abaixo dos rádios. */
+.teste-form .teste-opcoes > .teste-faixa {
+    flex-basis: 100%;
+}
+
+/* Etiquetas afixadas: grupo dentro da grade do equipamento, sem moldura. */
+.teste-etiquetas-painel {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.teste-etiquetas-painel > legend {
+    width: 100%;
+    margin-bottom: 0.5rem;
+    padding: 0;
+    color: var(--azul);
+    font-size: 0.875rem;
+    font-weight: 700;
+}
+
+/* Botão "+" dentro do campo, no padrão de .form-campo-acao. */
+.teste-acao-adicionar > span::before {
+    content: "\f067";
+    font: 1rem/1 FontAwesome;
+}
+
+/* Linha com mensagem de erro à esquerda e botão à direita. */
+.teste-linha-direita {
+    display: flex;
+    justify-content: flex-end;
+    gap: 1rem;
+}
+
+.teste-linha-direita > .btn {
+    min-height: 38px;
+    flex: none;
+}
+
+/* O .btn do tema define display e anula o atributo hidden (ex.: "O responsável
+   é a própria entidade" fora de pessoa física). */
+.teste-form .btn[hidden] {
+    display: none;
+}
+
+.teste-erro {
+    margin: 0 auto 0 0;
+    color: #b3261e;
+    font-size: 0.8125rem;
+}
+
+.form-field > .teste-erro:not(:empty) {
+    margin-top: 0.35rem;
+}
+
+/* Resultados da busca de entidade: flutuam sobre os campos, como a busca de fiscais. */
+.teste-resultados:not(:empty) {
+    position: absolute;
+    z-index: 2;
+    inset: calc(100% + 0.25rem) 0 auto;
+    gap: 0;
+    max-block-size: 16rem;
+    margin: 0;
+    overflow: auto;
+    border: 1px solid var(--borda);
+    border-radius: 9px;
+    background: var(--wf-surface);
+    box-shadow: 0 8px 24px #12345424;
+}
+
+/* Faixa "Usando a entidade já cadastrada" com o botão de trocar. */
+.teste-entidade-escolhida:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 9px;
+    background: #e8f2fb;
+    color: var(--azul);
+    font-size: 0.875rem;
+}
+
+.teste-entidade-escolhida > .btn {
+    min-height: 36px;
+}
+
+/* Campos de entidade reaproveitada: só leitura, em cinza. */
+.teste-entidade-campos .form-control:disabled {
+    background: var(--wf-surface-soft);
+    color: var(--wf-text-muted);
+}
+
+/* Pessoa física: sem o painel de responsáveis ao lado, a entidade ocupa a linha
+   inteira; nome e CPF dividem a linha, alinhados com e-mail e telefone abaixo. */
+.teste-entidade-campos:has(input[name="entity_profile"][value="PF"]:checked) > .form-field {
+    grid-column: auto;
+}
+
+/* Contato da pessoa física no painel da entidade: aparece só para PF. Sem esta
+   regra, o display: grid de .teste-grade venceria o atributo hidden. */
+#entidade-contato[hidden] {
+    display: none;
+}
+
+/* Desenho das etiquetas: a primeira e a última da faixa, na prévia e na lista. */
+.teste-etiqueta-desenhos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+#etiqueta-previa:not(:empty) {
+    margin: 0.75rem 0;
+}
+
+.teste-etiqueta-desenhos > .etiqueta {
+    width: auto;
+    max-width: 100%;
+    height: 4rem;
+}
+
+/* Etiquetas adicionadas: cada faixa com os desenhos, a numeração e o botão de remover. */
+.teste-etiquetas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.teste-etiquetas > li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+    max-width: 100%;
+    padding: 0.4rem 0.4rem 0.4rem 0.6rem;
+    border-radius: 9px;
+    background: #e8f2fb;
+    color: var(--azul);
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+/* Faixa com etiqueta já usada em outro teste do evento ou do grupo: impede o envio. */
+.teste-etiquetas > li.teste-etiqueta-usada {
+    outline: 1px solid #b3261e;
+    background: #fdeeed;
+    color: #b3261e;
+}
+
+.teste-etiquetas > li.teste-etiqueta-usada > span::before {
+    content: "\26A0\FE0E  ";
+}
+
+.teste-remover {
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.teste-remover:hover,
+.teste-remover:focus-visible {
+    background: #fdeeed;
+    color: #b3261e;
+}
+
+/* ✎ das linhas de responsáveis: devolve a linha aos campos para corrigir. */
+.teste-editar {
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.teste-editar:hover,
+.teste-editar:focus-visible {
+    background: #e8f2fb;
+    color: var(--wf-accent);
+}
+
+/* Ações da linha de responsável: ✎ e × (ou a marca "vinculado"), sem quebrar. */
+.teste-emissoes td.teste-acoes-linha {
+    width: auto;
+    white-space: nowrap;
+}
+
+.teste-vinculado {
+    margin-left: 0.25rem;
+    color: var(--wf-text-muted);
+    font-size: 0.75rem;
+}
+
+/* Linha cujos dados estão nos campos de cima, sendo corrigidos. */
+.teste-emissoes tr.teste-em-edicao td {
+    background: #e8f2fb;
+}
+
+/* Nos resultados de busca, clicar no nome também escolhe o item. */
+.equipe-resultados .fiscal-linha,
+.teste-resultados .fiscal-linha {
+    cursor: pointer;
+}
+
+/* Contagem ao lado do título: etiquetas e emissões. */
+.teste-contagem {
+    margin-left: 0.5rem;
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+
+/* Etiquetas a menos ou a mais que a quantidade de equipamentos. */
+.teste-contagem.teste-contagem-alerta {
+    color: #b3261e;
+    font-weight: 600;
+}
+
+/* ===== Documentos e evidências ===== */
+
+/* A legenda flutua: o conteúdo começa abaixo dela, também em leitura. */
+.teste-anexos > :not(legend) {
+    clear: both;
+}
+
+.teste-anexos > .form-field {
+    margin: 0 0 0.75rem;
+}
+
+/* Área de envio: botão e, em telas com mouse, a dica de arrastar. A borda
+   tracejada e o fundo marcam quando um arquivo está sobre ela. */
+.teste-anexos-area {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 1rem;
+    border: 1px dashed var(--wf-border-strong);
+    border-radius: 8px;
+    background: var(--wf-surface);
+    transition: border-color 150ms, background-color 150ms;
+}
+
+.teste-anexos-area.teste-anexos-area-ativa {
+    border-color: var(--wf-accent);
+    background: #eef4fb;
+}
+
+/* O campo nativo fica invisível: recebe o foco do teclado; o rótulo abre a escolha. */
+.teste-anexos-campo {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.teste-anexos-area:has(.teste-anexos-campo:focus-visible) .teste-anexos-botao {
+    outline: 2px solid var(--wf-accent);
+    outline-offset: 2px;
+}
+
+/* O rótulo com cara de botão secundário, como .acoes > .btn-secondary. O seletor
+   de duas classes vence o de .form-field label (bloco, negrito, cor de rótulo). */
+.teste-anexos-area > .teste-anexos-botao {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-height: 44px;
+    height: auto;
+    margin: 0;
+    padding: 0.55rem 1.25rem;
+    border: 1px solid var(--color-primary);
+    border-radius: var(--border-radius-intermediate);
+    background: var(--wf-surface);
+    box-shadow: none;
+    color: var(--color-primary);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.teste-anexos-area > .teste-anexos-botao:hover {
+    background: #e8f2fb;
+    color: var(--color-primary);
+    filter: none;
+}
+
+.teste-anexos-dica {
+    color: var(--wf-text-muted);
+    font-size: 0.875rem;
+}
+
+/* No celular o botão ocupa a linha; arrastar não se aplica. */
+@media (max-width: 600px) {
+    .teste-anexos-area > .teste-anexos-botao {
+        flex: 1 1 100%;
+    }
+}
+
+@media (pointer: coarse) {
+    .teste-anexos-dica {
+        display: none;
+    }
+}
+
+.teste-ajuda {
+    margin: 0.35rem 0 0;
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+}
+
+.teste-anexos-lista {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.teste-anexos-lista:empty {
+    display: none;
+}
+
+/* Cada anexo: nome (link) à esquerda, dados e ação à direita; quebra no celular. */
+.teste-anexos-lista > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--wf-border, #e3e7ee);
+    font-size: 0.875rem;
+}
+
+.teste-anexos-lista > li > :first-child {
+    flex: 1 1 14rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.teste-anexo-dados {
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+}
+
+/* Arquivo escolhido e ainda não enviado. */
+#anexos-novos > li > :first-child::after {
+    content: " · a enviar";
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+}
+
+.teste-anexo-excluir {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0;
+    font-weight: 400;
+    cursor: pointer;
+}
+
+/* Marcado para exclusão: riscado até salvar. */
+.teste-anexos-lista > li:has(.teste-anexo-excluir input:checked) > a {
+    color: var(--wf-text-muted);
+    text-decoration: line-through;
+}
+
+.teste-anexos-vazio {
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: 0.875rem;
+}
+
+.teste-anexos-perdidos {
+    margin: 0 0 0.75rem;
+}
+
+/* Tabela de emissões de RF. O clear deixa a tabela vir logo após a legenda
+   flutuante quando os campos de entrada somem (modo leitura). */
+.teste-emissoes {
+    clear: both;
+    width: 100%;
+    margin-top: 1rem;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.teste-emissoes th,
+.teste-emissoes td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--wf-border);
+    text-align: left;
+}
+
+.teste-emissoes th {
+    background: var(--wf-surface-soft);
+    color: var(--azul);
+    font-weight: 600;
+}
+
+.teste-emissoes td:last-child {
+    width: 3rem;
+    text-align: right;
+}
+
+.teste-emissoes-vazio td,
+.teste-vazio {
+    color: var(--wf-text-muted);
+}
+
+/* A linha "Nenhum..." tem uma célula só, que também é a última: sem isto, ela
+   herdaria o alinhamento à direita da coluna de ações. */
+.teste-emissoes .teste-emissoes-vazio td {
+    width: auto;
+    text-align: left;
+}
+
+.teste-vazio {
+    margin: 0;
+}
+
+/* Faixa ocupada pela emissão; com sobreposição, a linha fica em âmbar e o aviso
+   aparece abaixo da faixa. É só um aviso: o cadastro segue. */
+.teste-emissao-faixa {
+    white-space: nowrap;
+}
+
+.teste-emissoes tr.teste-emissao-sobreposta > td {
+    background: #fff6e0;
+}
+
+.teste-emissoes tr.teste-emissao-sobreposta > td:first-child {
+    box-shadow: inset 4px 0 0 #8a5a00;
+}
+
+.teste-emissao-aviso {
+    display: block;
+    margin-top: 0.2rem;
+    color: #8a5a00;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: normal;
+}
+
+.teste-emissao-aviso::before {
+    content: "\26A0\FE0E  ";
+}
+
+/* Observações: uma caixa com aparência de campo. No topo, a linha fixa do
+   número de homologação (não faz parte do texto); abaixo, o texto livre. */
+.teste-observacao-caixa {
+    overflow: hidden;
+    border: 1px solid var(--wf-border-strong);
+    border-radius: 8px;
+    background: var(--wf-surface);
+}
+
+.teste-observacao-caixa:focus-within {
+    border-color: var(--wf-accent);
+}
+
+.teste-observacao-fixa {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--wf-border);
+    background: var(--wf-surface-soft);
+    color: var(--azul);
+    font-size: 0.875rem;
+}
+
+.teste-observacao-caixa > textarea.form-control {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+/* Teste em leitura: some o que só serve para editar. */
+.form-somente-leitura :is(.teste-remover, .teste-editar, .teste-linha-direita, #entidade-escolhida > .btn) {
+    display: none;
+}
+
+/* Em leitura também somem os campos que só servem para incluir itens (busca de fiscal,
+   número da etiqueta, dados da nova emissão): o que foi cadastrado fica nas listas. */
+.form-somente-leitura .teste-entrada {
+    display: none;
+}
+
+/* Sem a busca, a lista de fiscais ocupa o painel inteiro. */
+.form-somente-leitura.teste-form .equipe-colunas {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.form-somente-leitura .teste-emissoes {
+    margin-top: 0;
+}
+
+/* Etiquetas em leitura: dentro de uma caixa com aparência de campo, como o Tipo. */
+.form-somente-leitura #etiquetas-lista {
+    align-items: center;
+    min-block-size: 45px;
+    margin: 0;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--wf-border-strong);
+    border-radius: 8px;
+    background: var(--wf-surface-soft);
+}
+
+.form-somente-leitura #etiquetas-lista > li {
+    padding-right: 0.7rem;
+}

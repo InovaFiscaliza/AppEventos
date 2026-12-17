@@ -1,4 +1,4 @@
-"""Rotas da moldura comum: página inicial, evento de trabalho e modo do cabeçalho."""
+"""Rotas da moldura comum: página inicial, cabeçalho e menus Cadastro e Consulta."""
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -8,7 +8,7 @@ from starlette.routing import Match, NoMatchFound
 from src.modules.events.event_access import EventAccess
 from src.modules.events.models import DEFAULT_ROLE
 from src.modules.session.user_session import UserSession
-from src.web.rendering import render_page
+from src.web.layout.rendering import render_page
 
 router = APIRouter(dependencies=[Depends(UserSession().sync)])
 
@@ -128,3 +128,39 @@ def select_context(
         _return_url(request, next_route, request.session.get("event_id")),
         status_code=303,
     )
+
+
+# --- Menus Cadastro e Consulta ---
+
+
+@router.get("/cadastro", response_class=HTMLResponse, name="registration")
+def show_registration_menu(request: Request) -> HTMLResponse:
+    """Exibe o menu de cadastro com os tipos de registro.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+
+    Returns:
+        HTMLResponse: Menu de cadastro sem tipo selecionado.
+    """
+    return render_page(
+        request, "layout/registration_layout.html", {"registration_type": ""}
+    )
+
+
+@router.get("/consulta", response_model=None, name="query")
+def show_query_menu(request: Request) -> HTMLResponse | RedirectResponse:
+    """Exibe o menu de consulta, ou abre direto o evento de trabalho.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+
+    Returns:
+        HTMLResponse | RedirectResponse: Menu de consulta, ou redirecionamento
+            ao evento de trabalho quando há um selecionado.
+    """
+    event_id = request.session.get("event_id")
+    if event_id is not None:
+        # Relativo: /consulta resolve a partir da raiz pública, mesmo atrás do proxy.
+        return RedirectResponse(f"consulta/evento/{event_id}", status_code=303)
+    return render_page(request, "layout/query_layout.html", {"query_type": ""})

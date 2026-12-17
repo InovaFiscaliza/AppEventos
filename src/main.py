@@ -13,10 +13,12 @@ if __name__ == "__main__" and not __package__:
 
 from src.config import SESSION_SECRET
 from src.infra.debugger import start_debugger
+from src.web.emissions import router as emissions
+from src.web.events import router as events
 from src.web.fiscais import router as fiscais
+from src.web.issues import router as issues
 from src.web.layout import router as layout
-from src.web.query import router as query
-from src.web.registration import router as registration
+from src.web.tagging import router as tagging
 
 APP_DIR = Path(__file__).resolve().parent
 
@@ -26,16 +28,19 @@ app = FastAPI(title="AppGrandesEventos")
 # Cookie assinado guarda quem fez login; same_site="lax" barra POST vindo de outros
 # sites.
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, same_site="lax")
-# Cada área de src/web publica seu static/ em /static/<área>, com o nome "<área>_static"
-# no url_for.
+# Cada pasta de src/web (layout e um módulo por pasta) publica seu static/ em
+# /static/<pasta>, com o nome "<pasta>_static" no url_for.
 for static_dir in sorted((APP_DIR / "web").glob("*/static")):
     area = static_dir.parent.name
     app.mount(
         f"/static/{area}", StaticFiles(directory=static_dir), name=f"{area}_static"
     )
+# Na ordem dos menus: moldura comum e, depois, um roteador por módulo.
 app.include_router(layout.router)
-app.include_router(registration.router)
-app.include_router(query.router)
+app.include_router(events.router)
+app.include_router(tagging.router)
+app.include_router(emissions.router)
+app.include_router(issues.router)
 app.include_router(fiscais.router)
 
 

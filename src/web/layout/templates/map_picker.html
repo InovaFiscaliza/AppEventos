@@ -1,0 +1,39 @@
+{# Seletor de ponto no mapa (Leaflet), compartilhado pelos formulários. Inclua uma vez #}
+{# por página. Cada botão que abre o mapa leva data-mapa-latitude e data-mapa-longitude #}
+{# (ids dos campos que recebem o ponto) e, opcional, data-mapa-titulo. Ao confirmar, #}
+{# layout/static/js/map-picker-<n>.js preenche os campos e dispara input e change neles. #}
+<dialog id="dialog-mapa" class="wf-panel mapa-modal" aria-labelledby="titulo-mapa">
+    <div class="mapa-cabecalho">
+        <h2 id="titulo-mapa" class="wf-panel-title">Local</h2>
+        <div class="mapa-controles">
+            <label>
+                <input type="checkbox" id="zoom-scroll-mapa" checked>
+                Zoom com rolagem
+            </label>
+            <button type="button" class="btn btn-secondary" id="expandir-mapa"
+                    aria-controls="mapa-selecao">Expandir mapa</button>
+        </div>
+    </div>
+    <p>Clique ou toque no mapa para marcar o local.</p>
+
+    <div id="mapa-selecao" role="region" aria-label="Mapa para marcar o local"></div>
+
+    <div class="acoes-pagina acoes">
+        <button type="button" class="btn btn-secondary" id="cancelar-mapa" autofocus>
+            Cancelar
+        </button>
+        <button type="button" class="btn btn-primary" id="confirmar-mapa" disabled>
+            OK
+        </button>
+    </div>
+</dialog>
+
+<link rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin="anonymous">
+<script data-cfasync="false" defer
+        src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin="anonymous"></script>
+<script data-cfasync="false" defer src="{{ url_for('layout_static', path='js/map-picker-1.js') }}"></script>

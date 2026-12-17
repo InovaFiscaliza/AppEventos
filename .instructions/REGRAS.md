@@ -26,7 +26,7 @@ Falta prever um formulário de cadastro de Grupo de Eventos - disponível apenas
 ## EVENTO
 Só Administradores e Desenvolvedores cadastram eventos e grupos de eventos, com o modo correspondente ativado no menu do usuário.
 
-Utilizamos o eFiscaliza para validar uma `acaoInspecao` através do módulo `src/utils/efiscaliza_api.py`. Após validado obtemos os campos de interesse para alimentar os dados de um evento da `TB_EVENTO`. A `src/utils/efiscaliza_api.py` valida a existência da `acaoInspecao` e pré-preenche o formulário de cadastro de eventos disponível em `src/web/forms/templates/event_form.html`. 
+Utilizamos o eFiscaliza para validar uma `acaoInspecao` através do módulo `src/utils/efiscaliza_api.py`. Após validado obtemos os campos de interesse para alimentar os dados de um evento da `TB_EVENTO`. A `src/utils/efiscaliza_api.py` valida a existência da `acaoInspecao` e pré-preenche o formulário de cadastro de eventos disponível em `src/web/events/templates/event_form.html`. 
 
 Um evento é cadastrado por default com `IC_ATIVO = 1`, ou seja, como ativo. Para cada evento na 
 na `TB_EVENTO` teremos uma `acaoInspecao` endereçada. Existe uma relação única entre `ID_EVENTO` e `CO_ACAO_INSPECAO` (`acaoInspecao`) quando `IC_ATIVO = 1`, somente um evento por `acaoInspecao`. Um evento pode ser recadastado com uma `CO_ACAO_INSPECAO` já utilizada desde que o evento a ele atrelado esteja com `IC_ATIVO=0`, ou seja, o evento está em cooldown. 
@@ -61,6 +61,8 @@ Entidades são reaproveitadas: o formulário busca as já cadastradas por nome, 
 Uma entidade possui um ou mais responsáveis através da tabela `TB_RESPONSAVEL_VINCULO`, neste caso, existe uma relação trilateral entre: `(ID_RESPONSAVEL, ID_ENTIDADE, ID_EVENTO )`. Ou seja, a entidade é reaproveitável em vários eventos onde pode ter responsáveis diferentes. Até os próprios responsáveis podem representar diferentes entidades. No caso de uma entidade da `TB_ENTIDADE` cujo `CO_PERFIL` é Pessoa Física (PF) o próprio representante será o `NO_ENTIDADE`, desta forma, o formulário fica mais simples no `tagging_form.html`.
 
 Cada equipamento recebe uma etiqueta: o número de etiquetas afixadas deve ser igual à quantidade de equipamentos.
+
+Documentos e evidências do teste (fotos, vídeos, laudos, manuais) são anexados no próprio formulário, no cadastro ou na edição. Cada anexo é uma linha de `TB_TESTE_ETIQUETAGEM_ANEXO` com o nome original, o tipo e o tamanho; o arquivo fica na pasta de anexos do servidor, fora do banco, `TX_REFERENCIA_ARQUIVO` aponta para ele (relativa à pasta de anexos) e `NO_PATH` registra o caminho absoluto no servidor da aplicação. São aceitos PDF, JPG, PNG, WEBP, HEIC, HEIF, MP4, MOV, DOCX e XLSX, com o conteúdo conferido contra a extensão; até 20 MB por arquivo, 90 MB por envio e 20 anexos por teste. Se o teste não for gravado, os arquivos do envio também não ficam. Na edição, um anexo marcado em "Excluir" sai do banco e da pasta ao salvar. Abrem os anexos os mesmos usuários que abrem o teste.
 
 As etiquetas são elementos físicos que existem no mundo real, ou seja, não podemos propor valores aleatórios ao banco. A forma de lidar com isso é usando o relacionamento de `TB_ETIQUETA` e `TB_ETIQUETA_LOTE`. Sobre as etiquetas temos duas possibilidades:
 
@@ -110,6 +112,8 @@ Toda inclusão, edição ou exclusão relevante registra origem, registro afetad
 
 ## VALIDAÇÃO DE FREQUÊNCIAS
 No teste e etiquetagem e no cadastro de emissões, toda frequência incluída ou alterada é consultada no banco, tanto no registro novo quanto na edição (desconsiderando o próprio registro). No teste e etiquetagem, a frequência central e a banda ocupada também são comparadas com as emissões do mesmo evento e localidade, considerando a sobreposição entre frequência central e largura de banda.
+
+As frequências do teste e etiquetagem e as da emissão suspeita ficam na mesma tabela, `TB_FREQ_EMITIDA`. Cada frequência pertence a um só registro (um teste ou uma emissão suspeita) e ao mesmo evento dele; uma emissão suspeita pode ter várias frequências.
 
 O conflito apenas alerta o fiscal, já durante a inclusão ou alteração, com a entidade, o tipo, a etiqueta e o local disponíveis; nunca impede a gravação. O backend repete a consulta ao salvar, inclusive em fluxos offline ou por API.
 

@@ -1,0 +1,22 @@
+{# Cartão de um evento nas listas da Consulta (eventos e grupos de eventos). #}
+{# event: Event. O selo da situação só aparece no evento ativo. #}
+{# group_name: nome do grupo do evento; None omite a linha (evento isolado ou página do grupo). #}
+{% macro event_card(event, group_name=None) %}
+{% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
+<a class="wf-panel consulta-cartao" href="{{ url_for('query_event_detail', event_id=event.id) }}">
+    {% if event.is_active and event.status %}
+    <span class="consulta-situacao consulta-{{ event.status }}">{{ status_labels[event.status] }}</span>
+    {% endif %}
+    <strong>{{ event.name }}</strong>
+    <span class="consulta-dado consulta-local">{{ event.municipality or "Local não informado" }}</span>
+    <span class="consulta-dado consulta-periodo">{{ event.period }}</span>
+    {% if group_name %}
+    <span class="consulta-dado consulta-grupo">
+        <span class="sr-only">Grupo de eventos: </span>{{ group_name }}
+    </span>
+    {% endif %}
+    <span class="consulta-dado consulta-coordenador">
+        <span class="sr-only">Coordenador: </span>{{ event.coordinator or "Coordenador não informado" }}
+    </span>
+</a>
+{% endmacro %}

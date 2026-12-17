@@ -12,7 +12,7 @@ from src.modules.fiscais.fiscal_directory import FiscalDirectory
 from src.modules.fiscais.fiscal_filters import FiscalFilters
 from src.modules.fiscais.models import FiscalRolesError
 from src.modules.session.user_session import UserSession
-from src.web.rendering import render_page
+from src.web.layout.rendering import render_page
 
 router = APIRouter(dependencies=[Depends(UserSession().sync)])
 

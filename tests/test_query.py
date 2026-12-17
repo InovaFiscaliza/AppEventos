@@ -716,6 +716,37 @@ def test_record_page_asks_for_work_event(login) -> None:
     assert "ainda está em preparação" in page.text
 
 
+def test_emission_page_shows_form_for_work_event(login) -> None:
+    """Com o evento de trabalho escolhido, a emissão suspeita mostra o formulário."""
+    client = login("team")
+    client.post("/contexto", data={"event_id": 5})
+
+    page = HtmlPage(client.get("/cadastro/emissao-suspeita").text)
+
+    assert "emitted_at" in page.fields
+    assert "ainda está em preparação" not in page.text
+    assert {
+        "emitted_at",
+        "municipality",
+        "location",
+        "latitude",
+        "longitude",
+        "identification",
+        "interferer",
+        "status",
+    } <= page.required
+    # Descrição, entidade e UTE são opcionais.
+    assert not {"description", "entity_name", "ute_code"} & page.required
+    assert page.options["interferer"] == {"": "Selecione...", "1": "Sim", "0": "Não"}
+    assert "Salvar emissão" in page.buttons
+    # O seletor de ponto compartilhado preenche latitude e longitude.
+    assert any(src.endswith("/js/map-picker-1.js") for src in page.scripts)
+    assert (
+        'data-mapa-latitude="emissao-latitude"'
+        in client.get("/cadastro/emissao-suspeita").text
+    )
+
+
 def test_outsider_cannot_choose_work_event(login) -> None:
     """Quem não integra a equipe consulta o evento, mas não registra nele."""
     client = login("outsider")

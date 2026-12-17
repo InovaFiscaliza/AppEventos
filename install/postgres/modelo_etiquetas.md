@@ -75,7 +75,7 @@ nesse evento: a etiqueta SAL só pode ser usada em Salvador.
 ## Desenho da etiqueta
 
 A aplicação desenha a etiqueta em SVG, em
-`src/web/forms/templates/label_svg.html`, de três formas:
+`src/web/events/templates/label_svg.html`, de três formas:
 
 - **Arte própria**, no lote que tem uma: a imagem de `TB_ETIQUETA_ARTE`, com o
   número escrito no lugar marcado.

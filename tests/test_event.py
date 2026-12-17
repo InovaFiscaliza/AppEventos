@@ -27,7 +27,7 @@ from src.modules.events.models import (
 from src.modules.events.team_suggestion import TeamSuggestion
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.tagging.models import BatchOverlapError, LabelBatch
-from src.web.registration import router as registration
+from src.web.events import router as events_router
 
 FISCAL_ID = 42
 # Campos obrigatórios do formulário: período, local e responsável.
@@ -93,9 +93,9 @@ def free_action(monkeypatch: pytest.MonkeyPatch) -> Mock:
 @pytest.fixture
 def action(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     """Fornece os campos de uma ação já verificada, obrigatória no cadastro."""
-    found = registration.efiscaliza_api.InspectionAction("ACAO_2026_00001", (), ())
+    found = events_router.efiscaliza_api.InspectionAction("ACAO_2026_00001", (), ())
     monkeypatch.setattr(
-        registration.efiscaliza_api, "fetch_action", Mock(return_value=found)
+        events_router.efiscaliza_api, "fetch_action", Mock(return_value=found)
     )
     return {
         "action_code": "1",
@@ -346,7 +346,7 @@ def test_lookup_and_save_validated_action(
 ) -> None:
     """Valida a ação, sugere a equipe e persiste os códigos confirmados."""
     fetch_action = Mock(
-        return_value=registration.efiscaliza_api.InspectionAction(
+        return_value=events_router.efiscaliza_api.InspectionAction(
             "ACAO_2026_00162",
             ("FISCAL DE TESTE",),
             ("Fiscal da equipe",),
@@ -354,7 +354,7 @@ def test_lookup_and_save_validated_action(
             date(2026, 6, 1),
         )
     )
-    monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", fetch_action)
+    monkeypatch.setattr(events_router.efiscaliza_api, "fetch_action", fetch_action)
 
     form_page = client.get("/eventos/novo")
     assert HtmlPage(form_page.text).data_values("data-acao-url") == [
@@ -398,11 +398,11 @@ def test_lookup_and_save_validated_action(
 @pytest.fixture
 def team_action(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     """Fornece uma ação verificada cuja equipe tem fiscais sem cadastro local."""
-    found = registration.efiscaliza_api.InspectionAction(
+    found = events_router.efiscaliza_api.InspectionAction(
         "ACAO_2026_00001", ("Novo Responsável",), ("Fiscal da equipe", "Fiscal Novo")
     )
     monkeypatch.setattr(
-        registration.efiscaliza_api, "fetch_action", Mock(return_value=found)
+        events_router.efiscaliza_api, "fetch_action", Mock(return_value=found)
     )
     return {
         "action_code": "1",
@@ -494,7 +494,7 @@ def test_unknown_action_blocks_save(
 ) -> None:
     """Mantém o formulário preenchido quando a ação informada não existe."""
     monkeypatch.setattr(
-        registration.efiscaliza_api, "fetch_action", Mock(return_value=None)
+        events_router.efiscaliza_api, "fetch_action", Mock(return_value=None)
     )
 
     assert (
@@ -553,7 +553,7 @@ def test_code_without_receipt_blocks_save(
 ) -> None:
     """Recusa o código que não vem com o comprovante da consulta."""
     fetch_action = Mock()
-    monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", fetch_action)
+    monkeypatch.setattr(events_router.efiscaliza_api, "fetch_action", fetch_action)
 
     response = client.post(
         "/eventos/novo",
@@ -595,9 +595,9 @@ def test_suggested_name_respects_field_limit(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Limita o nome sugerido ao tamanho aceito no cadastro."""
-    action = registration.efiscaliza_api.InspectionAction("ACAO_B", (), (), "x" * 300)
+    action = events_router.efiscaliza_api.InspectionAction("ACAO_B", (), (), "x" * 300)
     monkeypatch.setattr(
-        registration.efiscaliza_api, "fetch_action", Mock(return_value=action)
+        events_router.efiscaliza_api, "fetch_action", Mock(return_value=action)
     )
 
     response = client.get("/eventos/acao-fiscalizacao", params={"code": 222})
@@ -642,7 +642,7 @@ def test_suggested_team(
     responsible: tuple[str, ...], participants: tuple[str, ...], expected
 ) -> None:
     """Separa a equipe da ação entre fiscais cadastrados e novos."""
-    action = registration.efiscaliza_api.InspectionAction(
+    action = events_router.efiscaliza_api.InspectionAction(
         "ACAO_B", responsible, participants
     )
 
@@ -721,7 +721,7 @@ def test_action_from_other_event_is_rejected_on_lookup(
 ) -> None:
     """Indica o evento que já usa a ação, sem consultar o eFiscaliza."""
     fetch_action = Mock()
-    monkeypatch.setattr(registration.efiscaliza_api, "fetch_action", fetch_action)
+    monkeypatch.setattr(events_router.efiscaliza_api, "fetch_action", fetch_action)
     free_action.return_value = (
         'Esta ação já está cadastrada no evento "São João" (nº 5).',
         5,

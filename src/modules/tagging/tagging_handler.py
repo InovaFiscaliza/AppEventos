@@ -10,6 +10,7 @@ from src.modules.tagging.models import (
     SINGLE_PLACE,
     Entity,
     Responsible,
+    TaggingAttachment,
     TaggingFiscal,
     TaggingFrequency,
     TaggingLabel,
@@ -17,8 +18,17 @@ from src.modules.tagging.models import (
     TaggingTest,
 )
 
-# Tabelas anexas, que devem ser apagadas antes do teste no contexto de deletar um teste
+# Tabelas anexas, que devem ser apagadas antes do teste no contexto de deletar um teste.
+# Os anexos ficam fora: a edição apaga só os marcados, não substitui a lista.
 _CHILD_TABLES = (TaggingFrequency.TABLE, TaggingLabel.TABLE, TaggingFiscal.TABLE)
+_ATTACHMENT_COLUMNS = (
+    "ID_TESTE_ETIQUETAGEM_ANEXO",
+    "NO_ARQUIVO",
+    "DE_TIPO_CONTEUDO",
+    "QT_TAMANHO_BYTES",
+    "TX_REFERENCIA_ARQUIVO",
+    "DH_CRIACAO",
+)
 _ENTITY_COLUMNS = ("ID_ENTIDADE", "CO_PERFIL", "NO_ENTIDADE", "CO_DOCUMENTO")
 _RESPONSIBLE_COLUMNS = (
     "ID_RESPONSAVEL",
@@ -544,7 +554,9 @@ class TaggingHandler(LabelArtReader):
             DbRow | None: Colunas do teste, `ENTIDADE` (linha da entidade),
                 `RESPONSAVEIS` (da entidade no evento), `DE_TIPO_EQUIPAMENTO`,
                 `FREQUENCIAS` (`VR_FREQUENCIA_MHZ`, `VR_BW_KHZ` e `ID_TIPO_APLICACAO`),
-                `ETIQUETAS` (códigos) e `FISCAIS` (IDs). None se não existir.
+                `ETIQUETAS` (códigos), `FISCAIS` (IDs) e `ANEXOS` (linhas de
+                TB_TESTE_ETIQUETAGEM_ANEXO, da mais antiga à mais recente).
+                None se não existir.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
@@ -590,7 +602,56 @@ class TaggingHandler(LabelArtReader):
                 "FREQUENCIAS": frequencies,
                 "ETIQUETAS": [row["CO_ETIQUETA"] for row in labels],
                 "FISCAIS": [row["ID_FISCAL"] for row in fiscais],
+                "ANEXOS": self.list_attachments(test_id),
             }
+
+    def list_attachments(self, test_id: int) -> list[DbRow]:
+        """Lista os anexos de um teste, do mais antigo ao mais recente.
+
+        Args:
+            test_id (int): ID_TESTE_ETIQUETAGEM.
+
+        Returns:
+            list[DbRow]: ID, nome, tipo, tamanho, referência e DH_CRIACAO.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        return self._select_batch(
+            TaggingAttachment.TABLE,
+            {"ID_TESTE_ETIQUETAGEM": test_id},
+            columns=_ATTACHMENT_COLUMNS,
+            order_by=(("DH_CRIACAO", "ASC"), ("ID_TESTE_ETIQUETAGEM_ANEXO", "ASC")),
+        )
+
+    def get_attachment(self, test_id: int, attachment_id: int) -> DbRow | None:
+        """Lê um anexo com o evento do teste, para conferir o acesso.
+
+        Args:
+            test_id (int): ID_TESTE_ETIQUETAGEM do endereço.
+            attachment_id (int): ID_TESTE_ETIQUETAGEM_ANEXO.
+
+        Returns:
+            DbRow | None: Colunas do anexo e `ID_EVENTO`; None se o anexo não
+                existir ou for de outro teste.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        table = TaggingAttachment.TABLE
+        columns = {name: (table, name) for name in _ATTACHMENT_COLUMNS}
+        columns["ID_EVENTO"] = (TaggingTest.TABLE, "ID_EVENTO")
+        rows = self._select_batch(
+            table,
+            {
+                "ID_TESTE_ETIQUETAGEM_ANEXO": attachment_id,
+                "ID_TESTE_ETIQUETAGEM": test_id,
+            },
+            columns=columns,
+            join=(TaggingTest.TABLE, "ID_TESTE_ETIQUETAGEM", "ID_TESTE_ETIQUETAGEM"),
+            limit=1,
+        )
+        return rows[0] if rows else None
 
     def insert_test(self, record: TaggingRecord) -> tuple[int, int]:
         """Grava o teste, a entidade nova, os responsáveis e as tabelas anexas.
@@ -653,6 +714,16 @@ class TaggingHandler(LabelArtReader):
             )
             for table in _CHILD_TABLES:
                 self._delete_batch(table, where)
+            if record.removed_attachment_ids:
+                self._delete_batch(
+                    TaggingAttachment.TABLE,
+                    {
+                        **where,
+                        "ID_TESTE_ETIQUETAGEM_ANEXO__in": list(
+                            record.removed_attachment_ids
+                        ),
+                    },
+                )
             self._insert_children(test_id, record)
         return True
 
@@ -660,7 +731,8 @@ class TaggingHandler(LabelArtReader):
         """Exclui o teste e as tabelas anexas.
 
         A entidade, os responsáveis e seus vínculos com o evento e as dimensões
-        ficam: pertencem à entidade no evento, não ao teste.
+        ficam: pertencem à entidade no evento, não ao teste. Os arquivos dos
+        anexos são apagados por quem chama, depois da exclusão.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
@@ -673,7 +745,7 @@ class TaggingHandler(LabelArtReader):
         """
         where = {"ID_TESTE_ETIQUETAGEM": test_id}
         with self._unit_of_work():
-            for table in _CHILD_TABLES:
+            for table in (*_CHILD_TABLES, TaggingAttachment.TABLE):
                 self._delete_batch(table, where)
             return bool(self._delete_row(TaggingTest.TABLE, where))
 
@@ -789,7 +861,7 @@ class TaggingHandler(LabelArtReader):
         return cast(int, row["ID_RESPONSAVEL"])
 
     def _insert_children(self, test_id: int, record: TaggingRecord) -> None:
-        """Grava frequências, etiquetas e fiscais do teste.
+        """Grava frequências, etiquetas, fiscais e anexos novos do teste.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
@@ -800,11 +872,18 @@ class TaggingHandler(LabelArtReader):
         """
         self._insert_batch(
             TaggingFrequency.TABLE,
-            [item.columns(test_id) for item in record.frequencies],
+            [
+                item.columns(test_id, record.test.event_id)
+                for item in record.frequencies
+            ],
         )
         self._insert_batch(
             TaggingLabel.TABLE, [item.columns(test_id) for item in record.labels]
         )
         self._insert_batch(
             TaggingFiscal.TABLE, [item.columns(test_id) for item in record.fiscais]
+        )
+        self._insert_batch(
+            TaggingAttachment.TABLE,
+            [item.columns(test_id) for item in record.attachments],
         )

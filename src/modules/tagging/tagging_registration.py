@@ -1,8 +1,9 @@
 """Valida, registra, atualiza e exclui testes de etiquetagem."""
 
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import cast
@@ -21,6 +22,7 @@ from src.modules.tagging.models import (
     MAX_OTHER_EQUIPMENT_LENGTH,
     MAX_PHONE_LENGTH,
     OTHER_EQUIPMENT_TYPE,
+    AttachmentUpload,
     Entity,
     Responsible,
     TaggingError,
@@ -31,6 +33,7 @@ from src.modules.tagging.models import (
     TaggingRecord,
     TaggingTest,
 )
+from src.modules.tagging.tagging_attachments import TaggingAttachments
 from src.modules.tagging.tagging_handler import TaggingHandler
 
 _MAX_INTEGER = 2_147_483_647  # Limite do tipo INTEGER do PostgreSQL.
@@ -70,8 +73,12 @@ class TaggingRegistration:
         event_id: int,
         team: Collection[int],
         options: Mapping[str, list[DbRow]],
+        uploads: Sequence[AttachmentUpload] = (),
     ) -> tuple[int, int]:
         """Valida e grava um teste novo com entidade, etiquetas, emissões e fiscais.
+
+        Os anexos são gravados na pasta antes do banco; se o banco falhar, os
+        arquivos são apagados.
 
         Args:
             data (TaggingFormData): Valores recebidos do formulário.
@@ -79,6 +86,7 @@ class TaggingRegistration:
             team (Collection[int]): IDs da equipe do evento.
             options (Mapping[str, list[DbRow]]): Listas do formulário, lidas
                 pelo TaggingHandler.
+            uploads (Sequence[AttachmentUpload]): Documentos e evidências enviados.
 
         Returns:
             tuple[int, int]: ID_TESTE_ETIQUETAGEM gravado e ID_ENTIDADE usada.
@@ -86,9 +94,16 @@ class TaggingRegistration:
         Raises:
             TaggingError: Se os dados forem inválidos ou o banco falhar.
         """
+        attachments = TaggingAttachments()
         with self._translate_db_error(), closing(TaggingHandler()) as handler:
             record = self._validate(data, event_id, team, options, handler, None)
-            return handler.insert_test(record)
+            files = attachments.validate(uploads, kept=0)
+            stored = attachments.store_files(files)
+            try:
+                return handler.insert_test(replace(record, attachments=tuple(stored)))
+            except BaseException:
+                attachments.discard(stored)
+                raise
 
     def update(
         self,
@@ -97,8 +112,12 @@ class TaggingRegistration:
         event_id: int,
         team: Collection[int],
         options: Mapping[str, list[DbRow]],
+        uploads: Sequence[AttachmentUpload] = (),
     ) -> None:
         """Valida e atualiza um teste, substituindo as tabelas anexas.
+
+        Os anexos gravados ficam, exceto os marcados para exclusão, cujos
+        arquivos só são apagados depois que o banco confirma; os novos se somam.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
@@ -107,6 +126,7 @@ class TaggingRegistration:
             team (Collection[int]): IDs da equipe do evento.
             options (Mapping[str, list[DbRow]]): Listas do formulário, lidas
                 pelo TaggingHandler.
+            uploads (Sequence[AttachmentUpload]): Documentos e evidências novos.
 
         Returns:
             None.
@@ -115,14 +135,33 @@ class TaggingRegistration:
             TaggingError: Se os dados forem inválidos, o teste não existir mais
                 ou o banco falhar.
         """
+        attachments = TaggingAttachments()
         with self._translate_db_error(), closing(TaggingHandler()) as handler:
             record = self._validate(data, event_id, team, options, handler, test_id)
-            found = handler.update_test(test_id, record)
+            saved = {
+                cast(int, row["ID_TESTE_ETIQUETAGEM_ANEXO"]): cast(
+                    str, row["TX_REFERENCIA_ARQUIVO"]
+                )
+                for row in handler.list_attachments(test_id)
+            }
+            removed = attachments.parse_removed(data.removed_attachment_ids, saved)
+            files = attachments.validate(uploads, kept=len(saved) - len(removed))
+            stored = attachments.store_files(files)
+            record = replace(
+                record, attachments=tuple(stored), removed_attachment_ids=removed
+            )
+            try:
+                found = handler.update_test(test_id, record)
+            except BaseException:
+                attachments.discard(stored)
+                raise
         if not found:
+            attachments.discard(stored)
             raise TaggingError("O teste não existe mais.")
+        attachments.discard(saved[item] for item in removed)
 
     def delete(self, test_id: int) -> None:
-        """Exclui o teste e suas tabelas anexas.
+        """Exclui o teste, suas tabelas anexas e os arquivos dos anexos.
 
         Args:
             test_id (int): ID_TESTE_ETIQUETAGEM.
@@ -134,9 +173,14 @@ class TaggingRegistration:
             TaggingError: Se o teste não existir mais ou o banco falhar.
         """
         with self._translate_db_error(), closing(TaggingHandler()) as handler:
+            references = [
+                cast(str, row["TX_REFERENCIA_ARQUIVO"])
+                for row in handler.list_attachments(test_id)
+            ]
             found = handler.delete_test(test_id)
         if not found:
             raise TaggingError("O teste não existe mais.")
+        TaggingAttachments().discard(references)
 
     # --- Validação ---
 

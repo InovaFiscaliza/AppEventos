@@ -19,6 +19,8 @@ class EventFilters:
         end_date (date | None): Fim do período procurado.
         active (bool | None): True só ativos, False só desativados
             (IC_ATIVO = 0) e None os dois.
+        group (str | None): Trecho do nome do grupo de eventos, sem diferença
+            de maiúsculas nem de acentos. Evento sem grupo não o atende.
 
     Returns:
         EventFilters: Filtros; os campos None não restringem a lista.
@@ -29,10 +31,18 @@ class EventFilters:
     start_date: date | None = None
     end_date: date | None = None
     active: bool | None = None
+    group: str | None = None
 
     @classmethod
     def parse(
-        cls, *, name: str, state: str, start_date: str, end_date: str, active: str
+        cls,
+        *,
+        name: str,
+        state: str,
+        start_date: str,
+        end_date: str,
+        active: str,
+        group: str = "",
     ) -> tuple["EventFilters", str | None]:
         """Converte os campos recebidos do formulário de pesquisa.
 
@@ -42,6 +52,7 @@ class EventFilters:
             start_date (str): Data inicial em formato ISO, ou texto vazio.
             end_date (str): Data final em formato ISO, ou texto vazio.
             active (str): "1" só ativos, "0" só desativados; outro valor, os dois.
+            group (str): Trecho do nome do grupo de eventos, ou texto vazio.
 
         Returns:
             tuple[EventFilters, str | None]: Filtros válidos e a mensagem do
@@ -64,6 +75,7 @@ class EventFilters:
             start_date=start,
             end_date=end,
             active={"1": True, "0": False}.get(active),
+            group=group.strip() or None,
         )
         return filters, error
 
@@ -77,11 +89,13 @@ class EventFilters:
         Returns:
             bool: True quando há ao menos um filtro.
         """
-        return any((self.name, self.state, self.start_date, self.end_date)) or (
-            self.active is not None
-        )
+        return any(
+            (self.name, self.state, self.start_date, self.end_date, self.group)
+        ) or (self.active is not None)
 
-    def apply(self, events: list[Event]) -> list[Event]:
+    def apply(
+        self, events: list[Event], group_names: dict[int, str] | None = None
+    ) -> list[Event]:
         """Mantém só os eventos que atendem a todos os filtros.
 
         O filtro de datas mantém os eventos cujo período se sobrepõe ao
@@ -90,11 +104,18 @@ class EventFilters:
 
         Args:
             events (list[Event]): Eventos da lista de consulta.
+            group_names (dict[int, str] | None): Nome de cada grupo, pelo
+                ID_GRUPO_EVENTO. Só é usado pelo filtro de grupo.
 
         Returns:
             list[Event]: Eventos que atendem aos filtros, na mesma ordem.
         """
-        return [event for event in events if self._is_match(event)]
+        names = group_names or {}
+        return [
+            event
+            for event in events
+            if self._is_match(event, names.get(event.group_id) or "")
+        ]
 
     @staticmethod
     def list_states(events: list[Event]) -> list[str]:
@@ -108,11 +129,12 @@ class EventFilters:
         """
         return sorted({event.state for event in events if event.state})
 
-    def _is_match(self, event: Event) -> bool:
+    def _is_match(self, event: Event, group_name: str) -> bool:
         """Indica se um evento atende aos filtros.
 
         Args:
             event (Event): Evento da lista de consulta.
+            group_name (str): Nome do grupo do evento; vazio no evento isolado.
 
         Returns:
             bool: True quando o evento atende a todos os filtros.
@@ -122,6 +144,8 @@ class EventFilters:
         if self.name and _comparable(self.name) not in _comparable(event.name):
             return False
         if self.state and event.state != self.state:
+            return False
+        if self.group and _comparable(self.group) not in _comparable(group_name):
             return False
         if not (self.start_date or self.end_date):
             return True

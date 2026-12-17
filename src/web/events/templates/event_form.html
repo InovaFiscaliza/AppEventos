@@ -1,0 +1,278 @@
+{# Formulário de evento, compartilhado por events/event_reg.html e events/event_query_detail.html. #}
+{# Quem inclui define mode ("cadastro" ou "consulta"), form_action, failure_title, confirmation_title e confirmation_label. #}
+{% from "events/label_fields.html" import label_blocks %}
+<form id="formulario-evento" method="post"{% if mode == "cadastro" %} enctype="multipart/form-data"{% endif %} data-modo="{{ mode }}"
+      {%- if event_id %} data-id-evento="{{ event_id }}"{% endif %}
+      class="form-registro{% if read_only %} form-somente-leitura{% endif %}"
+      action="{{ form_action }}">
+    {% if error %}
+    <p id="evento-form-erro" class="form-erro" role="alert" tabindex="-1">{{ error }}</p>
+    {% endif %}
+
+    <div class="form-campos">
+        <fieldset class="wf-panel"{% if read_only %} disabled{% endif %}>
+            <legend>Dados do evento</legend>
+            <div class="form-grade">
+                <div class="form-field">
+                    <label for="codigo-acao-evento">Código da ação de fiscalização</label>
+                    {# data-estado é controlado por evento.js e define a cor e o ícone da verificação. #}
+                    <div id="campo-acao-evento" class="form-campo-com-icone">
+                        <input id="codigo-acao-evento" name="action_code" class="form-control" type="text"
+                               inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" required
+                               value="{{ action_code or '' }}" data-acao-url="{{ action_lookup_url }}"
+                               aria-describedby="status-acao-evento">
+                        <button type="button" id="consultar-acao-evento" class="form-campo-acao evento-acao-consultar"
+                                aria-label="Verificar ação de fiscalização" title="Verificar ação de fiscalização">
+                            <span aria-hidden="true"></span>
+                        </button>
+                    </div>
+                    <p id="status-acao-evento" class="equipe-status evento-acao-status" role="status"></p>
+                    <input id="comprovante-acao-evento" name="action_receipt" type="hidden"
+                           value="{{ action_receipt or '' }}">
+                </div>
+
+                {# Sem name: o servidor grava o texto que ele mesmo obtém do eFiscaliza. #}
+                <div class="form-field">
+                    <label for="texto-acao-evento">Ação de fiscalização</label>
+                    <input id="texto-acao-evento" class="form-control" type="text" readonly autocomplete="off"
+                           placeholder="Verifique o código da ação" value="{{ action_text or '' }}">
+                </div>
+
+                <div class="form-field form-campo-largo">
+                    <label for="name-event">Nome do evento</label>
+                    <input id="name-event" name="name" class="form-control" type="text"
+                           maxlength="200" value="{{ name or '' }}" required>
+                </div>
+
+                <div class="form-field">
+                    <label for="in_group">Possui grupo de eventos?</label>
+                    <div class="select-shell">
+                        <select class="form-control" id="in_group" name="in_group">
+                            <option value="0">Não</option>
+                            <option value="1"{% if in_group == '1' %} selected{% endif %}>Sim</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-field">
+                    <label for="labeling_test">Possui teste de etiquetagem?</label>
+                    <div class="select-shell">
+                        <select class="form-control" id="labeling_test" name="labeling_test">
+                            <option value="0">Não</option>
+                            <option value="1"{% if labeling_test == '1' %} selected{% endif %}>Sim</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="campo-grupo-evento" class="form-field form-campo-largo evento-grupo"
+                     {%- if in_group != '1' %} hidden{% endif %}>
+                    <label for="event_group_id">Grupo de eventos</label>
+                    <div class="select-shell">
+                        <select class="form-control" id="event_group_id" name="event_group_id">
+                            <option value="">Selecione o grupo</option>
+                            {% for group in event_groups %}
+                            <option value="{{ group.id }}"
+                                    {%- if event_group_id == group.id | string %} selected{% endif %}>{{ group.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% if not event_groups %}
+                    <p class="equipe-status">Nenhum grupo cadastrado. Um administrador pode cadastrá-lo em Cadastro &gt; Evento &gt; Grupo de eventos.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </fieldset>
+
+        <fieldset class="wf-panel"{% if read_only %} disabled{% endif %}>
+            <legend>Período e local</legend>
+            <div class="form-grade">
+                <div class="form-field">
+                    <label for="start_date">Data de início</label>
+                    <input id="start_date" name="start_date" class="form-control"
+                           type="date" value="{{ start_date or '' }}" required>
+                </div>
+
+                <div class="form-field">
+                    <label for="end_date">Data de fim</label>
+                    <input id="end_date" name="end_date" class="form-control"
+                           type="date" value="{{ end_date or '' }}" required>
+                </div>
+
+                <div class="form-field">
+                    <label for="latitude">Latitude</label>
+                    <input id="latitude" name="latitude" class="form-control" type="number"
+                           min="-90" max="90" step="0.000001" value="{{ latitude or '' }}" required>
+                </div>
+
+                <div class="form-field">
+                    <label for="longitude">Longitude</label>
+                    <input id="longitude" name="longitude" class="form-control" type="number"
+                           min="-180" max="180" step="0.000001" value="{{ longitude or '' }}" required>
+                </div>
+
+                <div class="form-field form-campo-largo">
+                    <label for="municipio-evento">Município</label>
+                    <div class="form-campo-com-icone">
+                        <input id="municipio-evento" class="form-control" type="text" readonly
+                               placeholder="Informe as coordenadas" value="{{ municipality or '' }}"
+                               aria-describedby="municipio-evento-status"
+                               data-consulta-url="{{ municipality_lookup_url }}">
+                        <button type="button" id="abrir-mapa-evento" class="form-campo-acao mapa-acao"
+                                data-mapa-latitude="latitude" data-mapa-longitude="longitude"
+                                data-mapa-titulo="Local do evento"
+                                aria-haspopup="dialog" aria-label="Selecionar no mapa" title="Selecionar no mapa">
+                            <span aria-hidden="true"></span>
+                        </button>
+                    </div>
+                    <p id="municipio-evento-status" role="status"></p>
+                </div>
+            </div>
+        </fieldset>
+    </div>
+
+    <fieldset class="wf-panel equipe"{% if read_only %} disabled{% endif %}>
+        <legend>Equipe envolvida</legend>
+
+        <div class="equipe-colunas">
+            <div class="equipe-selecao">
+                <div class="form-field">
+                    <label for="responsible_fiscal_id">Fiscal responsável</label>
+                    <div class="select-shell">
+                        {# Sem name: o event.js envia a escolha nos campos ocultos da equipe. #}
+                        <select class="form-control" id="responsible_fiscal_id" required>
+                            <option value="">Selecione um fiscal</option>
+                            {# O responsável novo, se houver, é o escolhido: só uma opção fica marcada. #}
+                            {% for fiscal in fiscais %}
+                            <option value="{{ fiscal.ID_FISCAL }}"{% if not new_responsible_name and (fiscal.ID_FISCAL | string) == responsible_fiscal_id %} selected{% endif %}>
+                                {{ fiscal.NO_FISCAL }}
+                            </option>
+                            {% endfor %}
+                            {% if new_responsible_name %}
+                            <option value="novo:{{ new_responsible_name }}" data-novo selected>{{ new_responsible_name }} (novo)</option>
+                            {% endif %}
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-field equipe-busca">
+                    <label class="equipe-subtitulo" for="buscar-fiscal-evento">Buscar fiscal</label>
+                    <input id="buscar-fiscal-evento" class="form-control" type="search"
+                           autocomplete="off" placeholder="Digite o nome para adicionar"
+                           aria-controls="resultados-fiscais-evento">
+                    <p id="status-busca-fiscais" class="equipe-status" role="status"></p>
+                    <ul id="resultados-fiscais-evento" class="equipe-lista equipe-resultados" aria-label="Resultados da busca"></ul>
+                </div>
+            </div>
+
+            <div class="equipe-painel">
+                <h2 class="equipe-subtitulo">Fiscais na equipe<span id="equipe-fiscais-total"></span></h2>
+                <p id="equipe-evento-vazia" class="equipe-status">Nenhum fiscal adicionado.</p>
+                <ul id="equipe-fiscais-evento" class="equipe-lista" aria-label="Fiscais na equipe"></ul>
+                <div id="equipe-fiscais-valores">
+                    {% for fiscal in fiscais if (fiscal.ID_FISCAL | string) in (fiscal_ids or []) %}
+                    <input type="hidden" name="fiscal_ids" value="{{ fiscal.ID_FISCAL }}">
+                    {% endfor %}
+                    {% for name in new_fiscal_names or [] %}
+                    <input type="hidden" name="new_fiscal_names" value="{{ name }}">
+                    {% endfor %}
+                </div>
+                <p id="equipe-novos-aviso" class="equipe-novos-aviso" hidden>
+                    Fiscais marcados como <strong>Novo</strong> ainda não têm cadastro e serão cadastrados ao salvar o evento.
+                </p>
+                <p id="status-equipe-evento" class="equipe-status" role="status"></p>
+            </div>
+        </div>
+    </fieldset>
+
+    <fieldset class="wf-panel evento-observacoes"{% if read_only %} disabled{% endif %}>
+        <legend>Observações</legend>
+        <textarea class="form-control" id="notes" name="notes" aria-label="Observações"
+                  rows="3">{{ notes or '' }}</textarea>
+    </fieldset>
+
+    {# Só no cadastro: depois, os lotes são mantidos na página do evento, na Consulta. #}
+    {# Fica abaixo da grade: antes da equipe, tiraria dela o lugar à direita. #}
+    {% if mode == "cadastro" %}
+    {{ label_blocks(label_data or {}, url_for("preview_label"),
+                    "Podem ficar em branco e ser informadas depois, na consulta do evento.") }}
+    {% endif %}
+
+    {# O cadastro termina com Cancelar e Salvar. Na consulta, eles ficam no fim da #}
+    {# página, depois dos lotes (events/event_query_detail.html). #}
+    {% if mode == "cadastro" %}
+    <div class="acoes-pagina acoes">
+        <a class="btn btn-secondary" href="{{ url_for('index') }}">Cancelar</a>
+        <button type="submit" class="btn btn-primary">Salvar evento</button>
+    </div>
+    {% endif %}
+</form>
+
+{% if error %}
+{% set notice = {"kind": "falha", "title": failure_title, "text": error} %}
+{% include "layout/notice_dialog.html" %}
+{% endif %}
+
+{# Aberto por event-form-7.js quando a ação verificada já pertence a outro evento ativo. #}
+<dialog id="acao-cadastrada-evento" class="wf-panel aviso aviso-alerta"
+        aria-labelledby="titulo-acao-cadastrada-evento" aria-describedby="texto-acao-cadastrada-evento">
+    <form method="dialog">
+        <button class="aviso-fechar" aria-label="Fechar" title="Fechar"></button>
+    </form>
+    <span class="aviso-icone" aria-hidden="true"></span>
+    <h2 id="titulo-acao-cadastrada-evento">Ação já cadastrada</h2>
+    <p id="texto-acao-cadastrada-evento">
+        <span id="mensagem-acao-cadastrada-evento"></span>
+        Deseja abrir a consulta desse evento?
+    </p>
+    <form method="dialog" class="aviso-acoes">
+        <button class="btn btn-secondary">Voltar</button>
+        <a id="consultar-acao-cadastrada-evento" class="btn btn-primary" href="" autofocus>Consultar evento</a>
+    </form>
+</dialog>
+
+{# Aberto por event-form-7.js durante a consulta da ação: bloqueia o formulário até a resposta. #}
+{# Esc ou Cancelar interrompem a consulta. #}
+<dialog id="carregando-acao-evento" class="wf-panel aviso aviso-carregando"
+        aria-labelledby="titulo-carregando-acao-evento" aria-describedby="texto-carregando-acao-evento">
+    <span class="aviso-icone" aria-hidden="true"></span>
+    <h2 id="titulo-carregando-acao-evento">Consultando o eFiscaliza</h2>
+    <p id="texto-carregando-acao-evento">Buscando a ação e a equipe das atividades de inspeção…</p>
+    <div class="aviso-acoes">
+        <button type="button" id="cancelar-consulta-acao-evento" class="btn btn-secondary" autofocus>Cancelar</button>
+    </div>
+</dialog>
+
+<dialog id="confirmacao-evento" class="wf-panel dialogo-confirmacao"
+        aria-labelledby="titulo-confirmacao-evento" aria-describedby="descricao-confirmacao-evento">
+    <h2 id="titulo-confirmacao-evento" class="wf-panel-title">{{ confirmation_title }}</h2>
+    <p id="descricao-confirmacao-evento">Confira os dados e a equipe antes de confirmar.</p>
+
+    <dl class="evento-resumo">
+        <dt>Ação de fiscalização</dt><dd id="resumo-acao-evento"></dd>
+        <dt>Evento</dt><dd id="resumo-nome-evento"></dd>
+        <dt>Período</dt><dd id="resumo-periodo-evento"></dd>
+        <dt>Município</dt><dd id="resumo-municipio-evento" aria-live="polite"></dd>
+        <dt>Coordenadas</dt><dd id="resumo-coordenadas-evento"></dd>
+        <dt>Fiscal responsável</dt><dd id="resumo-responsavel-evento"></dd>
+        <dt>Demais fiscais</dt><dd id="resumo-equipe-evento"></dd>
+        <dt>Teste de etiquetagem</dt><dd id="resumo-teste-evento"></dd>
+        {% if mode == "cadastro" %}<dt>Etiquetas</dt><dd id="resumo-etiquetas-evento"></dd>{% endif %}
+        <dt>Observações</dt><dd id="resumo-observacao-evento"></dd>
+    </dl>
+
+    <div class="acoes-pagina acoes">
+        <button type="button" class="btn btn-secondary" id="voltar-revisao-evento" autofocus>
+            Voltar e editar
+        </button>
+        <button type="button" class="btn btn-primary" id="confirmar-cadastro-evento">
+            {{ confirmation_label }}
+        </button>
+    </div>
+</dialog>
+
+{# Mapa (componente compartilhado) e comportamento do formulário. #}
+{% include "layout/map_picker.html" %}
+{% if mode == "cadastro" %}
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-6.js') }}"></script>
+{% endif %}
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/event-form-7.js') }}"></script>

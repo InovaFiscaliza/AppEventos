@@ -11,19 +11,26 @@ from fastapi.testclient import TestClient
 from html_page import HtmlPage
 from psycopg import OperationalError
 
+from src.infra.file_store import FileStore
 from src.modules.events.event_access import EventAccess
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.models import EventPermissions
 from src.modules.tagging.models import (
+    MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENTS,
+    MAX_UPLOAD_BYTES,
+    AttachmentUpload,
     Entity,
     Responsible,
+    TaggingError,
     TaggingFiscal,
     TaggingFrequency,
     TaggingLabel,
 )
+from src.modules.tagging.tagging_attachments import TaggingAttachments
 from src.modules.tagging.tagging_handler import TaggingHandler
-from src.web.forms.tagging_form import label_ranges
-from src.web.rendering import _templates
+from src.web.layout.rendering import _templates
+from src.web.tagging.tagging_form import label_ranges
 
 FISCAL_ID = 42
 FORM_URL = "/cadastro/teste-e-etiquetagem"
@@ -314,6 +321,11 @@ def test_save_builds_record_and_keeps_entity(client: TestClient, saved: list) ->
     assert record.frequencies == (
         TaggingFrequency(Decimal("433.9251234"), Decimal("12.5"), 1),
     )
+    # A frequência leva o evento do teste: a FK composta recusa outro evento.
+    frequency_row = record.frequencies[0].columns(55, record.test.event_id)
+    assert frequency_row["ID_TESTE_ETIQUETAGEM"] == 55
+    assert frequency_row["ID_EVENTO"] == record.test.event_id
+    assert "ID_EMISSAO_SUSPEITA" not in frequency_row
     assert (record.test.quantity, record.test.type_approved) == (2, 1)
     # TX_OBSERVACAO é JSONB: o número de homologação fica separado do texto livre.
     assert record.test.observation().obj == {
@@ -855,6 +867,7 @@ def stored(monkeypatch: pytest.MonkeyPatch, saved: list) -> list:
         "update_test",
         lambda self, test_id, record: updates.append((test_id, record)) or True,
     )
+    monkeypatch.setattr(TaggingHandler, "list_attachments", lambda self, test_id: [])
     return updates
 
 
@@ -1108,7 +1121,7 @@ def test_form_sends_event_emissions_for_overlap_warning(
 
 def test_copa_mold_draws_code_color_and_number_slot() -> None:
     """Com sigla e cor, vale o molde da Copa; o não permitido é largo, em duas linhas."""
-    macro = _templates.env.get_template("forms/label_svg.html").module.label_svg
+    macro = _templates.env.get_template("events/label_svg.html").module.label_svg
 
     single = str(macro("RIO", "#FB7405", ""))
     assert 'viewBox="0 0 122 70"' in single and 'fill="#FB7405">RIO</text>' in single
@@ -1122,10 +1135,256 @@ def test_copa_mold_draws_code_color_and_number_slot() -> None:
 
 def test_label_without_code_is_generic() -> None:
     """Lote sem sigla usa a etiqueta genérica, sem a arte de nenhum evento."""
-    macro = _templates.env.get_template("forms/label_svg.html").module.label_svg
+    macro = _templates.env.get_template("events/label_svg.html").module.label_svg
 
     allowed = macro(None, None, "00731")
     assert ">PERMITIDO<" in allowed and "00731" in allowed
     assert "ANATEL" not in allowed
     assert ">NÃO PERMITIDO<" in macro(None, None, "00731", True)
     assert "ANATEL" in macro("RIO", "#FB7405", "00001")
+
+
+# --- Anexos ---
+
+PDF = b"%PDF-1.7 laudo"
+JPEG = b"\xff\xd8\xff\xe0 foto"
+
+
+def saved_attachment(attachment_id: int, name: str, reference: str) -> dict:
+    """Linha de TaggingHandler.list_attachments."""
+    return {
+        "ID_TESTE_ETIQUETAGEM_ANEXO": attachment_id,
+        "NO_ARQUIVO": name,
+        "DE_TIPO_CONTEUDO": "application/pdf",
+        "QT_TAMANHO_BYTES": 1536,
+        "TX_REFERENCIA_ARQUIVO": reference,
+        "DH_CRIACAO": datetime(2026, 6, 20, 22, 40, tzinfo=UTC),
+    }
+
+
+@pytest.fixture
+def attachment_dir(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Usa uma pasta temporária como pasta de anexos."""
+    monkeypatch.setattr("src.infra.file_store.ATTACHMENTS_DIR", tmp_path)
+    return tmp_path
+
+
+def files_in(folder) -> list:
+    """Arquivos gravados sob a pasta, em qualquer subpasta."""
+    return sorted(path for path in folder.rglob("*") if path.is_file())
+
+
+@pytest.mark.parametrize(
+    ("uploads", "kept", "message"),
+    [
+        ([AttachmentUpload("virus.exe", b"MZ")], 0, "não é de um tipo aceito"),
+        ([AttachmentUpload("vazio.pdf", b"")], 0, "está vazio"),
+        (
+            [AttachmentUpload("grande.pdf", PDF + b"0" * MAX_ATTACHMENT_BYTES)],
+            0,
+            "passa de 20 MB",
+        ),
+        ([AttachmentUpload("falso.pdf", JPEG)], 0, "não corresponde à extensão .pdf"),
+        ([AttachmentUpload("foto.jpg", JPEG)], MAX_ATTACHMENTS, "até 20 anexos"),
+        (
+            [
+                AttachmentUpload(f"{i}.pdf", PDF + b"0" * (MAX_UPLOAD_BYTES // 5))
+                for i in range(5)
+            ],
+            0,
+            "até 90 MB de anexos por vez",
+        ),
+    ],
+    ids=["tipo", "vazio", "grande", "conteudo", "quantidade", "envio"],
+)
+def test_attachment_rules_refuse(uploads: list, kept: int, message: str) -> None:
+    """Tipo, conteúdo, tamanho e quantidade fora das regras recusam o envio."""
+    with pytest.raises(TaggingError, match=message):
+        TaggingAttachments().validate(uploads, kept)
+
+
+def test_attachment_rules_accept_and_clean_name() -> None:
+    """Arquivos aceitos ficam com o nome sem caminho e sem controle, com a extensão."""
+    long_name = "a" * 300 + ".JPG"
+    files = TaggingAttachments().validate(
+        [
+            AttachmentUpload("C:\\Fotos\\cabine\x07.png", b"\x89PNG\r\n\x1a\n img"),
+            AttachmentUpload(long_name, JPEG),
+        ],
+        kept=MAX_ATTACHMENTS - 2,
+    )
+    (first, first_suffix, _), (name, suffix, _) = files
+    assert (first, first_suffix) == ("cabine.png", ".png")
+    assert len(name) == 255 and name.endswith(".JPG") and suffix == ".jpg"
+
+
+def test_file_store_keeps_files_inside_root(tmp_path) -> None:
+    """A referência gerada fica sob a raiz; uma que saia dela é recusada."""
+    store = FileStore(tmp_path)
+    reference = store.save("teste-etiquetagem/2026/12", PDF, ".pdf")
+
+    assert store.path(reference).read_bytes() == PDF
+    assert files_in(tmp_path) == [store.path(reference)]
+    with pytest.raises(ValueError):
+        store.path("../fora.pdf")
+    store.delete([reference, "../fora.pdf"])
+    assert files_in(tmp_path) == []
+
+
+def test_removed_attachments_must_belong_to_test() -> None:
+    """Só os anexos do próprio teste podem ser marcados para exclusão."""
+    assert TaggingAttachments.parse_removed(["2", "2"], {1, 2}) == (2,)
+    with pytest.raises(TaggingError, match="não existe mais"):
+        TaggingAttachments.parse_removed(["7"], {1, 2})
+
+
+def test_save_stores_attachments(
+    client: TestClient, saved: list, attachment_dir
+) -> None:
+    """Os arquivos vão para a pasta de anexos e o registro leva nome, tipo e tamanho."""
+    select_event(client)
+    response = client.post(
+        FORM_URL,
+        data=VALID_FORM,
+        files=[
+            ("attachments", ("laudo.pdf", PDF, "text/html")),
+            ("attachments", ("foto.jpeg", JPEG, "image/jpeg")),
+        ],
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    (record,) = saved
+    kinds = [
+        (item.file_name, item.content_type, item.size) for item in record.attachments
+    ]
+    # O tipo gravado vem da extensão conferida, não do que o navegador informou.
+    assert kinds == [
+        ("laudo.pdf", "application/pdf", len(PDF)),
+        ("foto.jpeg", "image/jpeg", len(JPEG)),
+    ]
+    stored_files = [attachment_dir / item.reference for item in record.attachments]
+    assert [path.read_bytes() for path in stored_files] == [PDF, JPEG]
+    # NO_PATH leva o caminho absoluto do arquivo gravado.
+    paths = [item.columns(99)["NO_PATH"] for item in record.attachments]
+    assert paths == [str(path) for path in stored_files]
+
+
+def test_refused_attachment_asks_to_choose_again(
+    client: TestClient, saved: list, attachment_dir
+) -> None:
+    """Com um anexo recusado, nada é gravado e a página pede para escolher de novo."""
+    select_event(client)
+    response = client.post(
+        FORM_URL,
+        data=VALID_FORM,
+        files=[
+            ("attachments", ("laudo.pdf", PDF, "application/pdf")),
+            ("attachments", ("planilha.exe", b"MZ", "application/octet-stream")),
+        ],
+    )
+
+    assert response.status_code == 400
+    page = HtmlPage(response.text)
+    assert "O arquivo planilha.exe não é de um tipo aceito" in page.text
+    assert "Os 2 arquivos escolhidos não foram gravados" in page.text
+    assert saved == [] and files_in(attachment_dir) == []
+
+
+def test_database_failure_discards_stored_attachments(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, saved: list, attachment_dir
+) -> None:
+    """Se o banco recusar o teste, os arquivos já gravados são apagados."""
+
+    def fail(self, record):
+        assert files_in(attachment_dir)  # Os arquivos já estavam na pasta.
+        raise OperationalError("indisponível")
+
+    monkeypatch.setattr(TaggingHandler, "insert_test", fail)
+    select_event(client)
+    response = client.post(
+        FORM_URL,
+        data=VALID_FORM,
+        files=[("attachments", ("laudo.pdf", PDF, "application/pdf"))],
+    )
+
+    assert response.status_code == 503
+    assert files_in(attachment_dir) == []
+
+
+@pytest.fixture
+def with_attachments(
+    monkeypatch: pytest.MonkeyPatch, stored: list, attachment_dir
+) -> list:
+    """Dá ao teste 99 dois anexos gravados, com os arquivos na pasta."""
+    store = FileStore()
+    rows = [
+        saved_attachment(
+            1, "laudo.pdf", store.save("teste-etiquetagem/2026/06", PDF, ".pdf")
+        ),
+        saved_attachment(
+            2, "manual.pdf", store.save("teste-etiquetagem/2026/06", PDF, ".pdf")
+        ),
+    ]
+    monkeypatch.setattr(
+        TaggingHandler,
+        "get_test",
+        lambda self, test_id: {**STORED_TEST, "ANEXOS": rows},
+    )
+    monkeypatch.setattr(TaggingHandler, "list_attachments", lambda self, test_id: rows)
+    monkeypatch.setattr(
+        TaggingHandler,
+        "get_attachment",
+        lambda self, test_id, attachment_id: next(
+            (
+                {**row, "ID_EVENTO": 5}
+                for row in rows
+                if test_id == 99 and row["ID_TESTE_ETIQUETAGEM_ANEXO"] == attachment_id
+            ),
+            None,
+        ),
+    )
+    return rows
+
+
+def test_query_detail_lists_attachments_and_serves_them(
+    client: TestClient, with_attachments: list
+) -> None:
+    """O teste mostra os anexos; o link abre o PDF no navegador com o nome original."""
+    select_event(client)
+    url = "/consulta/teste-e-etiquetagem/99"
+    page = HtmlPage(client.get(url).text)
+    assert "laudo.pdf" in page.text and "2 KB · 20/06/2026 19:40" in page.text
+    assert f"{url}/anexos/1" in page.links
+
+    response = client.get(f"{url}/anexos/1")
+    assert response.status_code == 200 and response.content == PDF
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"] == 'inline; filename="laudo.pdf"'
+    assert response.headers["x-content-type-options"] == "nosniff"
+    # Anexo de outro teste, ou inexistente, não é entregue.
+    assert client.get("/consulta/teste-e-etiquetagem/98/anexos/1").status_code == 404
+    assert client.get(f"{url}/anexos/3").status_code == 404
+
+
+def test_query_edit_removes_marked_attachments_after_saving(
+    client: TestClient, stored: list, with_attachments: list, attachment_dir
+) -> None:
+    """O anexo marcado sai do banco e da pasta; o novo se soma aos que ficam."""
+    select_event(client)
+    form = {**VALID_FORM, "entity_id": "3", "quantity": "1", "labels": ["00009"]}
+    response = client.post(
+        "/consulta/teste-e-etiquetagem/99",
+        data={**form, "removed_attachment_ids": ["1"]},
+        files=[("attachments", ("foto.jpg", JPEG, "image/jpeg"))],
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    ((_, record),) = stored
+    assert record.removed_attachment_ids == (1,)
+    assert [item.file_name for item in record.attachments] == ["foto.jpg"]
+    kept = attachment_dir / with_attachments[1]["TX_REFERENCIA_ARQUIVO"]
+    assert sorted(files_in(attachment_dir)) == sorted(
+        [kept, attachment_dir / record.attachments[0].reference]
+    )
