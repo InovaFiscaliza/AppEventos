@@ -3,10 +3,10 @@
  * e correção pelo ✎), etiquetas,
  * homologação, tipo de equipamento "Outros", emissões de RF e anexos. Entidade pessoa
  * física é a própria responsável: o painel de responsáveis some e o contato
- * (own_email, own_phone) fica no painel da entidade.
+ * (own_email, own_phone_code) fica no painel da entidade.
  *
  * Cada item das listas leva inputs hidden com os nomes que o servidor lê
- * (fiscal_ids, responsible_*, labels, frequencies, bandwidths,
+ * (fiscal_ids, responsible_*, label_codes, frequencies_mhz, bandwidths_khz,
  * application_type_ids). O servidor
  * desenha os itens já enviados quando o formulário volta com erro; por isso a
  * remoção usa delegação de eventos. Os textos entram por textContent, nunca como HTML.
@@ -328,7 +328,7 @@
         Object.keys(entityInputs).forEach(function (key) {
             entityInputs[key].value = entity ? entity[key] : "";
         });
-        entityFields.querySelectorAll('input[name="entity_profile"]').forEach(function (radio) {
+        entityFields.querySelectorAll('input[name="entity_profile_code"]').forEach(function (radio) {
             radio.checked = Boolean(entity) && radio.value === entity.profile;
         });
         // Campo desabilitado não é enviado: o servidor usa só o entity_id.
@@ -487,11 +487,11 @@
                 hiddenInput("responsible_names", person.name),
             ]),
             cell(documentText(person.document, person.foreign), [
-                hiddenInput("responsible_documents", person.document),
-                hiddenInput("responsible_foreign", person.foreign ? "1" : "0"),
+                hiddenInput("responsible_document_codes", person.document),
+                hiddenInput("responsible_is_foreign", person.foreign ? "1" : "0"),
             ]),
             cell(person.email, [hiddenInput("responsible_emails", person.email)]),
-            cell(person.phone, [hiddenInput("responsible_phones", person.phone)]),
+            cell(person.phone, [hiddenInput("responsible_phone_codes", person.phone)]),
             actions,
         );
         return row;
@@ -510,10 +510,10 @@
         return {
             id: value("responsible_ids"),
             name: value("responsible_names"),
-            document: value("responsible_documents"),
-            foreign: value("responsible_foreign") === "1",
+            document: value("responsible_document_codes"),
+            foreign: value("responsible_is_foreign") === "1",
             email: value("responsible_emails"),
-            phone: value("responsible_phones"),
+            phone: value("responsible_phone_codes"),
         };
     }
 
@@ -724,7 +724,7 @@
      * ser corrigido. O servidor ignora as listas responsible_* de pessoa física.
      */
     function refreshProfile() {
-        const profile = entityFields.querySelector('input[name="entity_profile"]:checked');
+        const profile = entityFields.querySelector('input[name="entity_profile_code"]:checked');
         const code = profile ? profile.value : "";
         const isPerson = code === "PF";
         entityDocumentLabel.textContent = ENTITY_DOCUMENT_LABELS[code] || "Documento";
@@ -778,7 +778,7 @@
 
     // --- Etiquetas ---
     // Cadastradas por faixa: a primeira, como impressa, e quantas seguem dela. Cada
-    // faixa vira um chip com um input hidden "labels" por etiqueta, mantendo os
+    // faixa vira um chip com um input hidden "label_codes" por etiqueta, mantendo os
     // zeros à esquerda da primeira (00009 + 3 = 00009, 00010, 00011). Várias
     // faixas podem somar a quantidade de equipamentos (ex.: 00001 + 10 e 00031 + 10).
     const labelInput = document.getElementById("etiqueta-numero");
@@ -788,7 +788,7 @@
     const labelCounter = document.getElementById("etiquetas-contagem");
     const labelError = document.getElementById("etiqueta-erro");
     const labelRangeHint = document.getElementById("etiqueta-faixa");
-    const permissionRadios = Array.from(form.querySelectorAll('input[name="permission"]'));
+    const permissionRadios = Array.from(form.querySelectorAll('input[name="permission_code"]'));
     // A quantidade da faixa sugere o que falta, até o fiscal digitar outra.
     let labelCountTyped = false;
 
@@ -824,7 +824,7 @@
         labelRangeHint.textContent = "Faixa aceita: " + ranges.map(function (range) {
             return range[0] + " a " + range[1];
         }).join("; ") + ".";
-        const outside = Array.from(labelList.querySelectorAll('input[name="labels"]'), function (input) {
+        const outside = Array.from(labelList.querySelectorAll('input[name="label_codes"]'), function (input) {
             return input.value;
         }).filter(function (code) { return !inRanges(ranges, Number(code)); });
         labelError.textContent = outside.length
@@ -835,7 +835,7 @@
 
     /** @returns {number} Etiquetas já na lista. */
     function labelTotal() {
-        return labelList.querySelectorAll('input[name="labels"]').length;
+        return labelList.querySelectorAll('input[name="label_codes"]').length;
     }
 
     /** @returns {number} Quantidade de equipamentos informada, ou 0. */
@@ -888,7 +888,7 @@
                     + " para os " + expectedLabels() + " equipamentos."
                 : "Já há uma etiqueta para cada equipamento.";
         }
-        const used = new Set(Array.from(labelList.querySelectorAll('input[name="labels"]'), function (input) {
+        const used = new Set(Array.from(labelList.querySelectorAll('input[name="label_codes"]'), function (input) {
             return Number(input.value);
         }));
         const repeated = labelRange(first, count).find(function (code) {
@@ -950,10 +950,10 @@
 
     /**
      * Acrescenta os desenhos ao item de uma faixa da lista.
-     * @param {HTMLLIElement} item Item com os inputs hidden "labels".
+     * @param {HTMLLIElement} item Item com os inputs hidden "label_codes".
      */
     function drawItem(item) {
-        const inputs = item.querySelectorAll('input[name="labels"]');
+        const inputs = item.querySelectorAll('input[name="label_codes"]');
         const box = document.createElement("div");
         box.className = "teste-etiqueta-desenhos";
         drawRange(box, inputs[0].value, inputs[inputs.length - 1].value);
@@ -976,7 +976,7 @@
         span.textContent = text;
         item.append(span);
         codes.forEach(function (code) {
-            item.append(hiddenInput("labels", code));
+            item.append(hiddenInput("label_codes", code));
         });
         item.append(removeButton("Remover etiquetas " + text));
         drawItem(item);
@@ -1008,10 +1008,10 @@
     /**
      * Consulta no servidor se alguma etiqueta da faixa já está em outro teste.
      * Se a consulta falhar, a faixa fica como está: o servidor recusa ao gravar.
-     * @param {HTMLLIElement} item Chip da faixa, com os inputs hidden "labels".
+     * @param {HTMLLIElement} item Chip da faixa, com os inputs hidden "label_codes".
      */
     function checkUsedLabels(item) {
-        const codes = Array.from(item.querySelectorAll('input[name="labels"]'), function (input) {
+        const codes = Array.from(item.querySelectorAll('input[name="label_codes"]'), function (input) {
             return input.value;
         });
         if (!codes.length || !/^[0-9]+$/.test(codes[0])) {
@@ -1118,7 +1118,7 @@
     const approvalInput = document.getElementById("homologacao-numero");
     const approvalLine = document.getElementById("observacao-homologacao");
     const approvalLineNumber = document.getElementById("observacao-homologacao-numero");
-    const approvalRadios = Array.from(form.querySelectorAll('input[name="type_approved"]'));
+    const approvalRadios = Array.from(form.querySelectorAll('input[name="is_equipment_approved"]'));
 
     /** Mostra o campo com "Sim" e espelha o número nas observações. */
     function refreshApproval() {
@@ -1224,8 +1224,8 @@
         const rows = Array.from(emissionList.querySelectorAll("tr[data-emissao]"));
         const ranges = rows.map(function (row) {
             return occupiedRange(
-                row.querySelector('input[name="frequencies"]').value,
-                row.querySelector('input[name="bandwidths"]').value
+                row.querySelector('input[name="frequencies_mhz"]').value,
+                row.querySelector('input[name="bandwidths_khz"]').value
             );
         });
         rows.forEach(function (row, index) {
@@ -1304,8 +1304,8 @@
         }
         // Cada célula: texto exibido, nome do input hidden e valor enviado.
         const cells = [
-            [frequency.value, "frequencies", frequency.value],
-            [bandwidthValue(), "bandwidths", bandwidthValue()],
+            [frequency.value, "frequencies_mhz", frequency.value],
+            [bandwidthValue(), "bandwidths_khz", bandwidthValue()],
             [selectedText(applicationType), "application_type_ids", applicationType.value],
         ];
         const row = document.createElement("tr");

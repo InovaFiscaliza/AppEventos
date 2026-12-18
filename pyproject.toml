@@ -21,6 +21,7 @@ dev = [
     "debugpy>=1.8",
     "httpx>=0.28,<1",
     "pytest>=8,<10",
+    "pytest-playwright>=0.10.0",
 ]
 
 [tool.pytest.ini_options]

@@ -9,7 +9,7 @@ from psycopg.errors import UniqueViolation
 
 from src.modules.events.event_group_registration import EventGroupRegistration
 from src.modules.events.event_handler import EventHandler
-from src.modules.events.models import EventGroup, EventGroupEditData, RegistrationError
+from src.modules.events.models import EventError, EventGroup, EventGroupEditData
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
 from src.modules.tagging.models import (
     BatchOverlapError,
@@ -31,12 +31,12 @@ def edit(*rows: tuple, **fields: object) -> EventGroupEditData:
     """
     values = {
         "name": "Copa do Mundo",
-        "labeling_test": "1",
+        "has_labeling_test": "1",
         "batch_ids": [str(row[0]) for row in rows],
-        "batch_codes": [row[1] for row in rows],
-        "batch_firsts": [row[2] for row in rows],
-        "batch_lasts": [row[3] for row in rows],
-        "batch_events": [row[4] for row in rows],
+        "batch_acronyms": [row[1] for row in rows],
+        "batch_initial_numbers": [row[2] for row in rows],
+        "batch_final_numbers": [row[3] for row in rows],
+        "batch_event_ids": [row[4] for row in rows],
     }
     return EventGroupEditData(**{**values, **fields})
 
@@ -74,7 +74,7 @@ def saved_changes(update: Mock) -> LabelBatchChanges:
 def test_unchanged_page_only_saves_name(handlers: Mock) -> None:
     """Sem mudança nas faixas, só o grupo é gravado; o nome é normalizado."""
     group = EventGroupRegistration().update(
-        3, edit(*UNCHANGED, name="  Copa  do Mundo ", labeling_test="0")
+        3, edit(*UNCHANGED, name="  Copa  do Mundo ", has_labeling_test="0")
     )
 
     assert group == EventGroup(3, "Copa do Mundo", False)
@@ -93,7 +93,10 @@ def test_changed_ranges_seats_and_deletions(handlers: Mock) -> None:
     EventGroupRegistration().update(3, data)
 
     changes = saved_changes(handlers)
-    assert [(b.id, b.code, b.first, b.last, b.event_id) for b in changes.updated] == [
+    assert [
+        (b.id, b.acronym, b.initial_number, b.final_number, b.event_id)
+        for b in changes.updated
+    ] == [
         (1, "SAL", 1, 600, None),
         (2, "REC", 700, 1000, 6),
     ]
@@ -101,7 +104,7 @@ def test_changed_ranges_seats_and_deletions(handlers: Mock) -> None:
 
 
 @pytest.mark.parametrize(
-    ("scope", "seat_event", "event_id", "permission"),
+    ("scope", "seat_event_id", "event_id", "permission"),
     [
         ("all", "", None, "TODOS"),
         ("forbidden", "", None, "NAO_PERMITIDO"),
@@ -111,22 +114,27 @@ def test_changed_ranges_seats_and_deletions(handlers: Mock) -> None:
     ],
 )
 def test_new_batches_come_with_the_edit(
-    handlers: Mock, scope: str, seat_event: str, event_id, permission: str
+    handlers: Mock, scope: str, seat_event_id: str, event_id, permission: str
 ) -> None:
     """O Novo lote do formulário é gravado junto, no evento escolhido."""
     data = edit(
         *UNCHANGED,
         scope=scope,
-        seat_event=seat_event,
-        label_codes=["BHZ"],
-        label_firsts=["02001"],
-        label_lasts=["04000"],
+        seat_event_id=seat_event_id,
+        label_acronyms=["BHZ"],
+        label_initial_numbers=["02001"],
+        label_final_numbers=["04000"],
     )
 
     EventGroupRegistration().update(3, data)
 
     (added,) = saved_changes(handlers).added
-    assert (added.group_id, added.event_id, added.permission, added.code) == (
+    assert (
+        added.event_group_id,
+        added.event_id,
+        added.permission_code,
+        added.acronym,
+    ) == (
         3,
         event_id,
         permission,
@@ -150,15 +158,23 @@ def test_case_change_of_own_name_is_accepted(
     ("data", "message"),
     [
         (edit(*UNCHANGED, name=" "), "Informe o nome"),
-        (edit(*UNCHANGED, labeling_test="x"), "teste de etiquetagem"),
+        (edit(*UNCHANGED, has_labeling_test="x"), "teste de etiquetagem"),
         (edit((1, "SAL", "9", "1", "5")), "vem antes da primeira"),
         (edit((1, "SAL", "1", "500", "8")), "Escolha um evento ativo do grupo"),
         (edit((9, "X", "1", "2", "")), "O grupo mudou"),
         (edit(*UNCHANGED, deleted_batch_ids=["7"]), "O grupo mudou"),
-        (edit(*UNCHANGED, batch_events=[""]), "chegaram incompletas"),
-        (edit(*UNCHANGED, scope="event", label_firsts=["1"]), "onde o lote vale"),
+        (edit(*UNCHANGED, batch_event_ids=[""]), "chegaram incompletas"),
         (
-            edit(*UNCHANGED, scope="regional", seat_event="8", label_firsts=["1"]),
+            edit(*UNCHANGED, scope="event", label_initial_numbers=["1"]),
+            "onde o lote vale",
+        ),
+        (
+            edit(
+                *UNCHANGED,
+                scope="regional",
+                seat_event_id="8",
+                label_initial_numbers=["1"],
+            ),
             "Escolha um evento ativo do grupo para o lote regional",
         ),
     ],
@@ -167,7 +183,7 @@ def test_invalid_edit_is_refused(
     handlers: Mock, data: EventGroupEditData, message: str
 ) -> None:
     """Campo inválido ou lista que não corresponde ao grupo não grava nada."""
-    with pytest.raises(RegistrationError, match=message):
+    with pytest.raises(EventError, match=message):
         EventGroupRegistration().update(3, data)
     handlers.assert_not_called()
 
@@ -179,7 +195,7 @@ def test_name_of_other_group_is_refused(
     other = EventGroup(4, "Copa do Mundo")
     monkeypatch.setattr(EventHandler, "find_event_group", lambda *_: other)
 
-    with pytest.raises(RegistrationError, match='Já existe o grupo "Copa do Mundo".'):
+    with pytest.raises(EventError, match='Já existe o grupo "Copa do Mundo".'):
         EventGroupRegistration().update(3, edit(*UNCHANGED))
     handlers.assert_not_called()
 
@@ -203,7 +219,7 @@ def test_write_refusals(
     else:
         handlers.return_value = result
 
-    with pytest.raises(RegistrationError, match=message) as error:
+    with pytest.raises(EventError, match=message) as error:
         EventGroupRegistration().update(3, edit(*UNCHANGED))
     assert error.value.unavailable is unavailable
 
@@ -297,7 +313,7 @@ def changed(batch: LabelBatch, **values: object) -> LabelBatch:
 def test_prefix_of_used_batch_can_be_corrected(fake) -> None:
     """O prefixo muda mesmo com etiquetas usadas: os números continuam."""
     db = fake({1: ["00015"]})
-    changes = LabelBatchChanges(updated=[changed(SEAT, code="SSA")])
+    changes = LabelBatchChanges(updated=[changed(SEAT, acronym="SSA")])
 
     assert EventHandler().update_event_group(EventGroup(3, "Copa", True), changes)
     assert db.rows[1]["SG_LOTE"] == "SSA"
@@ -306,7 +322,7 @@ def test_prefix_of_used_batch_can_be_corrected(fake) -> None:
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        (LabelBatchChanges(updated=[changed(SEAT, first=20)]), "como a 00015"),
+        (LabelBatchChanges(updated=[changed(SEAT, initial_number=20)]), "como a 00015"),
         (LabelBatchChanges(updated=[changed(SEAT, event_id=None)]), "mudar de evento"),
         (LabelBatchChanges(deleted_ids=[1]), "não pode ser excluído"),
     ],
@@ -327,8 +343,8 @@ def test_ranges_may_swap_numbers(fake) -> None:
     db = fake()
     changes = LabelBatchChanges(
         updated=[
-            changed(SEAT, first=501, last=1000),
-            changed(WAITING, first=1, last=500),
+            changed(SEAT, initial_number=501, final_number=1000),
+            changed(WAITING, initial_number=1, final_number=500),
         ]
     )
 
@@ -339,7 +355,7 @@ def test_ranges_may_swap_numbers(fake) -> None:
 def test_overlap_after_the_edit_is_refused(fake) -> None:
     """A faixa que invade a de outro lote do grupo é recusada."""
     fake()
-    changes = LabelBatchChanges(updated=[changed(SEAT, last=17500)])
+    changes = LabelBatchChanges(updated=[changed(SEAT, final_number=17500)])
 
     with pytest.raises(BatchOverlapError):
         EventHandler().update_event_group(EventGroup(3, "Copa", True), changes)

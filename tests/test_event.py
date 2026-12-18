@@ -98,7 +98,7 @@ def action(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         events_router.efiscaliza_api, "fetch_action", Mock(return_value=found)
     )
     return {
-        "action_code": "1",
+        "inspection_action_code": "1",
         "action_receipt": ActionReceipt().issue(1, "ACAO_2026_00001", FISCAL_ID),
     }
 
@@ -110,7 +110,7 @@ def test_new_event_form(client: TestClient) -> None:
     page = HtmlPage(response.text)
     assert response.status_code == 200
     # A ação de inspeção é obrigatória em todo evento.
-    required = {"name", "start_date", "end_date", "action_code"}
+    required = {"name", "start_date", "end_date", "inspection_action_code"}
     assert required | {"responsible_fiscal_id"} <= page.required
     assert page.options["responsible_fiscal_id"] == {
         "": "Selecione um fiscal",
@@ -189,7 +189,7 @@ def test_save_event_links_municipality_and_fiscal(
             "municipality": "3550308",
             "responsible_fiscal_id": "7",
             "fiscal_ids": ["8", "7", "8"],
-            "labeling_test": "1",
+            "has_labeling_test": "1",
             "notes": "Observação do evento.",
             **action,
         },
@@ -379,7 +379,7 @@ def test_lookup_and_save_validated_action(
         data={
             **REQUIRED,
             "name": "Evento com ação",
-            "action_code": "248368",
+            "inspection_action_code": "248368",
             "action_receipt": response.json()["receipt"],
             "responsible_fiscal_id": "7",
             "fiscal_ids": ["8"],
@@ -405,7 +405,7 @@ def team_action(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         events_router.efiscaliza_api, "fetch_action", Mock(return_value=found)
     )
     return {
-        "action_code": "1",
+        "inspection_action_code": "1",
         "action_receipt": ActionReceipt().issue(1, "ACAO_2026_00001", FISCAL_ID),
     }
 
@@ -506,13 +506,13 @@ def test_unknown_action_blocks_save(
         data={
             **REQUIRED,
             "name": "Evento de teste",
-            "action_code": "999",
+            "inspection_action_code": "999",
             "action_receipt": ActionReceipt().issue(999, "ACAO_REMOVIDA", FISCAL_ID),
         },
     )
 
     assert response.status_code == 400
-    assert HtmlPage(response.text).fields["action_code"] == ["999"]
+    assert HtmlPage(response.text).fields["inspection_action_code"] == ["999"]
     assert "Nenhuma ação de inspeção encontrada para esse código." in response.text
     connection.cursor.assert_not_called()
 
@@ -557,7 +557,7 @@ def test_code_without_receipt_blocks_save(
 
     response = client.post(
         "/eventos/novo",
-        data={**REQUIRED, "name": "Evento", "action_code": "222"},
+        data={**REQUIRED, "name": "Evento", "inspection_action_code": "222"},
     )
 
     assert response.status_code == 400
@@ -577,7 +577,7 @@ def test_error_in_other_field_keeps_looked_up_action(
         data={
             **REQUIRED,
             "name": " ",
-            "action_code": "222",
+            "inspection_action_code": "222",
             "action_receipt": receipt,
             "action_text": "valor do navegador",
         },
@@ -708,7 +708,8 @@ def test_event_without_action_is_not_saved(
 ) -> None:
     """Exige a ação de inspeção em todo evento."""
     response = client.post(
-        "/eventos/novo", data={**REQUIRED, "name": "Evento", "action_code": " "}
+        "/eventos/novo",
+        data={**REQUIRED, "name": "Evento", "inspection_action_code": " "},
     )
 
     assert response.status_code == 400
@@ -917,12 +918,12 @@ def test_event_outside_group_ignores_selected_group(
 MODEL = {"source": "design", "design": {"model": "top", "color": "#B3261E"}}
 # 1 a 500 e 731 permitidas; 900 a 950 de uso não permitido.
 RANGES = {
-    "label_codes": ["RIO", ""],
-    "label_firsts": ["00001", "731"],
-    "label_lasts": ["500", ""],
-    "forbidden_codes": [""],
-    "forbidden_firsts": ["900"],
-    "forbidden_lasts": ["950"],
+    "label_acronyms": ["RIO", ""],
+    "label_initial_numbers": ["00001", "731"],
+    "label_final_numbers": ["500", ""],
+    "forbidden_acronyms": [""],
+    "forbidden_initial_numbers": ["900"],
+    "forbidden_final_numbers": ["950"],
 }
 
 
@@ -953,7 +954,7 @@ def saved_batches(monkeypatch: pytest.MonkeyPatch) -> Mock:
                 LabelBatch(3, 42, "UM_LOCAL", 731, 731),
             ],
         ),
-        ({"labeling_test": "0"}, []),
+        ({"has_labeling_test": "0"}, []),
         ({key: [] for key in RANGES}, []),
     ],
 )
@@ -969,7 +970,7 @@ def test_save_event_with_label_numbers(
     data = {
         **REQUIRED,
         "name": "Evento",
-        "labeling_test": "1",
+        "has_labeling_test": "1",
         **RANGES,
         **action,
         **changes,
@@ -990,8 +991,12 @@ def test_label_model_waits_for_a_range(
     assert "Adicione uma faixa para escolher o modelo." in page.text
     assert "Etiquetas permitidas (opcional)" in page.text
 
-    ranges = {"label_codes": ["RIO"], "label_firsts": ["1"], "label_lasts": ["10"]}
-    data = {**REQUIRED, "name": " ", "labeling_test": "1", **ranges, **action}
+    ranges = {
+        "label_acronyms": ["RIO"],
+        "label_initial_numbers": ["1"],
+        "label_final_numbers": ["10"],
+    }
+    data = {**REQUIRED, "name": " ", "has_labeling_test": "1", **ranges, **action}
     page = HtmlPage(client.post("/eventos/novo", data=data).text)
     assert "label_identity" not in page.disabled_fields | page.hidden_fields
     assert "forbidden_identity" in page.disabled_fields
@@ -1000,16 +1005,16 @@ def test_label_model_waits_for_a_range(
 @pytest.mark.parametrize(
     ("numbers", "message"),
     [
-        ({"label_firsts": ["1", "x"]}, "só com números"),
-        ({"forbidden_firsts": ["500"]}, "00500 está em mais de uma faixa"),
+        ({"label_initial_numbers": ["1", "x"]}, "só com números"),
+        ({"forbidden_initial_numbers": ["500"]}, "00500 está em mais de uma faixa"),
         ({"forbidden_identity": "{}x"}, "valor inválido"),
         ({"label_identity": '{"source": "image"}'}, "Escolha o arquivo"),
         (
             {
                 "forbidden_identity": json.dumps(MODEL),
-                "forbidden_codes": [],
-                "forbidden_firsts": [],
-                "forbidden_lasts": [],
+                "forbidden_acronyms": [],
+                "forbidden_initial_numbers": [],
+                "forbidden_final_numbers": [],
             },
             "ao menos uma faixa",
         ),
@@ -1028,7 +1033,7 @@ def test_invalid_label_numbers_block_event(
         data={
             **REQUIRED,
             "name": "Evento",
-            "labeling_test": "1",
+            "has_labeling_test": "1",
             **RANGES,
             **numbers,
             **action,
@@ -1037,7 +1042,7 @@ def test_invalid_label_numbers_block_event(
 
     assert response.status_code == 400
     assert message in response.text
-    assert "RIO" in HtmlPage(response.text).fields["label_codes"]
+    assert "RIO" in HtmlPage(response.text).fields["label_acronyms"]
     connection.commit.assert_not_called()
 
 
@@ -1074,7 +1079,7 @@ def test_save_event_group(client: TestClient, connection: MagicMock) -> None:
     }
 
     response = client.post(
-        GROUP_URL, data={"name": "  Jogos   <Olímpicos> ", "labeling_test": "1"}
+        GROUP_URL, data={"name": "  Jogos   <Olímpicos> ", "has_labeling_test": "1"}
     )
 
     query, params = cursor.execute.call_args.args
@@ -1098,7 +1103,7 @@ def test_save_group_with_label_numbers(
     }
     data = {
         "name": "Copa",
-        "labeling_test": "1",
+        "has_labeling_test": "1",
         **RANGES,
         "label_identity": '{"source": "image"}',
         "forbidden_identity": json.dumps(MODEL),
@@ -1108,7 +1113,16 @@ def test_save_group_with_label_numbers(
     image = {"label_image": ("a.png", buffer.getvalue())}
     client.post(GROUP_URL, data=data, files=image)
     (batches,) = saved_batches.call_args.args
-    assert [(b.group_id, b.permission, b.first, b.last, b.code) for b in batches] == [
+    assert [
+        (
+            b.event_group_id,
+            b.permission_code,
+            b.initial_number,
+            b.final_number,
+            b.acronym,
+        )
+        for b in batches
+    ] == [
         (9, "TODOS", 1, 500, "RIO"),
         (9, "TODOS", 731, 731, None),
         (9, "NAO_PERMITIDO", 900, 950, None),
@@ -1123,14 +1137,14 @@ def test_save_group_with_label_numbers(
     assert response.status_code == 400
     assert "Escolha o arquivo" in response.text
     fields = HtmlPage(response.text).fields
-    assert fields["label_codes"] == ["RIO", ""]
+    assert fields["label_acronyms"] == ["RIO", ""]
     assert json.loads(fields["forbidden_identity"][0])["source"] == "design"
 
 
 LOCAL = {
-    "local_codes": ["SAL", "REC"],
-    "local_firsts": ["1001", "1001"],
-    "local_lasts": ["1500", "1500"],
+    "local_acronyms": ["SAL", "REC"],
+    "local_initial_numbers": ["1001", "1001"],
+    "local_final_numbers": ["1500", "1500"],
     "local_identity": json.dumps(
         {"source": "design", "design": {"model": "side", "color": "#F47B20"}}
     ),
@@ -1156,10 +1170,12 @@ def test_save_group_with_local_labels(
         "NO_GRUPO_EVENTO": "Copa",
         "IC_TESTE_ETIQUETAGEM": 1,
     }
-    client.post(GROUP_URL, data={"name": "Copa", "labeling_test": "1", **LOCAL})
+    client.post(GROUP_URL, data={"name": "Copa", "has_labeling_test": "1", **LOCAL})
 
     (batches,) = saved_batches.call_args.args
-    assert [(b.event_id, b.permission, b.first, b.code) for b in batches] == [
+    assert [
+        (b.event_id, b.permission_code, b.initial_number, b.acronym) for b in batches
+    ] == [
         (None, "UM_LOCAL", 1001, "SAL"),
         (None, "UM_LOCAL", 1001, "REC"),
     ]
@@ -1170,15 +1186,15 @@ def test_save_group_with_local_labels(
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"local_codes": ["", "REC"]}, "Informe o prefixo da sede"),
-        ({"local_firsts": ["400", "1001"]}, "está em mais de uma faixa"),
+        ({"local_acronyms": ["", "REC"]}, "Informe o prefixo da sede"),
+        ({"local_initial_numbers": ["400", "1001"]}, "está em mais de uma faixa"),
     ],
 )
 def test_invalid_local_labels(
     client: TestClient, saved_batches: Mock, changes: dict, message: str
 ) -> None:
     """Faixa local sem sede, ou que repete uma faixa geral, é recusada."""
-    data = {"name": "Copa", "labeling_test": "1", **RANGES, **LOCAL, **changes}
+    data = {"name": "Copa", "has_labeling_test": "1", **RANGES, **LOCAL, **changes}
 
     response = client.post(GROUP_URL, data=data)
 
@@ -1191,7 +1207,7 @@ def test_invalid_local_labels(
     [
         ({"name": "   "}, "Informe o nome"),
         ({"name": "x" * 201}, "até 200 caracteres"),
-        ({"name": "Copa", "labeling_test": "2"}, "Informe se o grupo possui teste"),
+        ({"name": "Copa", "has_labeling_test": "2"}, "Informe se o grupo possui teste"),
     ],
 )
 def test_invalid_group_is_not_saved(
@@ -1219,14 +1235,14 @@ def test_repeated_group_name_is_not_saved(
     ]
 
     response = client.post(
-        GROUP_URL, data={"name": "COPA DO MUNDO", "labeling_test": "1"}
+        GROUP_URL, data={"name": "COPA DO MUNDO", "has_labeling_test": "1"}
     )
 
     assert response.status_code == 400
     page = HtmlPage(response.text)
     assert 'Já existe o grupo "Copa do Mundo".' in page.text
     assert page.fields["name"] == ["COPA DO MUNDO"]
-    assert page.fields["labeling_test"] == ["1"]
+    assert page.fields["has_labeling_test"] == ["1"]
     queries = [item.args[0].as_string() for item in cursor.execute.call_args_list]
     assert not any("INSERT" in query for query in queries)
 

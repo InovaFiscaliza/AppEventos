@@ -91,12 +91,12 @@ def event_form_fields(event: DbRow) -> dict[str, object]:
         "longitude": _as_text(event["VR_LONGITUDE"]),
         "municipality": event["MUNICIPIO"],
         "responsible_fiscal_id": _as_text(event["ID_FISCAL_RESPONSAVEL"]),
-        "labeling_test": _as_text(event["IC_TESTE_ETIQUETAGEM"]),
+        "has_labeling_test": _as_text(event["IC_TESTE_ETIQUETAGEM"]),
         "in_group": "0" if event["ID_GRUPO_EVENTO"] is None else "1",
         "event_group_id": _as_text(event["ID_GRUPO_EVENTO"]),
         "notes": _as_text(event["TX_OBSERVACAO"]),
         "fiscal_ids": [str(fiscal) for fiscal in event["EQUIPE"]],
-        "action_code": _as_text(event["CO_ACAO_INSPECAO"]),
+        "inspection_action_code": _as_text(event["CO_ACAO_INSPECAO"]),
     }
 
 
@@ -132,7 +132,7 @@ def recover_action(data: EventFormData, fiscal_id: int) -> dict[str, str]:
         dict[str, str]: Comprovante e texto da ação. Ambos são vazios quando o
             comprovante não corresponde ao código.
     """
-    code = EventRegistration.parse_action_code(data.action_code)
+    code = EventRegistration.parse_action_code(data.inspection_action_code)
     text = ActionReceipt().read(data.action_receipt, code, fiscal_id) if code else None
     return {
         "action_receipt": data.action_receipt if text else "",

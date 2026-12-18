@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -12,7 +13,12 @@ from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from src.infra.db_handler import DbRow
 from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_handler import EventHandler
-from src.modules.events.models import MAX_NAME_LENGTH, EventFormData, RegistrationError
+from src.modules.events.models import (
+    MAX_NAME_LENGTH,
+    Event,
+    EventError,
+    EventFormData,
+)
 from src.modules.events.team_suggestion import TeamSuggestion
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.tagging.label_batch_builder import LabelBatchBuilder
@@ -162,7 +168,10 @@ class EventRegistration:
         Returns:
             bool: True quando o código é o mesmo.
         """
-        return self.parse_action_code(data.action_code) == current["CO_ACAO_INSPECAO"]
+        return (
+            self.parse_action_code(data.inspection_action_code)
+            == current["CO_ACAO_INSPECAO"]
+        )
 
     # --- Cadastro, edição e exclusão ---
 
@@ -180,22 +189,22 @@ class EventRegistration:
             int: Identificador do evento cadastrado.
 
         Raises:
-            RegistrationError: Se os dados forem inválidos ou uma dependência falhar.
+            EventError: Se os dados forem inválidos ou uma dependência falhar.
             psycopg.Error: Se a leitura do cadastro de municípios falhar.
             RuntimeError: Se a gravação não retornar o ID do evento.
         """
-        columns, team, new_team, municipality, action = self._validate(
+        event, team, new_team, municipality, action = self._validate(
             data, fiscal_id, None
         )
-        batches = self._validate_label_batches(data, images, columns, municipality)
+        batches = self._validate_label_batches(data, images, event, municipality)
         with self._translate_db_error(municipality):
-            self._insert_new_fiscais(columns, team, new_team)
+            event = self._insert_new_fiscais(event, team, new_team)
             with closing(EventHandler()) as handler:
                 try:
-                    event_id = handler.insert_event(columns, team, batches)
+                    event_id = handler.insert_event(event, team, batches)
                 except BatchOverlapError as error:
-                    raise RegistrationError(str(error), municipality) from error
-        self._complete_responsible(columns["ID_FISCAL_RESPONSAVEL"], action)
+                    raise EventError(str(error), municipality) from error
+        self._complete_responsible(event.responsible_fiscal_id, action)
         return event_id
 
     def update(self, current: DbRow, data: EventFormData, fiscal_id: int) -> None:
@@ -212,30 +221,30 @@ class EventRegistration:
             None.
 
         Raises:
-            RegistrationError: Se os dados forem inválidos, o evento não existir
+            EventError: Se os dados forem inválidos, o evento não existir
                 mais ou uma dependência falhar.
             psycopg.Error: Se a leitura do cadastro de municípios falhar.
         """
-        columns, team, new_team, municipality, action = self._validate(
+        event, team, new_team, municipality, action = self._validate(
             data, fiscal_id, current
         )
-        if columns["ID_GRUPO_EVENTO"] != current["ID_GRUPO_EVENTO"]:
+        if event.event_group_id != current["ID_GRUPO_EVENTO"]:
             # A numeração das etiquetas é única no grupo: trocar de grupo poderia
             # repetir números ou deixar etiquetas usadas sem lote válido.
             with closing(EventHandler()) as handler:
                 has_labels = handler.has_labels(int(current["ID_EVENTO"]))
             if has_labels:
-                raise RegistrationError(
+                raise EventError(
                     "O evento já tem lote ou etiquetas e não pode mudar de grupo.",
                     municipality,
                 )
         with self._translate_db_error(municipality):
-            self._insert_new_fiscais(columns, team, new_team)
+            event = self._insert_new_fiscais(event, team, new_team)
             with closing(EventHandler()) as handler:
-                found = handler.update_event(int(current["ID_EVENTO"]), columns, team)
+                found = handler.update_event(event, team)
         if not found:
-            raise RegistrationError("O evento não existe mais.", municipality)
-        self._complete_responsible(columns["ID_FISCAL_RESPONSAVEL"], action)
+            raise EventError("O evento não existe mais.", municipality)
+        self._complete_responsible(event.responsible_fiscal_id, action)
 
     def deactivate(self, event_id: int) -> None:
         """Exclui o evento sem apagá-lo: grava IC_ATIVO = 0.
@@ -251,13 +260,13 @@ class EventRegistration:
             None.
 
         Raises:
-            RegistrationError: Se o evento não existir ou já estiver excluído.
+            EventError: Se o evento não existir ou já estiver excluído.
             psycopg.Error: Se a gravação falhar.
         """
         with closing(EventHandler()) as handler:
             found = handler.deactivate_event(event_id)
         if not found:
-            raise RegistrationError("O evento não existe mais.")
+            raise EventError("O evento não existe mais.")
 
     def reactivate(self, event: DbRow) -> None:
         """Reativa um evento desativado, se a ação de inspeção estiver livre.
@@ -273,7 +282,7 @@ class EventRegistration:
             None.
 
         Raises:
-            RegistrationError: Se outro evento ativo usar a mesma ação ou se o
+            EventError: Se outro evento ativo usar a mesma ação ou se o
                 evento não existir mais ou já tiver sido reativado.
             psycopg.Error: Se a consulta ou a gravação falhar.
         """
@@ -281,24 +290,24 @@ class EventRegistration:
             event["CO_ACAO_INSPECAO"], event["ID_EVENTO"]
         )
         if message:
-            raise RegistrationError(f"{message} Desative-o antes de reativar este.")
+            raise EventError(f"{message} Desative-o antes de reativar este.")
         with self._translate_db_error(None), closing(EventHandler()) as handler:
             found = handler.reactivate_event(event["ID_EVENTO"])
         if not found:
-            raise RegistrationError("O evento não existe mais ou já foi reativado.")
+            raise EventError("O evento não existe mais ou já foi reativado.")
 
     # --- Validação ---
 
     def _validate(
         self, data: EventFormData, fiscal_id: int, current: DbRow | None
     ) -> tuple[
-        DbRow,
+        Event,
         set[int],
         tuple[str | None, list[str]],
         str | None,
         InspectionAction | None,
     ]:
-        """Aplica as regras comuns ao cadastro e à edição.
+        """Aplica as regras comuns ao cadastro e à edição e monta o evento.
 
         Args:
             data (EventFormData): Valores recebidos do formulário.
@@ -306,14 +315,14 @@ class EventRegistration:
             current (DbRow | None): Evento gravado, ou None em um novo cadastro.
 
         Returns:
-            tuple[DbRow, set[int], tuple[str | None, list[str]], str | None,
-                InspectionAction | None]: Colunas de TB_EVENTO, IDs da equipe
-                cadastrada, nomes do responsável e dos demais fiscais novos,
-                município para exibição e ação consultada agora no eFiscaliza
-                (None quando a edição conserva a ação gravada).
+            tuple[Event, set[int], tuple[str | None, list[str]], str | None,
+                InspectionAction | None]: Evento (com `id` na edição), IDs da
+                equipe cadastrada, nomes do responsável e dos demais fiscais
+                novos, município para exibição e ação consultada agora no
+                eFiscaliza (None quando a edição conserva a ação gravada).
 
         Raises:
-            RegistrationError: Se os dados forem inválidos ou uma consulta externa
+            EventError: Se os dados forem inválidos ou uma consulta externa
                 falhar.
             psycopg.Error: Se a leitura do cadastro de municípios falhar.
         """
@@ -326,21 +335,23 @@ class EventRegistration:
             data.new_responsible_name, data.new_fiscal_names, responsible
         )
         if responsible is None and new_team[0] is None:
-            raise RegistrationError("Selecione o fiscal responsável.")
-        labeling_test = self._validate_labeling_test(data.labeling_test)
+            raise EventError("Selecione o fiscal responsável.")
+        labeling_test = self._validate_labeling_test(data.has_labeling_test)
         group_id = self._validate_group(data.in_group, data.event_group_id)
 
         # As consultas externas só ocorrem depois que os campos locais são válidos.
-        location, municipality = self._locate_event(data, current)
+        latitude, longitude, municipality_code, municipality = self._locate_event(
+            data, current
+        )
         action = None
         if current and self.is_action_kept(data, current):
-            action_code, action_text = (
+            inspection_action_code, action_text = (
                 current["CO_ACAO_INSPECAO"],
                 current["TX_ACAO_INSPECAO"],
             )
         else:
-            action_code, action = self._validate_action(
-                data.action_code,
+            inspection_action_code, action = self._validate_action(
+                data.inspection_action_code,
                 data.action_receipt,
                 fiscal_id,
                 municipality,
@@ -349,19 +360,22 @@ class EventRegistration:
             action_text = action.identifier
         self._check_new_team(new_team, action, municipality)
 
-        columns = {
-            "NO_EVENTO": name,
-            "DT_INICIO": start,
-            "DT_FIM": end,
-            **location,
-            "ID_FISCAL_RESPONSAVEL": responsible,
-            "IC_TESTE_ETIQUETAGEM": labeling_test,
-            "TX_OBSERVACAO": data.notes or None,
-            "CO_ACAO_INSPECAO": action_code,
-            "TX_ACAO_INSPECAO": action_text,
-            "ID_GRUPO_EVENTO": group_id,
-        }
-        return columns, team, new_team, municipality, action
+        event = Event(
+            name=name,
+            start_date=start,
+            end_date=end,
+            latitude=latitude,
+            longitude=longitude,
+            municipality_ibge_code=municipality_code,
+            responsible_fiscal_id=responsible,
+            has_labeling_test=labeling_test == 1,
+            notes=data.notes or None,
+            inspection_action_code=inspection_action_code,
+            inspection_action=action_text,
+            event_group_id=group_id,
+            id=int(current["ID_EVENTO"]) if current else None,
+        )
+        return event, team, new_team, municipality, action
 
     @staticmethod
     def _validate_name(name: str) -> str:
@@ -374,13 +388,13 @@ class EventRegistration:
             str: Nome sem espaços nas extremidades.
 
         Raises:
-            RegistrationError: Se o nome estiver vazio ou for longo demais.
+            EventError: Se o nome estiver vazio ou for longo demais.
         """
         name = name.strip()
         if not name:
-            raise RegistrationError("Informe o nome do evento.")
+            raise EventError("Informe o nome do evento.")
         if len(name) > MAX_NAME_LENGTH:
-            raise RegistrationError(
+            raise EventError(
                 f"O nome do evento deve ter até {MAX_NAME_LENGTH} caracteres."
             )
         return name
@@ -396,16 +410,14 @@ class EventRegistration:
             tuple[date, date]: Datas de início e fim.
 
         Raises:
-            RegistrationError: Se faltar uma data, se uma for inválida ou se o fim
+            EventError: Se faltar uma data, se uma for inválida ou se o fim
                 preceder o início.
         """
         start_date, end_date = self._parse_date(start), self._parse_date(end)
         if start_date is None or end_date is None:
-            raise RegistrationError("Informe as datas de início e de fim.")
+            raise EventError("Informe as datas de início e de fim.")
         if end_date < start_date:
-            raise RegistrationError(
-                "A data de fim não pode ser anterior à data de início."
-            )
+            raise EventError("A data de fim não pode ser anterior à data de início.")
         return start_date, end_date
 
     @staticmethod
@@ -419,12 +431,12 @@ class EventRegistration:
             date | None: Data convertida ou None se o campo estiver vazio.
 
         Raises:
-            RegistrationError: Se o valor preenchido não for uma data válida.
+            EventError: Se o valor preenchido não for uma data válida.
         """
         try:
             return date.fromisoformat(value) if value else None
         except ValueError as error:
-            raise RegistrationError("Informe datas válidas.") from error
+            raise EventError("Informe datas válidas.") from error
 
     def _validate_team(
         self, responsible: str, fiscais: list[str]
@@ -440,7 +452,7 @@ class EventRegistration:
                 que o inclui.
 
         Raises:
-            RegistrationError: Se algum identificador for inválido.
+            EventError: Se algum identificador for inválido.
         """
         responsible_id = None
         if responsible:
@@ -471,11 +483,11 @@ class EventRegistration:
                 espaços extras, vazios ou repetições, nem o responsável.
 
         Raises:
-            RegistrationError: Se houver um responsável cadastrado e um novo.
+            EventError: Se houver um responsável cadastrado e um novo.
         """
         responsible_name = " ".join(responsible.split()) or None
         if responsible_name and responsible_id is not None:
-            raise RegistrationError("Selecione um só fiscal responsável.")
+            raise EventError("Selecione um só fiscal responsável.")
         names: dict[str, str] = {}
         for fiscal in fiscais:
             name = " ".join(fiscal.split())
@@ -497,14 +509,14 @@ class EventRegistration:
             int: Identificador positivo.
 
         Raises:
-            RegistrationError: Se o valor não for inteiro ou estiver fora do intervalo.
+            EventError: Se o valor não for inteiro ou estiver fora do intervalo.
         """
         try:
             identifier = int(value)
         except ValueError as error:
-            raise RegistrationError(message) from error
+            raise EventError(message) from error
         if not 1 <= identifier <= _MAX_INTEGER:
-            raise RegistrationError(message)
+            raise EventError(message)
         return identifier
 
     @staticmethod
@@ -518,17 +530,17 @@ class EventRegistration:
             int: 0 ou 1.
 
         Raises:
-            RegistrationError: Se o valor não for "0" nem "1".
+            EventError: Se o valor não for "0" nem "1".
         """
         if flag not in ("0", "1"):
-            raise RegistrationError("Informe se o evento possui teste de etiquetagem.")
+            raise EventError("Informe se o evento possui teste de etiquetagem.")
         return int(flag)
 
     @staticmethod
     def _validate_label_batches(
         data: EventFormData,
         images: Mapping[str, bytes],
-        columns: DbRow,
+        event: Event,
         municipality: str | None,
     ) -> list[LabelBatch]:
         """Monta os lotes de etiquetas de um evento novo.
@@ -540,7 +552,7 @@ class EventRegistration:
         Args:
             data (EventFormData): Valores recebidos do formulário.
             images (Mapping[str, bytes]): Arquivos das etiquetas, pelo campo.
-            columns (DbRow): Colunas já validadas de TB_EVENTO.
+            event (Event): Evento já validado.
             municipality (str | None): Município a reapresentar em caso de erro.
 
         Returns:
@@ -548,17 +560,17 @@ class EventRegistration:
                 Vazia se o evento não tiver teste de etiquetagem.
 
         Raises:
-            RegistrationError: Se uma faixa ou a aparência for inválida.
+            EventError: Se uma faixa ou a aparência for inválida.
         """
-        if not columns["IC_TESTE_ETIQUETAGEM"]:
+        if not event.has_labeling_test:
             return []
-        group_id = columns["ID_GRUPO_EVENTO"]
+        group_id = event.event_group_id
         try:
             return LabelBatchBuilder.build(
                 data, images, group_id, "event", has_forbidden=group_id is None
             )
         except TaggingError as error:
-            raise RegistrationError(str(error), municipality) from error
+            raise EventError(str(error), municipality) from error
 
     def _validate_group(self, in_group: str, group_id: str) -> int | None:
         """Valida se o evento faz parte de um grupo de eventos, e de qual.
@@ -574,19 +586,19 @@ class EventRegistration:
             int | None: ID_GRUPO_EVENTO, ou None para evento isolado.
 
         Raises:
-            RegistrationError: Se a resposta for inválida ou faltar o grupo.
+            EventError: Se a resposta for inválida ou faltar o grupo.
         """
         if in_group not in ("0", "1"):
-            raise RegistrationError("Informe se o evento faz parte de um grupo.")
+            raise EventError("Informe se o evento faz parte de um grupo.")
         if in_group == "0":
             return None
         if not group_id.strip():
-            raise RegistrationError("Selecione o grupo de eventos.")
+            raise EventError("Selecione o grupo de eventos.")
         return self._parse_id(group_id, "Selecione um grupo de eventos válido.")
 
     def _locate_event(
         self, data: EventFormData, current: DbRow | None
-    ) -> tuple[DbRow, str | None]:
+    ) -> tuple[Decimal, Decimal, int, str]:
         """Valida as coordenadas e identifica o município correspondente.
 
         Coordenadas iguais às gravadas conservam o município, sem nova consulta.
@@ -596,41 +608,43 @@ class EventRegistration:
             current (DbRow | None): Evento gravado, ou None em um novo cadastro.
 
         Returns:
-            tuple[DbRow, str | None]: Colunas de localização de TB_EVENTO e
-                município para exibição.
+            tuple[Decimal, Decimal, int, str]: Latitude, longitude,
+                CO_MUNICIPIO_IBGE e município para exibição.
 
         Raises:
-            RegistrationError: Se faltar uma coordenada, se elas forem inválidas, se
+            EventError: Se faltar uma coordenada, se elas forem inválidas, se
                 o município não for único ou se a consulta geográfica falhar.
             psycopg.Error: Se a leitura do cadastro de municípios falhar.
         """
         if not data.latitude or not data.longitude:
-            raise RegistrationError("Informe a latitude e a longitude.")
+            raise EventError("Informe a latitude e a longitude.")
 
-        point = {
-            "VR_LATITUDE": self._parse_coordinate(data.latitude, 90),
-            "VR_LONGITUDE": self._parse_coordinate(data.longitude, 180),
-        }
+        latitude = self._parse_coordinate(data.latitude, 90)
+        longitude = self._parse_coordinate(data.longitude, 180)
         if (
             current
             and current["MUNICIPIO"]
-            and all(current[column] == point[column] for column in point)
+            and (current["VR_LATITUDE"], current["VR_LONGITUDE"])
+            == (latitude, longitude)
         ):
-            return {**point, "CO_MUNICIPIO_IBGE": current["CO_MUNICIPIO_IBGE"]}, str(
-                current["MUNICIPIO"]
+            return (
+                latitude,
+                longitude,
+                current["CO_MUNICIPIO_IBGE"],
+                str(current["MUNICIPIO"]),
             )
 
         try:
-            municipality = self.identify_municipality(*map(float, point.values()))
+            municipality = self.identify_municipality(float(latitude), float(longitude))
         except RuntimeError as error:
             message = "Não foi possível consultar o município. Tente novamente."
-            raise RegistrationError(message, unavailable=True) from error
+            raise EventError(message, unavailable=True) from error
         if municipality is None:
-            raise RegistrationError(
+            raise EventError(
                 "Não foi possível identificar um município único para esse ponto."
             )
         name = f"{municipality['name']} ({municipality['state']})"
-        return {**point, "CO_MUNICIPIO_IBGE": municipality["code"]}, name
+        return latitude, longitude, int(municipality["code"]), name
 
     @staticmethod
     def _parse_coordinate(value: str, limit: int) -> Decimal:
@@ -644,14 +658,14 @@ class EventRegistration:
             Decimal: Coordenada com seis casas decimais.
 
         Raises:
-            RegistrationError: Se o valor não for numérico ou exceder o limite.
+            EventError: Se o valor não for numérico ou exceder o limite.
         """
         try:
             coordinate = Decimal(value)
         except InvalidOperation as error:
-            raise RegistrationError("Informe coordenadas válidas.") from error
+            raise EventError("Informe coordenadas válidas.") from error
         if not coordinate.is_finite() or abs(coordinate) > limit:
-            raise RegistrationError("Informe coordenadas válidas.")
+            raise EventError("Informe coordenadas válidas.")
         return coordinate.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
 
     def _validate_action(
@@ -675,39 +689,37 @@ class EventRegistration:
             tuple[int, InspectionAction]: Código e ação lida no eFiscaliza.
 
         Raises:
-            RegistrationError: Se o código faltar, for inválido, não corresponder à
+            EventError: Se o código faltar, for inválido, não corresponder à
                 ação consultada pelo fiscal, já pertencer a outro evento, a ação não
                 existir ou a consulta ao eFiscaliza falhar.
             psycopg.Error: Se a busca por outro evento com a mesma ação falhar.
         """
         if not code.strip():
-            raise RegistrationError(
-                "Informe o código da ação de inspeção.", municipality
-            )
-        action_code = self.parse_action_code(code)
-        if action_code is None:
-            raise RegistrationError("Informe um código de ação válido.", municipality)
-        if ActionReceipt().read(receipt, action_code, fiscal_id) is None:
-            raise RegistrationError(
+            raise EventError("Informe o código da ação de inspeção.", municipality)
+        inspection_action_code = self.parse_action_code(code)
+        if inspection_action_code is None:
+            raise EventError("Informe um código de ação válido.", municipality)
+        if ActionReceipt().read(receipt, inspection_action_code, fiscal_id) is None:
+            raise EventError(
                 "O código não corresponde à ação consultada. "
                 "Verifique a ação novamente.",
                 municipality,
             )
         # O banco já responde sem depender do eFiscaliza.
-        duplicate, _ = self.describe_registered_action(action_code, event_id)
+        duplicate, _ = self.describe_registered_action(inspection_action_code, event_id)
         if duplicate:
-            raise RegistrationError(duplicate, municipality)
+            raise EventError(duplicate, municipality)
 
         try:
-            action = efiscaliza_api.fetch_action(action_code)
+            action = efiscaliza_api.fetch_action(inspection_action_code)
         except RuntimeError as error:
             message = "Não foi possível validar a ação no eFiscaliza."
-            raise RegistrationError(message, municipality, unavailable=True) from error
+            raise EventError(message, municipality, unavailable=True) from error
         if action is None:
-            raise RegistrationError(
+            raise EventError(
                 "Nenhuma ação de inspeção encontrada para esse código.", municipality
             )
-        return action_code, action
+        return inspection_action_code, action
 
     @staticmethod
     def _check_new_team(
@@ -730,7 +742,7 @@ class EventRegistration:
             None.
 
         Raises:
-            RegistrationError: Se houver fiscais novos sem ação consultada ou fora
+            EventError: Se houver fiscais novos sem ação consultada ou fora
                 da equipe da ação.
         """
         responsible, fiscais = new_team
@@ -738,13 +750,13 @@ class EventRegistration:
         if not names:
             return
         if action is None:
-            raise RegistrationError(
+            raise EventError(
                 "Verifique a ação novamente para incluir fiscais ainda não "
                 "cadastrados.",
                 municipality,
             )
         if not TeamSuggestion().is_from_action(action, names):
-            raise RegistrationError(
+            raise EventError(
                 "Os fiscais ainda não cadastrados devem pertencer à equipe da ação.",
                 municipality,
             )
@@ -753,8 +765,8 @@ class EventRegistration:
 
     @staticmethod
     def _insert_new_fiscais(
-        columns: DbRow, team: set[int], new_team: tuple[str | None, list[str]]
-    ) -> None:
+        event: Event, team: set[int], new_team: tuple[str | None, list[str]]
+    ) -> Event:
         """Grava os fiscais novos e os inclui no evento e na equipe.
 
         Cada fiscal é gravado em sua própria transação, antes do evento. Se a
@@ -762,13 +774,13 @@ class EventRegistration:
         e serão reconhecidos na próxima consulta.
 
         Args:
-            columns (DbRow): Colunas de TB_EVENTO; recebe o ID do responsável novo.
+            event (Event): Evento validado.
             team (set[int]): IDs da equipe; recebe os IDs dos fiscais novos.
             new_team (tuple[str | None, list[str]]): Responsável e demais fiscais
                 novos.
 
         Returns:
-            None.
+            Event: O mesmo evento, com o ID do responsável novo se houver.
 
         Raises:
             psycopg.Error: Se a gravação de um fiscal falhar.
@@ -776,12 +788,13 @@ class EventRegistration:
         responsible, fiscais = new_team
         names = [*([responsible] if responsible else []), *fiscais]
         if not names:
-            return
+            return event
         with closing(FiscalHandler()) as handler:
             ids = handler.insert_minimal_fiscal(names)
         team.update(ids)
         if responsible:
-            columns["ID_FISCAL_RESPONSAVEL"] = ids[0]
+            return replace(event, responsible_fiscal_id=ids[0])
+        return event
 
     @staticmethod
     def _complete_responsible(
@@ -827,7 +840,7 @@ class EventRegistration:
             Iterator[None]: Contexto da gravação.
 
         Raises:
-            RegistrationError: Se um fiscal não existir mais, outro evento gravar a
+            EventError: Se um fiscal não existir mais, outro evento gravar a
                 mesma ação antes ou a gravação falhar.
         """
         try:
@@ -844,6 +857,6 @@ class EventRegistration:
                 # prévia.
                 fixable = "Esta ação já foi cadastrada em outro evento."
             message = fixable or "Não foi possível gravar o evento no banco de dados."
-            raise RegistrationError(
+            raise EventError(
                 message, municipality, unavailable=fixable is None
             ) from error

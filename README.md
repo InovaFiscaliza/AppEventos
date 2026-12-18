@@ -51,13 +51,13 @@ src/
 │   │   ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
 │   │   ├── label_images.py # Arquivos de etiqueta enviados com os formulários
 │   │   ├── templates/      # event_form, event_reg, event_query, event_group_*, event_card, label_svg (desenho da etiqueta), label_fields, label_preview, label_art
-│   │   └── static/         # event-form-7.js, label-fields-6.js, event-group-batches-1.js
+│   │   └── static/         # event-form-8.js, label-fields-7.js, event-group-batches-2.js
 │   ├── tagging/            # Teste e etiquetagem (modules/tagging)
 │   │   ├── router.py       # Cadastro e consulta do teste, buscas e anexos
 │   │   ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
 │   │   ├── attachment_uploads.py # Arquivos de anexo enviados com o formulário
 │   │   ├── templates/      # tagging_form, tagging_reg, tagging_query, tagging_query_detail
-│   │   └── static/         # tagging-form-13.js
+│   │   └── static/         # tagging-form-14.js
 │   ├── emissions/          # Emissão suspeita (modules/emissions): router.py e templates, em construção
 │   ├── issues/             # Incidente (modules/issues): router.py e templates, em construção
 │   └── fiscais/            # Menu Fiscais (só nos modos Administrador e Desenvolvedor)
@@ -65,14 +65,22 @@ src/
 │       ├── templates/      # fiscais.html
 │       └── static/         # fiscais.css, fiscais.js
 ├── modules/                # Regras por entidade do domínio; src/web tem uma pasta para cada um com tela
+│   ├── common/                     # Tabelas de mais de um módulo; sem tela própria
+│   │   ├── models.py               # Entity, Responsible, EmittedFrequency, Attachment, EntityFormData, RegistrationError e limites
+│   │   ├── registration.py         # Base das operações de cadastro: campos obrigatórios, opcionais e de lista
+│   │   ├── entity_registration.py  # Regras da entidade e dos responsáveis, com CPF/CNPJ
+│   │   ├── attachment_files.py     # Regras dos anexos: tipos, limites e arquivos na pasta
+│   │   ├── entity_handler.py       # Entidades e perfis (TB_ENTIDADE)
+│   │   ├── responsible_handler.py  # Responsáveis e vínculos com a entidade no evento
+│   │   └── frequency_handler.py    # Frequências emitidas e tipos de aplicação
 │   ├── emissions/                  # Emissão suspeita, em construção
 │   ├── issues/                     # Incidente, em construção
 │   ├── events/
-│   │   ├── models.py               # Formulário, erros, permissões e perfis
+│   │   ├── models.py               # Formulário, Event (TB_EVENTO), EventGroup, EventSummary, erro e permissões
 │   │   ├── event_access.py         # Perfis disponíveis e eventos autorizados
 │   │   ├── event_registration.py   # Validação, cadastro e edição do evento
 │   │   ├── event_group_registration.py  # Validação e cadastro do grupo de eventos
-│   │   ├── event_handler.py        # Leituras e transações do evento e da equipe
+│   │   ├── event_handler.py        # Leituras e transações do evento, do grupo e da equipe
 │   │   ├── event_filters.py        # Filtros da lista de consulta: leitura e aplicação
 │   │   ├── action_receipt.py       # Comprovante assinado da ação consultada
 │   │   └── team_suggestion.py      # Sugestão de equipe a partir da ação
@@ -85,7 +93,7 @@ src/
 │   ├── session/
 │   │   └── user_session.py         # Sessão HTTP, cookies e permissões do fiscal
 │   └── tagging/
-│       ├── models.py               # Formulário, erro e registro validado do teste
+│       ├── models.py               # Formulário, erro, TaggingTest e suas tabelas filhas, lotes
 │       ├── label_batch_handler.py  # Acesso ao banco dos lotes de etiquetas
 │       ├── label_batch_writer.py   # Gravação dos lotes, sem numerações sobrepostas
 │       ├── label_art_adapter.py    # Converte a arte enviada (SVG, PNG, JPG) ao padrão
@@ -96,9 +104,9 @@ src/
 │       ├── label_ranges.py         # Validação das faixas, com prefixo
 │       ├── label_batch_builder.py  # Lotes informados nos cadastros de evento e de grupo
 │       ├── label_batch_registration.py # Regras dos lotes: cadastro, ligação à sede e exclusão
-│       ├── tagging_attachments.py  # Regras dos anexos do teste: tipos, limites e arquivos na pasta
-│       ├── tagging_handler.py      # Acesso ao banco do teste, entidades, dimensões e anexos
-│       └── tagging_registration.py # Regras do teste: validação, CPF/CNPJ, cadastro, edição e exclusão
+│       ├── tagging_attachments.py  # Anexos do teste: pasta, tabela e erro sobre as regras de common
+│       ├── tagging_handler.py      # Acesso ao banco do teste; herda os handlers de common
+│       └── tagging_registration.py # Regras do teste: validação, cadastro, edição e exclusão
 ├── utils/
 │   ├── efiscaliza_api.py      # Consulta ações e seleções do eFiscaliza
 │   └── municipalities_api.py  # Consulta a malha municipal do Ibama
@@ -132,4 +140,4 @@ O seletor do cabeçalho guarda o **evento de trabalho**: aquele em que o usuári
 
 A exclusão não apaga nada: grava `IC_ATIVO = 0`. O evento some das consultas e do seletor, deixa de aceitar registros e libera sua ação de inspeção para um novo cadastro; a equipe e os registros vinculados continuam no banco.
 
-Os testes ficam em `tests/`. Execute a suíte com `uv run pytest -q`. As convenções para manutenção estão em [AGENTS.md](AGENTS.md).
+Os testes ficam em `tests/`. Execute a suíte com `uv run pytest -q`. Os testes de tela (`tests/test_browser_forms.py`) abrem os formulários num Chromium sem janela, pelo Playwright; o contêiner já traz o navegador (`PLAYWRIGHT_BROWSERS_PATH`). Fora dele, instale-o uma vez com `uv run playwright install chromium`. As convenções para manutenção estão em [AGENTS.md](AGENTS.md).

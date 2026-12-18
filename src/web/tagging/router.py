@@ -10,12 +10,13 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
+from src.modules.common.attachment_files import INLINE_TYPES
 from src.modules.session.user_session import UserSession
 from src.modules.tagging.models import (
     TaggingError,
     TaggingFormData,
 )
-from src.modules.tagging.tagging_attachments import INLINE_TYPES, TaggingAttachments
+from src.modules.tagging.tagging_attachments import TaggingAttachments
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.modules.tagging.tagging_registration import TaggingRegistration
 from src.web.layout.rendering import render_page

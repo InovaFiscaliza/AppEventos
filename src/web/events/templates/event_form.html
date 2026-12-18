@@ -17,9 +17,9 @@
                     <label for="codigo-acao-evento">Código da ação de fiscalização</label>
                     {# data-estado é controlado por evento.js e define a cor e o ícone da verificação. #}
                     <div id="campo-acao-evento" class="form-campo-com-icone">
-                        <input id="codigo-acao-evento" name="action_code" class="form-control" type="text"
+                        <input id="codigo-acao-evento" name="inspection_action_code" class="form-control" type="text"
                                inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" required
-                               value="{{ action_code or '' }}" data-acao-url="{{ action_lookup_url }}"
+                               value="{{ inspection_action_code or '' }}" data-acao-url="{{ action_lookup_url }}"
                                aria-describedby="status-acao-evento">
                         <button type="button" id="consultar-acao-evento" class="form-campo-acao evento-acao-consultar"
                                 aria-label="Verificar ação de fiscalização" title="Verificar ação de fiscalização">
@@ -55,11 +55,11 @@
                 </div>
 
                 <div class="form-field">
-                    <label for="labeling_test">Possui teste de etiquetagem?</label>
+                    <label for="has_labeling_test">Possui teste de etiquetagem?</label>
                     <div class="select-shell">
-                        <select class="form-control" id="labeling_test" name="labeling_test">
+                        <select class="form-control" id="has_labeling_test" name="has_labeling_test">
                             <option value="0">Não</option>
-                            <option value="1"{% if labeling_test == '1' %} selected{% endif %}>Sim</option>
+                            <option value="1"{% if has_labeling_test == '1' %} selected{% endif %}>Sim</option>
                         </select>
                     </div>
                 </div>
@@ -212,7 +212,7 @@
 {% include "layout/notice_dialog.html" %}
 {% endif %}
 
-{# Aberto por event-form-7.js quando a ação verificada já pertence a outro evento ativo. #}
+{# Aberto por event-form-8.js quando a ação verificada já pertence a outro evento ativo. #}
 <dialog id="acao-cadastrada-evento" class="wf-panel aviso aviso-alerta"
         aria-labelledby="titulo-acao-cadastrada-evento" aria-describedby="texto-acao-cadastrada-evento">
     <form method="dialog">
@@ -230,7 +230,7 @@
     </form>
 </dialog>
 
-{# Aberto por event-form-7.js durante a consulta da ação: bloqueia o formulário até a resposta. #}
+{# Aberto por event-form-8.js durante a consulta da ação: bloqueia o formulário até a resposta. #}
 {# Esc ou Cancelar interrompem a consulta. #}
 <dialog id="carregando-acao-evento" class="wf-panel aviso aviso-carregando"
         aria-labelledby="titulo-carregando-acao-evento" aria-describedby="texto-carregando-acao-evento">
@@ -273,6 +273,6 @@
 {# Mapa (componente compartilhado) e comportamento do formulário. #}
 {% include "layout/map_picker.html" %}
 {% if mode == "cadastro" %}
-<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-6.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-7.js') }}"></script>
 {% endif %}
-<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/event-form-7.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/event-form-8.js') }}"></script>

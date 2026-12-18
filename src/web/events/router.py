@@ -23,13 +23,13 @@ from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import (
     DEFAULT_ROLE,
     MAX_NAME_LENGTH,
-    Event,
+    EventError,
     EventFormData,
     EventGroup,
     EventGroupEditData,
     EventGroupFormData,
     EventPermissions,
-    RegistrationError,
+    EventSummary,
 )
 from src.modules.events.team_suggestion import TeamSuggestion
 from src.modules.fiscais.fiscal_handler import FiscalHandler
@@ -151,7 +151,7 @@ def save_event_group(
         )
     try:
         group = EventGroupRegistration().register(data, images)
-    except RegistrationError as error:
+    except EventError as error:
         return render_page(
             request,
             "events/event_group_reg.html",
@@ -329,7 +329,7 @@ def save_event(
     fiscal_id = request.session["fiscal_id"]
     try:
         event_id = EventRegistration().register(data, fiscal_id, images)
-    except RegistrationError as error:
+    except EventError as error:
         values = {
             **data.model_dump(),
             "label_data": data,
@@ -548,7 +548,7 @@ def list_events(
     # Coleta: ativos e excluídos numa leitura só.
     try:
         with closing(EventHandler()) as handler:
-            events = [Event.from_row(row) for row in handler.list_summaries()]
+            events = [EventSummary.from_row(row) for row in handler.list_summaries()]
             groups = handler.list_event_groups()
     except Error as error:
         raise HTTPException(503, "Não foi possível consultar os eventos.") from error
@@ -656,8 +656,8 @@ def save_event_changes(
     registration = EventRegistration()
     try:
         registration.update(event, data, fiscal_id)
-    except (RegistrationError, Error) as error:
-        if isinstance(error, RegistrationError):
+    except (EventError, Error) as error:
+        if isinstance(error, EventError):
             message, municipality, unavailable = (
                 str(error),
                 error.municipality,
@@ -725,7 +725,7 @@ def delete_event(request: Request, event_id: EventId) -> RedirectResponse:
 
     try:
         EventRegistration().deactivate(event_id)
-    except RegistrationError as error:
+    except EventError as error:
         request.session["notice"] = {
             "kind": "falha",
             "title": "O evento não foi excluído",
@@ -776,7 +776,7 @@ def reactivate_event(request: Request, event_id: EventId) -> RedirectResponse:
 
     try:
         EventRegistration().reactivate(event)
-    except RegistrationError as error:
+    except EventError as error:
         request.session["notice"] = {
             "kind": "falha",
             "title": "O evento não foi reativado",
@@ -1308,11 +1308,11 @@ def list_event_groups(request: Request) -> HTMLResponse:
     try:
         with closing(EventHandler()) as handler:
             groups = handler.list_event_groups()
-            events = [Event.from_row(row) for row in handler.list_summaries()]
+            events = [EventSummary.from_row(row) for row in handler.list_summaries()]
     except Error as error:
         raise HTTPException(503, "Não foi possível consultar os grupos.") from error
     # Manipulação: os eventos ativos de cada grupo, em ordem de nome.
-    by_group: dict[int, list[Event]] = {group.id: [] for group in groups}
+    by_group: dict[int, list[EventSummary]] = {group.id: [] for group in groups}
     for event in events:
         if event.is_active and event.group_id in by_group:
             by_group[event.group_id].append(event)
@@ -1396,7 +1396,7 @@ def save_event_group_changes(
         raise HTTPException(403, "Só administradores alteram grupos de eventos.")
     try:
         group = EventGroupRegistration().update(group_id, data)
-    except RegistrationError as error:
+    except EventError as error:
         current, events, batches = _load_event_group(group_id)
         return render_page(
             request,
@@ -1630,7 +1630,7 @@ def _event_group_form(group: EventGroup) -> EventGroupEditData:
         EventGroupEditData: Nome e indicador de teste como texto.
     """
     return EventGroupEditData(
-        name=group.name, labeling_test=str(int(group.has_labeling_test))
+        name=group.name, has_labeling_test=str(int(group.has_labeling_test))
     )
 
 
@@ -1648,10 +1648,10 @@ def _group_edit_rows(data: EventGroupEditData) -> dict[int, dict[str, object]]:
     rows = {}
     for batch_id, code, first, last, event in zip(
         data.batch_ids,
-        data.batch_codes,
-        data.batch_firsts,
-        data.batch_lasts,
-        data.batch_events,
+        data.batch_acronyms,
+        data.batch_initial_numbers,
+        data.batch_final_numbers,
+        data.batch_event_ids,
         strict=False,
     ):
         if batch_id.isdigit():
@@ -1667,7 +1667,7 @@ def _group_edit_rows(data: EventGroupEditData) -> dict[int, dict[str, object]]:
 
 def _load_event_group(
     group_id: int,
-) -> tuple[EventGroup, list[Event], list[LabelBatch] | None]:
+) -> tuple[EventGroup, list[EventSummary], list[LabelBatch] | None]:
     """Coleta: lê o grupo, os eventos dele e os lotes de etiquetas.
 
     Args:
@@ -1689,7 +1689,9 @@ def _load_event_group(
         raise HTTPException(503, "Não foi possível consultar o grupo.") from error
     if group is None:
         raise HTTPException(404, "Grupo de eventos não encontrado.")
-    events = [Event.from_row(row) for row in rows if row["ID_GRUPO_EVENTO"] == group_id]
+    events = [
+        EventSummary.from_row(row) for row in rows if row["ID_GRUPO_EVENTO"] == group_id
+    ]
     try:
         with closing(LabelBatchHandler()) as handler:
             batches = handler.list_batches(None, group_id)
@@ -1701,7 +1703,7 @@ def _load_event_group(
 
 def _event_group_context(
     group: EventGroup,
-    events: list[Event],
+    events: list[EventSummary],
     batches: list[LabelBatch] | None,
     permissions: EventPermissions,
     **values: object,
@@ -1710,7 +1712,7 @@ def _event_group_context(
 
     Args:
         group (EventGroup): Grupo gravado.
-        events (list[Event]): Eventos do grupo.
+        events (list[EventSummary]): Eventos do grupo.
         batches (list[LabelBatch] | None): Lotes do grupo; None se falharam.
         permissions (EventPermissions): Permissões vigentes.
         **values (object): `form`, `read_only` e, se houver, `error`,

@@ -60,7 +60,9 @@ class LabelBatchBuilder:
             (
                 LabelBatch(group_id, None, BATCH_SCOPES[scope], 0, 0),
                 LabelRanges.parse(
-                    data.label_codes, data.label_firsts, data.label_lasts
+                    data.label_acronyms,
+                    data.label_initial_numbers,
+                    data.label_final_numbers,
                 ),
                 data.label_identity,
                 images.get("label_image", b""),
@@ -71,9 +73,9 @@ class LabelBatchBuilder:
                 (
                     LabelBatch(group_id, None, BATCH_SCOPES["forbidden"], 0, 0),
                     LabelRanges.parse(
-                        data.forbidden_codes,
-                        data.forbidden_firsts,
-                        data.forbidden_lasts,
+                        data.forbidden_acronyms,
+                        data.forbidden_initial_numbers,
+                        data.forbidden_final_numbers,
                     ),
                     data.forbidden_identity,
                     images.get("forbidden_image", b""),
@@ -83,7 +85,9 @@ class LabelBatchBuilder:
         LabelRanges.check_disjoint(shared)
         if isinstance(data, GroupLabelFieldsData):
             local = LabelRanges.parse(
-                data.local_codes, data.local_firsts, data.local_lasts
+                data.local_acronyms,
+                data.local_initial_numbers,
+                data.local_final_numbers,
             )
             if any(item.code is None for item in local):
                 raise TaggingError("Informe o prefixo da sede em cada faixa local.")
@@ -110,7 +114,11 @@ class LabelBatchBuilder:
                 )
             batches += [
                 replace(
-                    model, first=item.first, last=item.last, code=item.code, art=art
+                    model,
+                    initial_number=item.first,
+                    final_number=item.last,
+                    acronym=item.code,
+                    art=art,
                 )
                 for item in ranges
             ]

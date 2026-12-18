@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from starlette.datastructures import UploadFile
 
-from src.modules.tagging.models import MAX_ATTACHMENT_BYTES, AttachmentUpload
+from src.modules.common.models import MAX_ATTACHMENT_BYTES, AttachmentUpload
 
 # Nome do campo de arquivos no formulário.
 FIELD = "attachments"

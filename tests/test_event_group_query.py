@@ -8,7 +8,7 @@ from html_page import HtmlPage
 
 from src.modules.events.event_group_registration import EventGroupRegistration
 from src.modules.events.event_handler import EventHandler
-from src.modules.events.models import EventGroup, RegistrationError
+from src.modules.events.models import EventError, EventGroup
 from src.modules.tagging.label_art_registration import LabelArtRegistration
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
 from src.modules.tagging.models import LabelBatch
@@ -154,13 +154,13 @@ def test_edit_mode_is_one_form_with_ranges_and_seats(login) -> None:
     assert "Editando" in page.text and not page.disabled_fields
     assert page.fields["batch_ids"] == ["1", "2"]
     # A sede escolhe o evento; o lote geral não tem sede.
-    assert page.fields["batch_events"] == ["5", ""]
-    assert page.options["batch_events"]["5"] == "Copa - Salvador"
+    assert page.fields["batch_event_ids"] == ["5", ""]
+    assert page.options["batch_event_ids"]["5"] == "Copa - Salvador"
     assert "1" in page.options["deleted_batch_ids"]
     # O Novo lote regional vale num evento ativo do grupo ou aguarda o cadastro dele.
     assert "Novo lote" in page.text
     assert list(page.options["scope"]) == ["all", "forbidden", "regional"]
-    assert page.options["seat_event"] == {
+    assert page.options["seat_event_id"] == {
         "": "Evento ainda não cadastrado",
         "5": "Copa - Salvador",
     }
@@ -174,7 +174,7 @@ def test_edit_mode_is_one_form_with_ranges_and_seats(login) -> None:
     # Nenhum conflito na página aberta; os scripts dela são servidos.
     assert not any(page.alerts)
     scripts = {path.rsplit("/", 1)[1] for path in page.scripts}
-    assert {"label-fields-6.js", "event-group-batches-1.js"} <= scripts
+    assert {"label-fields-7.js", "event-group-batches-2.js"} <= scripts
     assert all(login().get(path).status_code == 200 for path in page.scripts)
     # Salvar fica no fim, depois das etiquetas.
     assert page.text.index("Etiquetas do grupo") < page.text.index("Salvar alterações")
@@ -192,7 +192,7 @@ def test_save_renames_group(login, monkeypatch: pytest.MonkeyPatch) -> None:
 
     response = login().post(
         f"{URL}/3",
-        data={"name": "Copa do Mundo 2027", "labeling_test": "1"},
+        data={"name": "Copa do Mundo 2027", "has_labeling_test": "1"},
         follow_redirects=False,
     )
 
@@ -205,24 +205,24 @@ def test_refused_save_keeps_typed_values(
     login, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """O erro volta na página em edição, com o nome, as faixas e o Novo lote."""
-    refuse = Mock(side_effect=RegistrationError('Já existe o grupo "Carnaval".'))
+    refuse = Mock(side_effect=EventError('Já existe o grupo "Carnaval".'))
     monkeypatch.setattr(EventGroupRegistration, "update", refuse)
 
     response = login().post(
         f"{URL}/3",
         data={
             "name": "carnaval",
-            "labeling_test": "1",
+            "has_labeling_test": "1",
             "batch_ids": ["1", "2"],
-            "batch_codes": ["SSA", "ALL"],
-            "batch_firsts": ["7", "17001"],
-            "batch_lasts": ["400", "21000"],
-            "batch_events": ["", ""],
+            "batch_acronyms": ["SSA", "ALL"],
+            "batch_initial_numbers": ["7", "17001"],
+            "batch_final_numbers": ["400", "21000"],
+            "batch_event_ids": ["", ""],
             "deleted_batch_ids": ["2"],
             "scope": "forbidden",
-            "label_codes": ["NAO"],
-            "label_firsts": ["21001"],
-            "label_lasts": ["25000"],
+            "label_acronyms": ["NAO"],
+            "label_initial_numbers": ["21001"],
+            "label_final_numbers": ["25000"],
         },
     )
 
@@ -230,12 +230,12 @@ def test_refused_save_keeps_typed_values(
     assert response.status_code == 400
     assert 'Já existe o grupo "Carnaval".' in page.text
     assert page.fields["name"] == ["carnaval"] and "Editando" in page.text
-    assert page.fields["batch_codes"] == ["SSA", "ALL"]
-    assert page.fields["batch_firsts"] == ["7", "17001"]
-    assert page.fields["batch_events"] == ["", ""]
+    assert page.fields["batch_acronyms"] == ["SSA", "ALL"]
+    assert page.fields["batch_initial_numbers"] == ["7", "17001"]
+    assert page.fields["batch_event_ids"] == ["", ""]
     assert page.fields["deleted_batch_ids"] == ["2"]
     # O Novo lote fica aberto, com o que foi digitado.
-    assert "label_codes" not in page.hidden_fields
+    assert "label_acronyms" not in page.hidden_fields
     assert page.fields["scope"] == ["forbidden"]
 
 

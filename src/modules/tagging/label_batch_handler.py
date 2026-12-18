@@ -103,7 +103,7 @@ class LabelBatchHandler(LabelBatchWriter):
         with self._unit_of_work():
             self._select_batch(
                 "TB_GRUPO_EVENTO",
-                {"ID_GRUPO_EVENTO": batch.group_id},
+                {"ID_GRUPO_EVENTO": batch.event_group_id},
                 columns=("ID_GRUPO_EVENTO",),
                 for_update=True,
             )
@@ -114,7 +114,7 @@ class LabelBatchHandler(LabelBatchWriter):
                     {"ID_EVENTO": event_id},
                     {
                         "ID_LOTE_ETIQUETA": batch.id,
-                        "ID_GRUPO_EVENTO": batch.group_id,
+                        "ID_GRUPO_EVENTO": batch.event_group_id,
                         "ID_EVENTO": None,
                     },
                 )

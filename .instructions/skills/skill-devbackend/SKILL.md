@@ -17,7 +17,8 @@ Nomes e glossário estão no [AGENTS.md](../../../AGENTS.md); estilo, docstrings
   - `emissions/` e `issues/`: emissão suspeita e incidente;
   - `fiscais/`: menu Fiscais, diretório e perfis elevados, só nos modos Administrador e Desenvolvedor;
   - `tickets/`: criado com o primeiro código.
-- Módulos sem tela própria (`session`, `arts`) não têm pasta em `web/`.
+- Módulos sem tela própria (`session`, `arts`, `common`) não têm pasta em `web/`.
+- **`src/modules/common/`** guarda as tabelas gravadas por mais de um módulo, cada uma com sua classe em `models.py` e seu handler: entidade (`EntityHandler`), responsável (`ResponsibleHandler`), frequência emitida (`FrequencyHandler`) e a base dos anexos (`Attachment`). Também guarda o que vem junto com essas tabelas: os campos do formulário (`EntityFormData`), as regras (`EntityRegistration`, `AttachmentFiles`), a base das operações (`Registration`) e o erro base (`RegistrationError`). Não é pasta de utilitários: só entra uma tabela quando um segundo módulo passa a gravá-la.
 
 As dependências seguem um único sentido: `web` → `modules` → `utils`/`infra`. Nada em `modules/` importa de `web/`.
 
@@ -26,8 +27,8 @@ As dependências seguem um único sentido: `web` → `modules` → `utils`/`infr
 | Rota | `src/web/<módulo>/router.py` | Lê parâmetros HTTP, confere sessão e evento de trabalho, chama a operação, traduz o erro em status e responde com `render_page`. | SQL, regras de negócio ou `TemplateResponse` direto. |
 | Formulário | `src/web/<módulo>/<funcionalidade>_form.py` | Monta o contexto do formulário para cadastro e consulta. | Validação de negócio. |
 | Operação | `src/modules/<entidade>/<entidade>_<operação>.py` | Valida, aplica as regras e traduz `psycopg.Error` no erro da funcionalidade. | SQL e objetos HTTP. |
-| Handler | `src/modules/<entidade>/<entidade>_handler.py` | Lê e grava pelo `DbHandler` (seção 4). | Regras de negócio. |
-| Tipos | `src/modules/<entidade>/models.py` | Formulário (`BaseModel`), exceção, uma dataclass por tabela gravada (`TABLE`, `columns()`) e limites `MAX_*`. | Acesso ao banco. |
+| Handler | `src/modules/<entidade>/<entidade>_handler.py` | Lê e grava pelo `DbHandler` (seção 5). | Regras de negócio. |
+| Tipos | `src/modules/<entidade>/models.py` | Formulário (`BaseModel`), exceção, uma dataclass por tabela gravada (`TABLE`, `columns()`, e `from_row()` quando a linha lida vira objeto) e limites `MAX_*` (seção 4). | Acesso ao banco. |
 | Integração | `src/utils/<serviço>_api.py` | Funções de acesso a um serviço externo, com timeout e credenciais em `src/.secret/`. | Regras do appEventos. |
 | Infraestrutura | `src/infra/` | `DbHandler`, `EventsDb` e depurador. | Conhecimento do domínio. |
 
@@ -50,10 +51,21 @@ A funcionalidade de teste e etiquetagem é a referência: `modules/tagging/` e `
 - **Módulos Python:** docstring de uma frase; imports em três grupos (biblioteca padrão, externos e `src.`, sempre absolutos); constantes privadas, com comentário quando o valor vier de um limite externo; a classe pública.
 - **Classes:** métodos públicos agrupados por `# --- Assunto ---`, na ordem `list_`/`get_`/`find_` → `insert_`/`register` → `update` → `delete`. Os privados ficam no fim, na ordem em que são chamados.
 - **Roteadores:** `router = APIRouter(...)`; uma seção por tela, primeiro as do Cadastro e depois as da Consulta, com GET da página, POST e endpoints JSON (`lookup_*`). Cada rota segue a ordem **coleta → manipulação → ação**, e cada função faz um só desses papéis: **coleta** lê do banco ou de um serviço e devolve os dados, ou `None` se falhar, sem decidir a resposta (`tagging_form_data`, `event_form_data`); **manipulação** converte, valida e monta o contexto a partir do que recebe, sem ler o banco nem alterar a sessão (`tagging_form_context`, `_<assunto>_context`); **ação** fica com a rota: retirar o aviso da sessão, decidir o status, gravar, chamar `render_page` ou redirecionar. Não crie wrappers `_render_*`. As funções privadas da seção ficam no fim da própria seção.
-- **Dividir arquivos:** divida quando o arquivo misturar operações independentes, ou proponha a divisão quando passar de cerca de 500 linhas. Não crie `helpers.py`, `common.py` ou `utils.py` genéricos. Código de duas funcionalidades fica com a dona do dado; código só técnico vai para `src/infra/`.
+- **Dividir arquivos:** divida quando o arquivo misturar operações independentes, ou proponha a divisão quando passar de cerca de 500 linhas. Não crie `helpers.py`, `common.py` ou `utils.py` genéricos. Código de duas funcionalidades fica com a dona do dado; uma tabela gravada por dois módulos vai para `src/modules/common/`; código só técnico vai para `src/infra/`.
 - **Mover código:** atualize imports, os alvos de `monkeypatch` nos testes, os nomes de templates e o README.
 
-## 4. Banco de dados: sempre pelo `DbHandler`
+## 4. Objetos do cadastro: formulário → objetos → handler
+
+- O formulário chega como `<Módulo>FormData` (`BaseModel`), com os valores em texto e os nomes do HTML. Ele não é tabela.
+- O `FormData` de um formulário com entidade herda `EntityFormData`; a operação herda `Registration` (com `error = <Módulo>Error`) e delega a entidade e os responsáveis a `EntityRegistration(<Módulo>Error)`. Os anexos usam uma subclasse de `AttachmentFiles` com a classe da tabela, a pasta, o nome do registro e o erro (`TaggingAttachments`).
+- A operação (`<entidade>_registration.py`) valida o `FormData` e monta **uma dataclass `frozen` por tabela**: `TaggingTest`, `Entity`, `Responsible`, `EmittedFrequency`, `TaggingLabel`... Os atributos seguem a regra de nomes do [AGENTS.md](../../../AGENTS.md#atributos-que-espelham-colunas). Erro de validação levanta `<Módulo>Error` (`TaggingError`, `EventError`), subclasse de `RegistrationError`.
+- O objeto principal é **dono dos filhos**: `TaggingTest` leva `entity`, `responsibles`, `frequencies`, `labels`, `fiscais` e `attachments`. Não há classe `Record` à parte.
+- Cada objeto sabe virar colunas (`columns()`) e, quando é lido para validar, nascer de uma linha (`from_row()`). Ele **não** grava a si mesmo: quem grava é o handler, dentro de `_unit_of_work()`, porque o objeto e os filhos entram juntos ou não entram.
+- O ID do pai só existe depois do INSERT: `columns()` do filho recebe esse ID (`TaggingLabel.columns(tagging_test_id)`), ou o handler cria uma cópia com `dataclasses.replace`.
+- **Handlers por tabela, uma transação:** o handler do módulo herda os handlers das tabelas comuns (`class TaggingHandler(ResponsibleHandler, FrequencyHandler, ...)`). Assim, `save_entity`, `link_responsibles` e `insert_frequencies` rodam na mesma conexão do teste.
+- As leituras para tela e consulta continuam devolvendo `DbRow`; só viram objeto quando a regra precisa (`Entity.from_row` na validação).
+
+## 5. Banco de dados: sempre pelo `DbHandler`
 
 [`src/infra/db_handler.py`](../../../src/infra/db_handler.py) é a única porta para o PostgreSQL. Ele cuida de conexão, transações, composição segura de SQL e CRUD parametrizado. `EventsDb` ([`src/infra/events_db.py`](../../../src/infra/events_db.py)) o configura para o esquema `SC_EVENTOS`.
 
@@ -65,28 +77,28 @@ A funcionalidade de teste e etiquetagem é a referência: `modules/tagging/` e `
 - Se faltar uma capacidade genérica, como um operador novo, proponha estender o `DbHandler` em vez de escrever SQL cru no handler.
 - Nomes de tabelas e colunas, inclusive as chaves de `DbRow`, ficam como no banco (`TB_EVENTO`, `ID_FISCAL`).
 
-## 5. Esquema do banco
+## 6. Esquema do banco
 
 - [`install/postgres/0001_novobd.sql`](../../../install/postgres/0001_novobd.sql) é a fonte do esquema `SC_EVENTOS`. Ele cria o banco do zero ou atualiza um banco existente, em uma única transação.
 - Toda mudança de estrutura (tabela, coluna, índice, restrição ou domínio) também entra nesse arquivo, de forma idempotente (`IF NOT EXISTS` ou blocos com verificação), para que uma instalação nova reproduza o banco em uso.
 - Aplicar a mudança no banco em execução exige autorização e segue o [guia do PostgreSQL](../../../install/appEventos-postgres/README.md). Nunca apague tabelas, colunas ou registros sem autorização.
 
-## 6. Testes
+## 7. Testes
 
 Onde ficam, o que testar em cada camada e como escrevê-los estão na [skill-testing](../skill-testing/SKILL.md).
 
-## 7. Scripts fora de `src`
+## 8. Scripts fora de `src`
 
 | Tipo | Local | Convenção |
 |---|---|---|
 | Operação do contêiner | `shell/` | Bash com `set -Eeuo pipefail`, nome em português no formato verbo-alvo (`reiniciar-fastapi.sh`), subcomandos como argumento e comentário inicial. |
 | Instalação | `install/appEventos-*/` | Ver [skill-architecture](../skill-architecture/SKILL.md). |
-| Esquema e carga | `install/postgres/` | Seção 5. |
+| Esquema e carga | `install/postgres/` | Seção 6. |
 | Script Python permanente | Não há pasta hoje. | Proponha `scripts/` e confirme antes de criá-la. |
 
 `_legacy/` e `referencias/` servem só para consulta. Arquivos temporários seguem a skill-coding (Código temporário).
 
-## 8. Antes de concluir
+## 9. Antes de concluir
 
 - Não há SQL fora dos handlers nem valores interpolados em SQL.
 - Não há regra de negócio nas rotas.

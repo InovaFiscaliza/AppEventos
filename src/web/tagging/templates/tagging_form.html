@@ -18,9 +18,9 @@
 {% macro responsible_row(person_id, name, document, foreign, email, phone, linked) -%}
 <tr data-responsavel{% if linked %} data-vinculado{% endif %}>
     <td>{{ name }}<input type="hidden" name="responsible_ids" value="{{ person_id }}"><input type="hidden" name="responsible_names" value="{{ name }}"></td>
-    <td>{{ document }}{% if foreign %} (passaporte){% endif %}<input type="hidden" name="responsible_documents" value="{{ document }}"><input type="hidden" name="responsible_foreign" value="{{ '1' if foreign else '0' }}"></td>
+    <td>{{ document }}{% if foreign %} (passaporte){% endif %}<input type="hidden" name="responsible_document_codes" value="{{ document }}"><input type="hidden" name="responsible_is_foreign" value="{{ '1' if foreign else '0' }}"></td>
     <td>{{ email }}<input type="hidden" name="responsible_emails" value="{{ email }}"></td>
-    <td>{{ phone }}<input type="hidden" name="responsible_phones" value="{{ phone }}"></td>
+    <td>{{ phone }}<input type="hidden" name="responsible_phone_codes" value="{{ phone }}"></td>
     <td class="teste-acoes-linha">
         <button type="button" class="teste-editar" aria-label="Editar responsável {{ name }}"
                 title="Editar responsável {{ name }}">✎</button>
@@ -120,7 +120,7 @@
         {# Entidade: reaproveita uma já cadastrada (busca) ou cadastra uma nova. #}
         {# Os contatos ficam no painel de responsáveis: a entidade guarda só quem ela é. #}
         {% set entity_values = entity or {
-            "profile": form.entity_profile, "name": form.entity_name, "document": form.entity_document,
+            "profile": form.entity_profile_code, "name": form.entity_name, "document": form.entity_document_code,
         } %}
         <fieldset class="wf-panel teste-entidade"{{ disabled }}>
             <legend>Entidade</legend>
@@ -150,7 +150,7 @@
                         <legend>Perfil <span class="obrigatorio">*</span></legend>
                         {% for profile in options.profiles %}
                         <label class="teste-opcao">
-                            <input type="radio" name="entity_profile" value="{{ profile.CO_PERFIL }}" required
+                            <input type="radio" name="entity_profile_code" value="{{ profile.CO_PERFIL }}" required
                                    {%- if entity_values.profile == profile.CO_PERFIL %} checked{% endif %}{{ locked }}>
                             {{ profile.DE_PERFIL }}
                         </label>
@@ -164,7 +164,7 @@
                     <div class="form-field form-campo-largo">
                         {# O JS do formulário troca o rótulo pelo documento do perfil: CPF, CNPJ ou passaporte. #}
                         <label for="entidade-documento" id="entidade-documento-rotulo">Documento</label>
-                        <input id="entidade-documento" name="entity_document" class="form-control" type="text"
+                        <input id="entidade-documento" name="entity_document_code" class="form-control" type="text"
                                maxlength="20" value="{{ entity_values.document }}"{{ locked }}>
                     </div>
                 </div>
@@ -184,8 +184,8 @@
                     </div>
                     <div class="form-field">
                         <label for="entidade-telefone">Telefone</label>
-                        <input id="entidade-telefone" name="own_phone" class="form-control" type="tel"
-                               maxlength="30" value="{{ form.own_phone }}">
+                        <input id="entidade-telefone" name="own_phone_code" class="form-control" type="tel"
+                               maxlength="30" value="{{ form.own_phone_code }}">
                     </div>
                 </div>
             </div>
@@ -218,7 +218,7 @@
                 </div>
                 <div class="form-field">
                     {# A caixa fica na linha do rótulo, para o campo alinhar com o nome. #}
-                    {# Sem name: o JS do formulário grava a escolha em responsible_foreign. #}
+                    {# Sem name: o JS do formulário grava a escolha em responsible_is_foreign. #}
                     <div class="teste-rotulo-opcao">
                         <label for="responsavel-documento">CPF/Passaporte</label>
                         <label class="teste-opcao">
@@ -265,9 +265,9 @@
                     {% for name in form.responsible_names %}
                     {% set index = loop.index0 %}
                     {% set person_id = form.responsible_ids[index] if index < form.responsible_ids | length else '' %}
-                    {% set document = form.responsible_documents[index] if index < form.responsible_documents | length else '' %}
-                    {% set foreign = form.responsible_foreign[index] if index < form.responsible_foreign | length else '0' %}
-                    {% set phone = form.responsible_phones[index] if index < form.responsible_phones | length else '' %}
+                    {% set document = form.responsible_document_codes[index] if index < form.responsible_document_codes | length else '' %}
+                    {% set foreign = form.responsible_is_foreign[index] if index < form.responsible_is_foreign | length else '0' %}
+                    {% set phone = form.responsible_phone_codes[index] if index < form.responsible_phone_codes | length else '' %}
                     {% set email = form.responsible_emails[index] if index < form.responsible_emails | length else '' %}
                     {{ responsible_row(person_id, name, document, foreign == "1", email, phone, person_id in linked_ids) }}
                     {% endfor %}
@@ -286,11 +286,11 @@
                 <label for="tipo-equipamento">Tipo <span class="obrigatorio">*</span></label>
                 {# Lista fixa de TB_TIPO_EQUIPAMENTO; "Outros" abre o campo abaixo. #}
                 <div class="select-shell">
-                <select id="tipo-equipamento" name="equipment_type" class="form-control" required>
+                <select id="tipo-equipamento" name="equipment_type_code" class="form-control" required>
                     <option value="">Selecione o tipo</option>
                     {% for item in options.equipment_types %}
                     <option value="{{ item.CO_TIPO_EQUIPAMENTO }}"
-                            {%- if form.equipment_type == item.CO_TIPO_EQUIPAMENTO %} selected{% endif %}>
+                            {%- if form.equipment_type_code == item.CO_TIPO_EQUIPAMENTO %} selected{% endif %}>
                         {{- item.DE_TIPO_EQUIPAMENTO -}}
                     </option>
                     {% endfor %}
@@ -299,13 +299,13 @@
             </div>
             <div class="form-field">
                 <label for="quantidade-equipamento">Quantidade <span class="obrigatorio">*</span></label>
-                <input id="quantidade-equipamento" name="quantity" class="form-control" type="number"
-                       min="1" step="1" value="{{ form.quantity }}" required>
+                <input id="quantidade-equipamento" name="equipment_quantity" class="form-control" type="number"
+                       min="1" step="1" value="{{ form.equipment_quantity }}" required>
             </div>
 
             {# Só com "Outros": o tipo digitado vai para as observações (chave tpEquipamento), #}
             {# como o número de homologação, e aparece fixo no topo delas. #}
-            {% set other_type = form.equipment_type == "OUTROS" %}
+            {% set other_type = form.equipment_type_code == "OUTROS" %}
             <div id="tipo-equipamento-outro-campo" class="form-field form-campo-largo"{% if not other_type %} hidden{% endif %}>
                 <label for="tipo-equipamento-outro">Qual tipo de equipamento? <span class="obrigatorio">*</span></label>
                 <input id="tipo-equipamento-outro" name="equipment_type_other" class="form-control" type="text"
@@ -317,8 +317,8 @@
                 <legend>Licença <span class="obrigatorio">*</span></legend>
                 {% for item in options.licenses %}
                 <label class="teste-opcao">
-                    <input type="radio" name="license" value="{{ item.CO_LICENCA }}" required
-                           {%- if form.license == item.CO_LICENCA %} checked{% endif %}>
+                    <input type="radio" name="license_code" value="{{ item.CO_LICENCA }}" required
+                           {%- if form.license_code == item.CO_LICENCA %} checked{% endif %}>
                     {{ item.DE_LICENCA }}
                 </label>
                 {% endfor %}
@@ -328,13 +328,13 @@
             <fieldset class="teste-opcoes">
                 <legend>Equipamento homologado</legend>
                 <label class="teste-opcao">
-                    <input type="radio" name="type_approved" value="1"
-                           {%- if form.type_approved == "1" %} checked{% endif %}>
+                    <input type="radio" name="is_equipment_approved" value="1"
+                           {%- if form.is_equipment_approved == "1" %} checked{% endif %}>
                     Sim
                 </label>
                 <label class="teste-opcao">
-                    <input type="radio" name="type_approved" value="0"
-                           {%- if form.type_approved != "1" %} checked{% endif %}>
+                    <input type="radio" name="is_equipment_approved" value="0"
+                           {%- if form.is_equipment_approved != "1" %} checked{% endif %}>
                     Não
                 </label>
             </fieldset>
@@ -348,9 +348,9 @@
                 {% for item in options.permissions %}
                 {% set ranges = permission_batches.get(item.CO_PERMISSAO, []) %}
                 <label class="teste-opcao">
-                    <input type="radio" name="permission" value="{{ item.CO_PERMISSAO }}" required
+                    <input type="radio" name="permission_code" value="{{ item.CO_PERMISSAO }}" required
                            data-faixas='{{ ranges | tojson }}'
-                           {%- if form.permission == item.CO_PERMISSAO %} checked{% endif %}
+                           {%- if form.permission_code == item.CO_PERMISSAO %} checked{% endif %}
                            {%- if not ranges %} disabled{% endif %}>
                     {{ item.DE_PERMISSAO }}{% if not ranges %} (sem lote no evento){% endif %}
                 </label>
@@ -360,7 +360,7 @@
 
             {# Só com "Sim": na coluna da direita, ao lado da permissão e sob "Equipamento #}
             {# homologado". O número aparece fixo no topo das observações e só é apagado aqui. #}
-            {% set approved = form.type_approved == "1" %}
+            {% set approved = form.is_equipment_approved == "1" %}
             <div id="homologacao-campo" class="form-field teste-coluna-direita"{% if not approved %} hidden{% endif %}>
                 <label for="homologacao-numero">Número de homologação <span class="obrigatorio">*</span></label>
                 <input id="homologacao-numero" name="approval_number" class="form-control" type="text"
@@ -405,7 +405,7 @@
                 <div id="etiqueta-previa" class="teste-etiqueta-desenhos"></div>
                 <p id="etiqueta-erro" class="teste-erro" role="alert"></p>
                 <p id="etiquetas-repetidas" class="teste-erro" role="alert"></p>
-                {# Cada faixa é um item com um input hidden name="labels" por etiqueta. O JS #}
+                {# Cada faixa é um item com um input hidden name="label_codes" por etiqueta. O JS #}
                 {# consulta data-url e marca de vermelho (teste-etiqueta-usada) as faixas com #}
                 {# etiquetas já usadas em outro teste do evento ou do grupo; data-teste é o #}
                 {# teste em edição, cujas etiquetas não contam. #}
@@ -416,7 +416,7 @@
                     {% set text = codes[0] if codes | length == 1 else codes[0] ~ " a " ~ codes[-1] ~ " (" ~ codes | length ~ ")" %}
                     <li>
                         <span>{{ text }}</span>
-                        {% for code in codes %}<input type="hidden" name="labels" value="{{ code }}">{% endfor %}
+                        {% for code in codes %}<input type="hidden" name="label_codes" value="{{ code }}">{% endfor %}
                         <button type="button" class="teste-remover" aria-label="Remover etiquetas {{ text }}"
                                 title="Remover etiquetas {{ text }}">×</button>
                     </li>
@@ -474,17 +474,17 @@
                     <th scope="col"><span class="sr-only">Ações</span></th>
                 </tr>
             </thead>
-            {# Cada linha leva inputs hidden frequencies, bandwidths e application_type_ids; #}
+            {# Cada linha leva inputs hidden frequencies_mhz, bandwidths_khz e application_type_ids; #}
             {# as células mostram a largura digitada e o texto do tipo escolhido. #}
             <tbody id="emissoes-lista">
                 <tr class="teste-emissoes-vazio"><td colspan="5">Nenhuma emissão adicionada.</td></tr>
-                {% for frequency in form.frequencies %}
-                {% set bandwidth = form.bandwidths[loop.index0] if loop.index0 < form.bandwidths | length else '' %}
+                {% for frequency in form.frequencies_mhz %}
+                {% set bandwidth = form.bandwidths_khz[loop.index0] if loop.index0 < form.bandwidths_khz | length else '' %}
                 {% set application_type_id = form.application_type_ids[loop.index0] if loop.index0 < form.application_type_ids | length else '' %}
                 {% set application_type = options.application_types | selectattr("ID_TIPO_APLICACAO", "equalto", application_type_id | int) | first %}
                 <tr data-emissao>
-                    <td>{{ frequency }}<input type="hidden" name="frequencies" value="{{ frequency }}"></td>
-                    <td>{{ bandwidth }}<input type="hidden" name="bandwidths" value="{{ bandwidth }}"></td>
+                    <td>{{ frequency }}<input type="hidden" name="frequencies_mhz" value="{{ frequency }}"></td>
+                    <td>{{ bandwidth }}<input type="hidden" name="bandwidths_khz" value="{{ bandwidth }}"></td>
                     <td class="teste-emissao-faixa"></td>
                     <td>{{ application_type_label(application_type) if application_type else application_type_id }}<input type="hidden" name="application_type_ids" value="{{ application_type_id }}"></td>
                     <td><button type="button" class="teste-remover" aria-label="Remover emissão {{ frequency }} MHz"
@@ -552,8 +552,8 @@
         <legend>Observações</legend>
         {# Uma caixa com aparência de campo: as linhas fixas (homologação e tipo "Outros", #}
         {# preenchidas pelos seus campos) e, abaixo, o texto livre. #}
-        {% set approval_line = form.approval_number if form.type_approved == "1" else "" %}
-        {% set other_type_line = form.equipment_type_other if form.equipment_type == "OUTROS" else "" %}
+        {% set approval_line = form.approval_number if form.is_equipment_approved == "1" else "" %}
+        {% set other_type_line = form.equipment_type_other if form.equipment_type_code == "OUTROS" else "" %}
         <div class="teste-observacao-caixa">
             <p id="observacao-tipo-equipamento" class="teste-observacao-fixa"{% if not other_type_line %} hidden{% endif %}>
                 Tipo de equipamento: <strong id="observacao-tipo-equipamento-texto">{{ other_type_line }}</strong>
@@ -575,4 +575,4 @@
     </div>
     {% endif %}
 </form>
-<script src="{{ url_for('tagging_static', path='js/tagging-form-13.js') }}" defer></script>
+<script src="{{ url_for('tagging_static', path='js/tagging-form-14.js') }}" defer></script>

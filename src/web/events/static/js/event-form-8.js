@@ -781,10 +781,10 @@ function fillEventSummary() {
         coordenadas: coordinates.join(", "),
         responsavel: responsible && summaryName(responsible),
         equipe: otherFiscais.join(", "),
-        teste: fields.namedItem("labeling_test").value === "1" ? "Sim" : "Não",
+        teste: fields.namedItem("has_labeling_test").value === "1" ? "Sim" : "Não",
         observacao: fields.namedItem("notes").value.trim(),
     };
-    // As etiquetas só existem no cadastro; label-fields-6.js desativa os blocos escondidos.
+    // As etiquetas só existem no cadastro; label-fields-7.js desativa os blocos escondidos.
     if (document.getElementById("resumo-etiquetas-evento")) {
         values.etiquetas = [...eventForm.querySelectorAll(".etiquetas-bloco:not(:disabled)")]
             .map(summarizeLabels)

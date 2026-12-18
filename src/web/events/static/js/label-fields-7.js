@@ -110,7 +110,7 @@
             last ||= first;
             const row = document.createElement("tr");
             row.dataset.faixa = "";
-            for (const [value, name] of [[code, "codes"], [first, "firsts"], [last, "lasts"]]) {
+            for (const [value, name] of [[code, "acronyms"], [first, "initial_numbers"], [last, "final_numbers"]]) {
                 row.insertCell().append(value || "—", hiddenInput(`${prefix}_${name}`, value));
             }
             row.insertCell().textContent = Number(last) - Number(first) + 1;

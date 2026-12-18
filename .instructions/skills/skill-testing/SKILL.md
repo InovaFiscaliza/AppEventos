@@ -25,12 +25,14 @@ Nomes seguem o [AGENTS.md](../../../AGENTS.md); estilo, a [skill-coding](../skil
 | Acesso | [tests/test_access.py](../../../tests/test_access.py) | Toda rota que grava ou abre um formulário de alteração entra na tabela rota × perfil. Os outros arquivos não repetem recusas por perfil. |
 | Menus | [tests/test_navigation.py](../../../tests/test_navigation.py) | Opções liberadas e bloqueadas e módulo destacado. |
 | Tela | `TestClient` com `HtmlPage` | O que o usuário vê e pode acionar: textos, links e destinos dos formulários. |
+| Navegador | [tests/test_browser_forms.py](../../../tests/test_browser_forms.py), Playwright com a aplicação num Uvicorn local | Só formulários cujo JavaScript monta ou confere campos (listas paralelas, faixas, sobreposições): um fluxo completo por formulário, conferindo o objeto entregue ao handler. |
 
 ## 3. Onde fica cada teste
 
 - Use um arquivo por funcionalidade em `tests/`, sem subpastas (`test_<funcionalidade>.py`). Integrações têm arquivo próprio (`test_efiscaliza_api.py`). Acesso e menus ficam nos arquivos transversais da seção 2.
 - Em cada arquivo, siga esta ordem: docstring do módulo, imports, constantes, fixtures e testes em seções `# --- Assunto ---`. As regras vêm primeiro e as rotas depois, na ordem do fluxo do usuário.
 - Não use PostgreSQL, eFiscaliza ou Ibama reais. Substitua handlers e serviços com `monkeypatch` no ponto de uso.
+- Nos testes de navegador, o servidor roda no mesmo processo: o `monkeypatch` do teste vale para ele. Preencha os campos pelo rótulo (`get_by_label`) ou pelo `id`, nunca pelo `name`, para que o teste sobreviva à troca dos nomes. A internet fica bloqueada e um erro de JavaScript reprova o teste.
 
 ## 4. Fixtures e auxiliares compartilhados
 

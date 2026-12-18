@@ -111,7 +111,7 @@ class LabelBatchRegistration:
             batch = self._find(
                 handler, batch_id, event["ID_EVENTO"], event["ID_GRUPO_EVENTO"]
             )
-            if batch.group_id is None or batch.event_id != event["ID_EVENTO"]:
+            if batch.event_group_id is None or batch.event_id != event["ID_EVENTO"]:
                 raise TaggingError(f"O lote {batch.title} não é de sede deste evento.")
             if batch.used:
                 raise TaggingError(_USED_BATCH.format(batch.title, "desligado"))
@@ -240,7 +240,7 @@ class LabelBatchRegistration:
         ):
             raise TaggingError("Informe onde o lote vale.")
         ranges = LabelRanges.parse(
-            data.label_codes, data.label_firsts, data.label_lasts
+            data.label_acronyms, data.label_initial_numbers, data.label_final_numbers
         )
         if not ranges:
             raise TaggingError("Adicione ao menos uma faixa de etiquetas.")
@@ -249,12 +249,12 @@ class LabelBatchRegistration:
         is_linked = group_id is None or data.scope == "event"
         return [
             LabelBatch(
-                group_id=group_id,
+                event_group_id=group_id,
                 event_id=event_id if is_linked else None,
-                permission=BATCH_SCOPES[data.scope],
-                first=item.first,
-                last=item.last,
-                code=item.code,
+                permission_code=BATCH_SCOPES[data.scope],
+                initial_number=item.first,
+                final_number=item.last,
+                acronym=item.code,
             )
             for item in ranges
         ]

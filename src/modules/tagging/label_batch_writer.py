@@ -49,8 +49,8 @@ class LabelBatchWriter(LabelArtReader):
             return
         table, key, owner_id = (
             ("TB_EVENTO", "ID_EVENTO", batches[0].event_id)
-            if batches[0].group_id is None
-            else ("TB_GRUPO_EVENTO", "ID_GRUPO_EVENTO", batches[0].group_id)
+            if batches[0].event_group_id is None
+            else ("TB_GRUPO_EVENTO", "ID_GRUPO_EVENTO", batches[0].event_group_id)
         )
         saved_arts: dict[tuple[int, str | None], int] = {}
         with self._unit_of_work():
@@ -59,7 +59,7 @@ class LabelBatchWriter(LabelArtReader):
                 self._check_overlap(batch)
                 if batch.art is not None:
                     # Um registro por prefixo: cada modelo muda de arte sozinho.
-                    art_key = (id(batch.art), batch.code)
+                    art_key = (id(batch.art), batch.acronym)
                     if art_key not in saved_arts:
                         saved_arts[art_key] = self._insert_label_art(batch.art)
                     art_id = saved_arts[art_key]
@@ -119,9 +119,9 @@ class LabelBatchWriter(LabelArtReader):
             self._update_row(
                 LabelBatch.TABLE,
                 {
-                    "SG_LOTE": batch.code,
-                    "NU_INICIAL": batch.first,
-                    "NU_FINAL": batch.last,
+                    "SG_LOTE": batch.acronym,
+                    "NU_INICIAL": batch.initial_number,
+                    "NU_FINAL": batch.final_number,
                     "ID_EVENTO": batch.event_id,
                 },
                 {"ID_LOTE_ETIQUETA": batch.id},
@@ -168,7 +168,7 @@ class LabelBatchWriter(LabelArtReader):
         outside = sorted(
             number
             for number in (int(row["CO_ETIQUETA"]) for row in rows)
-            if not batch.first <= number <= batch.last
+            if not batch.initial_number <= number <= batch.final_number
         )
         if outside:
             raise TaggingError(
@@ -213,17 +213,23 @@ class LabelBatchWriter(LabelArtReader):
         """
         owner = (
             {"ID_EVENTO": batch.event_id}
-            if batch.group_id is None
-            else {"ID_GRUPO_EVENTO": batch.group_id}
+            if batch.event_group_id is None
+            else {"ID_GRUPO_EVENTO": batch.event_group_id}
         )
         rows = self._select_batch(
             LabelBatch.TABLE,
-            {**owner, "NU_INICIAL__lte": batch.last, "NU_FINAL__gte": batch.first},
+            {
+                **owner,
+                "NU_INICIAL__lte": batch.final_number,
+                "NU_FINAL__gte": batch.initial_number,
+            },
             order_by=(("NU_INICIAL", "ASC"),),
         )
         for row in rows:
             other = LabelBatch.from_row(row)
-            same_code = (batch.code or "").casefold() == (other.code or "").casefold()
+            same_code = (batch.acronym or "").casefold() == (
+                other.acronym or ""
+            ).casefold()
             if other.id != batch.id and (same_code or batch.meets(other)):
                 raise BatchOverlapError(batch, other)
 

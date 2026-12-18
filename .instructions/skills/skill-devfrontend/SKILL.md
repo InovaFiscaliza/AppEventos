@@ -57,7 +57,7 @@ Ordem de carga: os temas e `layout.css` vêm de `layout/base.html`. Depois, o `{
 
 ## 5. Cache
 
-Os links para CSS e JS levam versão (`layout.css?v=1`). Ao alterar um estático, incremente a versão no template que o carrega. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos dos formulários levam a versão no nome (`forms-2.css`, `tagging-form-13.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
+Os links para CSS e JS levam versão (`layout.css?v=1`). Ao alterar um estático, incremente a versão no template que o carrega. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos dos formulários levam a versão no nome (`forms-2.css`, `tagging-form-14.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
 
 ## 6. Identidade visual
 

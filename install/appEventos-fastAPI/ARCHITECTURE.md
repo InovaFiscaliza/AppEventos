@@ -14,7 +14,9 @@ Os anexos ficam em `$HOME/appeventos-dados/anexos` do host, montado em
 
 O código da aplicação e seu `.venv` pertencem ao volume. O Python e o `uv`
 pertencem à imagem, em caminho fixo (`/opt/uv/python`), para que o `.venv`
-continue válido após recriar o container. No início, o entrypoint roda
+continue válido após recriar o container. O Chromium dos testes de tela fica
+na imagem pelo mesmo motivo, em `/opt/ms-playwright`, na versão do
+`playwright` do `uv.lock`. No início, o entrypoint roda
 `uv sync --frozen`, que instala as dependências do `uv.lock` no `.venv`, e o
 Uvicorn desse ambiente executa `src.main:app`. Sem `.venv` utilizável,
 `APP_MODULE` seleciona o import ASGI. O padrão, `bootstrap:app`, tenta importar

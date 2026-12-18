@@ -7,6 +7,7 @@ recusa por rota. Quem pode chamar cada rota está em test_access.py.
 
 from contextlib import nullcontext
 from datetime import date
+from decimal import Decimal
 from unittest.mock import Mock
 
 import pytest
@@ -18,9 +19,10 @@ from psycopg.errors import ForeignKeyViolation
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import (
+    Event,
+    EventError,
     EventFormData,
     EventGroup,
-    RegistrationError,
 )
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
@@ -46,9 +48,9 @@ WAITING_MORE = LabelBatch(3, None, "UM_LOCAL", 6001, 7000, "RIO", id=5)
 EVENT = {"ID_EVENTO": 5, "ID_GRUPO_EVENTO": 3}
 NEW = {
     "scope": "event",
-    "label_codes": [" SAL "],
-    "label_firsts": ["00100"],
-    "label_lasts": ["00200"],
+    "label_acronyms": [" SAL "],
+    "label_initial_numbers": ["00100"],
+    "label_final_numbers": ["00200"],
 }
 
 
@@ -102,12 +104,16 @@ def test_scope_defines_where_the_batch_is_valid(
     """O escopo escolhido define a permissão e o evento do lote."""
     (batch,) = LabelBatchRegistration().validate(form(scope=scope), event_id, group_id)
 
-    assert (batch.group_id, batch.event_id, batch.permission) == (
+    assert (batch.event_group_id, batch.event_id, batch.permission_code) == (
         group_id,
         owner,
         permission,
     )
-    assert (batch.code, batch.first, batch.last) == ("SAL", 100, 200)
+    assert (batch.acronym, batch.initial_number, batch.final_number) == (
+        "SAL",
+        100,
+        200,
+    )
 
 
 @pytest.mark.parametrize(
@@ -117,7 +123,16 @@ def test_scope_defines_where_the_batch_is_valid(
         # Sede aguardando pede um grupo; "só neste evento", um evento.
         ({"scope": "waiting"}, 5, None, "Informe onde o lote vale"),
         ({"scope": "event"}, None, 3, "Informe onde o lote vale"),
-        ({"label_codes": [], "label_firsts": [], "label_lasts": []}, 5, 3, "ao menos"),
+        (
+            {
+                "label_acronyms": [],
+                "label_initial_numbers": [],
+                "label_final_numbers": [],
+            },
+            5,
+            3,
+            "ao menos",
+        ),
     ],
 )
 def test_invalid_batch_is_refused(
@@ -131,12 +146,16 @@ def test_invalid_batch_is_refused(
 def test_each_range_becomes_a_batch() -> None:
     """Cada faixa vira um lote com o próprio prefixo."""
     data = form(
-        label_codes=["RIO", ""], label_firsts=["731", "00001"], label_lasts=["", "500"]
+        label_acronyms=["RIO", ""],
+        label_initial_numbers=["731", "00001"],
+        label_final_numbers=["", "500"],
     )
 
     created = LabelBatchRegistration().validate(data, 5, 3)
 
-    assert [(batch.code, batch.first, batch.last) for batch in created] == [
+    assert [
+        (batch.acronym, batch.initial_number, batch.final_number) for batch in created
+    ] == [
         ("RIO", 731, 731),
         (None, 1, 500),
     ]
@@ -256,16 +275,32 @@ def test_database_failure_is_unavailable(writes: dict) -> None:
 def test_event_with_labels_keeps_its_group(monkeypatch: pytest.MonkeyPatch) -> None:
     """Trocar de grupo poderia repetir números de etiquetas."""
     update = Mock()
+    # O evento validado sai do grupo 3 (vira evento isolado).
+    moved_event = Event(
+        name="Show",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 2),
+        latitude=Decimal("-15.793900"),
+        longitude=Decimal("-47.882800"),
+        municipality_ibge_code=5300108,
+        responsible_fiscal_id=7,
+        has_labeling_test=True,
+        notes=None,
+        inspection_action_code=1,
+        inspection_action="ACAO_2026_00001",
+        event_group_id=None,
+        id=5,
+    )
     monkeypatch.setattr(EventHandler, "has_labels", lambda *_: True)
     monkeypatch.setattr(EventHandler, "update_event", update)
     monkeypatch.setattr(
         EventRegistration,
         "_validate",
-        lambda *_: ({"ID_GRUPO_EVENTO": None}, {7}, (None, []), None, None),
+        lambda *_: (moved_event, {7}, (None, []), None, None),
     )
     event = {"ID_EVENTO": 5, "ID_GRUPO_EVENTO": 3}
 
-    with pytest.raises(RegistrationError, match="não pode mudar de grupo"):
+    with pytest.raises(EventError, match="não pode mudar de grupo"):
         EventRegistration().update(event, EventFormData(), 7)
     update.assert_not_called()
 
@@ -484,13 +519,15 @@ def test_new_batch_is_saved(login, writes) -> None:
 
 def test_refused_batch_reopens_the_form(login, writes) -> None:
     """A recusa volta com o motivo, o Novo lote aberto e os valores digitados."""
-    response = login().post(f"{URL}/lotes", data={**NEW, "label_lasts": ["00050"]})
+    response = login().post(
+        f"{URL}/lotes", data={**NEW, "label_final_numbers": ["00050"]}
+    )
 
     assert response.status_code == 400
     page = HtmlPage(response.text)
     assert "vem antes da primeira" in page.text
-    assert "label_lasts" not in page.hidden_fields
-    assert page.fields["label_lasts"] == ["00050"]
+    assert "label_final_numbers" not in page.hidden_fields
+    assert page.fields["label_final_numbers"] == ["00050"]
 
 
 @pytest.mark.parametrize(

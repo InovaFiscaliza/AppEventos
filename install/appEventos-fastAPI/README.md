@@ -84,6 +84,12 @@ A imagem grava as variáveis `UV_*` em `/etc/environment`, para que sessões SSH
 (inclusive o VS Code) usem o Python de `/opt/uv/python`. Sem isso, um `uv sync`
 pelo terminal baixaria outro Python em `/root`, que se perde na recriação.
 
+A imagem também traz o Chromium dos testes de tela (Playwright), em
+`/opt/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`, gravada da mesma forma). O
+deploy lê a versão do `playwright` no `uv.lock` e instala o navegador dela. Se
+um `uv lock` mudar essa versão, rode `uv run playwright install chromium` no
+container até a próxima reconstrução da imagem.
+
 O container reinicia com `unless-stopped`. A saída inesperada de Uvicorn, NGINX
 ou SSH encerra o runtime e seus demais processos. Com o entrypoint atualizado,
 execute `/appEventos/AppEventos/shell/reiniciar-fastapi.sh` dentro do contêiner

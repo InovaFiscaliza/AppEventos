@@ -9,7 +9,8 @@ fica em `/appEventos`; o Python do projeto (versão de `.python-version`) fica
 em `/opt/uv/python` e o ambiente da aplicação em `/appEventos/AppEventos/.venv`,
 sincronizado com o `uv.lock` a cada início do container. Pacotes do sistema
 pertencem ao build da imagem; dependências Python, ao `uv` do projeto
-(`uv add`, `uv sync`). Para testar código da aplicação, use `uv run` dentro do
+(`uv add`, `uv sync`); o Chromium dos testes de tela, à imagem
+(`/opt/ms-playwright`). Para testar código da aplicação, use `uv run` dentro do
 container; não instale suas dependências nos containers do RF.Fusion.
 
 A primeira subida precisa de acesso à internet para o `uv sync` baixar os

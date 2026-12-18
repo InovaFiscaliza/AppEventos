@@ -12,19 +12,22 @@ from html_page import HtmlPage
 from psycopg import OperationalError
 
 from src.infra.file_store import FileStore
-from src.modules.events.event_access import EventAccess
-from src.modules.events.event_handler import EventHandler
-from src.modules.events.models import EventPermissions
-from src.modules.tagging.models import (
+from src.modules.common import entity_registration
+from src.modules.common.models import (
     MAX_ATTACHMENT_BYTES,
     MAX_ATTACHMENTS,
     MAX_UPLOAD_BYTES,
     AttachmentUpload,
+    EmittedFrequency,
     Entity,
     Responsible,
+)
+from src.modules.events.event_access import EventAccess
+from src.modules.events.event_handler import EventHandler
+from src.modules.events.models import EventPermissions
+from src.modules.tagging.models import (
     TaggingError,
     TaggingFiscal,
-    TaggingFrequency,
     TaggingLabel,
 )
 from src.modules.tagging.tagging_attachments import TaggingAttachments
@@ -127,7 +130,7 @@ def client(monkeypatch: pytest.MonkeyPatch, sign_in) -> TestClient:
         TaggingHandler, "list_event_frequencies", lambda self, event_id, test: []
     )
     monkeypatch.setattr(
-        TaggingHandler,
+        EventHandler,
         "list_team",
         lambda self, event_id: [
             {"ID_FISCAL": 7, "NO_FISCAL": "Daniel"},
@@ -157,16 +160,16 @@ def test_form_shows_options(client: TestClient) -> None:
     page = HtmlPage(client.get("/cadastro/teste-e-etiquetagem").text)
 
     assert FORM_URL in page.forms and "location" in page.fields
-    assert page.options["entity_profile"] == {
+    assert page.options["entity_profile_code"] == {
         "PJ": "Pessoa Jurídica",
         "PF": "Pessoa Física",
     }
-    assert page.options["license"] == {"OUTORGADO": "Outorgado"}
+    assert page.options["license_code"] == {"OUTORGADO": "Outorgado"}
     # Os contatos ficam no painel de responsáveis, não na entidade.
     assert "Responsáveis pela entidade no evento" in page.text
     assert "entity_contact" not in page.fields
     # O texto do banco é escapado no HTML.
-    assert page.options["equipment_type"]["RADIO"] == "Rádio <portátil>"
+    assert page.options["equipment_type_code"]["RADIO"] == "Rádio <portátil>"
     # O campo do tipo "Outros" só aparece com essa opção escolhida.
     assert "equipment_type_other" in page.hidden_fields
     # O tipo de aplicação mostra a faixa só quando a tem.
@@ -182,11 +185,11 @@ def test_form_offers_permissions_with_batch_ranges(client: TestClient) -> None:
     select_event(client)
     page = HtmlPage(client.get("/cadastro/teste-e-etiquetagem").text)
 
-    assert "permission" in page.required
+    assert "permission_code" in page.required
     ranges = {
         item["value"]: json.loads(item["data-faixas"])
         for item in page.data
-        if item.get("name") == "permission"
+        if item.get("name") == "permission_code"
     }
     assert ranges == {"TODOS": [[1, 2000]], "NAO_PERMITIDO": [[21001, 25000]]}
 
@@ -244,25 +247,25 @@ def test_form_reports_database_failure(
 VALID_FORM = {
     "location": "Cabine 01",
     "fiscal_ids": ["42"],
-    "entity_profile": "PJ",
+    "entity_profile_code": "PJ",
     "entity_name": "Rádio Teste Ltda",
-    "entity_document": "11.222.333/0001-81",
-    "equipment_type": "RADIO",
-    "quantity": "2",
-    "type_approved": "1",
+    "entity_document_code": "11.222.333/0001-81",
+    "equipment_type_code": "RADIO",
+    "equipment_quantity": "2",
+    "is_equipment_approved": "1",
     "approval_number": "01234-20-01234",
     "notes": "Rádio reserva",
-    "license": "OUTORGADO",
-    "permission": "TODOS",
-    "labels": ["00001", "00001", "00002"],
+    "license_code": "OUTORGADO",
+    "permission_code": "TODOS",
+    "label_codes": ["00001", "00001", "00002"],
     "responsible_ids": [""],
     "responsible_names": ["João da Silva"],
-    "responsible_documents": ["529.982.247-25"],
-    "responsible_foreign": ["0"],
-    "responsible_phones": [""],
+    "responsible_document_codes": ["529.982.247-25"],
+    "responsible_is_foreign": ["0"],
+    "responsible_phone_codes": [""],
     "responsible_emails": [""],
-    "frequencies": ["433.9251234"],
-    "bandwidths": ["12,5"],
+    "frequencies_mhz": ["433.9251234"],
+    "bandwidths_khz": ["12,5"],
     "application_type_ids": ["1"],
 }
 
@@ -272,9 +275,9 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> list:
     """Substitui a gravação e a leitura de entidades do TaggingHandler."""
     records: list = []
 
-    def insert(self, record):
-        records.append(record)
-        return 99, record.entity_id or 55
+    def insert(self, test):
+        records.append(test)
+        return 99, test.entity.id or 55
 
     monkeypatch.setattr(TaggingHandler, "insert_test", insert)
     monkeypatch.setattr(
@@ -306,29 +309,29 @@ def test_save_builds_record_and_keeps_entity(client: TestClient, saved: list) ->
 
     assert response.status_code == 303
     assert response.headers["location"] == "teste-e-etiquetagem?entity_id=55"
-    record = saved[0]
-    assert record.test.event_id == 5
-    assert record.fiscais == (TaggingFiscal(42),)
-    assert record.entity == Entity(
-        profile="PJ", name="Rádio Teste Ltda", document="11222333000181"
+    test = saved[0]
+    assert test.event_id == 5
+    assert test.fiscais == (TaggingFiscal(42),)
+    assert test.entity == Entity(
+        profile_code="PJ", name="Rádio Teste Ltda", document_code="11222333000181"
     )
-    assert record.responsibles == (
-        Responsible(name="João da Silva", document="52998224725"),
+    assert test.responsibles == (
+        Responsible(name="João da Silva", document_code="52998224725"),
     )
     # Etiquetas como impressas, ligadas ao lote da permissão escolhida.
-    assert record.labels == (TaggingLabel("00001", 1), TaggingLabel("00002", 1))
-    assert record.test.permission == "TODOS"
-    assert record.frequencies == (
-        TaggingFrequency(Decimal("433.9251234"), Decimal("12.5"), 1),
+    assert test.labels == (TaggingLabel("00001", 1), TaggingLabel("00002", 1))
+    assert test.permission_code == "TODOS"
+    assert test.frequencies == (
+        EmittedFrequency(Decimal("433.9251234"), Decimal("12.5"), 1),
     )
     # A frequência leva o evento do teste: a FK composta recusa outro evento.
-    frequency_row = record.frequencies[0].columns(55, record.test.event_id)
+    frequency_row = test.frequencies[0].columns(test.event_id, tagging_test_id=55)
     assert frequency_row["ID_TESTE_ETIQUETAGEM"] == 55
-    assert frequency_row["ID_EVENTO"] == record.test.event_id
+    assert frequency_row["ID_EVENTO"] == test.event_id
     assert "ID_EMISSAO_SUSPEITA" not in frequency_row
-    assert (record.test.quantity, record.test.type_approved) == (2, 1)
+    assert (test.equipment_quantity, test.is_equipment_approved) == (2, True)
     # TX_OBSERVACAO é JSONB: o número de homologação fica separado do texto livre.
-    assert record.test.observation().obj == {
+    assert test.observation().obj == {
         "codHomologacao": "01234-20-01234",
         "textObservacao": "Rádio reserva",
     }
@@ -349,7 +352,7 @@ def test_save_reuses_chosen_entity(client: TestClient, saved: list) -> None:
     )
 
     assert response.headers["location"] == "teste-e-etiquetagem?entity_id=3"
-    assert saved[0].entity_id == 3 and saved[0].entity is None
+    assert saved[0].entity.id == 3 and saved[0].entity.name == "Globo"
 
 
 def test_save_other_equipment_type_goes_to_notes(
@@ -359,12 +362,12 @@ def test_save_other_equipment_type_goes_to_notes(
     select_event(client)
     form = {
         **VALID_FORM,
-        "equipment_type": "OUTROS",
+        "equipment_type_code": "OUTROS",
         "equipment_type_other": " Drone ",
     }
     client.post("/cadastro/teste-e-etiquetagem", data=form, follow_redirects=False)
 
-    test = saved[0].test
+    test = saved[0]
     assert test.columns(55)["CO_TIPO_EQUIPAMENTO"] == "OUTROS"
     assert test.observation().obj == {
         "codHomologacao": "01234-20-01234",
@@ -381,55 +384,49 @@ def test_save_ignores_other_text_for_listed_type(
     form = {**VALID_FORM, "equipment_type_other": "Drone"}
     client.post("/cadastro/teste-e-etiquetagem", data=form, follow_redirects=False)
 
-    assert "tpEquipamento" not in saved[0].test.observation().obj
+    assert "tpEquipamento" not in saved[0].observation().obj
 
 
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"entity_document": "11.222.333/0001-82"}, "O CNPJ informado é inválido"),
-        (
-            {"entity_profile": "PF", "entity_document": "111.111.111-11"},
-            "O CPF informado é inválido",
-        ),
         ({"fiscal_ids": ["7", "99"]}, "Só fiscais da equipe"),
         ({"fiscal_ids": []}, "ao menos um fiscal"),
-        ({"license": "INVENTADA"}, "Escolha a licença"),
+        ({"license_code": "INVENTADA"}, "Escolha a licença"),
         ({"approval_number": " "}, "Informe o número de homologação"),
-        ({"equipment_type": "INVENTADO"}, "Escolha o tipo de equipamento"),
-        ({"equipment_type": "OUTROS"}, "Informe qual é o tipo de equipamento"),
-        ({"bandwidths": []}, "chegaram incompletas"),
-        ({"bandwidths": ["0"]}, "largura de banda em kHz, maior que zero"),
-        ({"bandwidths": ["abc"]}, "largura de banda em kHz, maior que zero"),
+        ({"equipment_type_code": "INVENTADO"}, "Escolha o tipo de equipamento"),
+        ({"equipment_type_code": "OUTROS"}, "Informe qual é o tipo de equipamento"),
+        ({"bandwidths_khz": []}, "chegaram incompletas"),
+        ({"bandwidths_khz": ["0"]}, "largura de banda em kHz, maior que zero"),
+        ({"bandwidths_khz": ["abc"]}, "largura de banda em kHz, maior que zero"),
         ({"application_type_ids": ["99"]}, "Escolha o tipo de aplicação"),
-        ({"frequencies": ["0"]}, "frequência em MHz, maior que zero"),
+        ({"frequencies_mhz": ["0"]}, "frequência em MHz, maior que zero"),
         ({"entity_id": "8"}, "não existe mais"),
         (
-            {"quantity": "3"},
+            {"equipment_quantity": "3"},
             "Informe 3 etiquetas, uma por equipamento. Foram informadas 2.",
         ),
-        ({"labels": []}, "Foram informadas 0"),
-        ({"labels": ["00001", "2A"]}, "deve ter só números"),
-        ({"labels": ["00001", "05000"]}, "não pertence a nenhum lote"),
-        ({"permission": ""}, "Escolha a permissão"),
-        ({"permission": "UM_LOCAL"}, "Escolha a permissão"),
+        ({"label_codes": []}, "Foram informadas 0"),
+        ({"label_codes": ["00001", "2A"]}, "deve ter só números"),
+        ({"label_codes": ["00001", "05000"]}, "não pertence a nenhum lote"),
+        ({"permission_code": ""}, "Escolha a permissão"),
+        ({"permission_code": "UM_LOCAL"}, "Escolha a permissão"),
         (
-            {"labels": ["00001", "21001"]},
+            {"label_codes": ["00001", "21001"]},
             "21001 é de um lote Não permitido, e o teste está como Permitido em todos",
         ),
         (
             {
                 "responsible_ids": [],
                 "responsible_names": [],
-                "responsible_documents": [],
-                "responsible_foreign": [],
-                "responsible_phones": [],
+                "responsible_document_codes": [],
+                "responsible_is_foreign": [],
+                "responsible_phone_codes": [],
                 "responsible_emails": [],
             },
             "ao menos um responsável",
         ),
-        ({"responsible_documents": ["123"]}, "O CPF informado é inválido"),
-        ({"responsible_phones": []}, "chegaram incompletos"),
+        ({"responsible_phone_codes": []}, "chegaram incompletos"),
         ({"responsible_emails": ["sem-arroba"]}, "e-mail válido"),
         ({"responsible_ids": ["77"]}, "não existe mais"),
     ],
@@ -447,6 +444,56 @@ def test_save_rejects_invalid_data(
     assert message in response.text
     assert HtmlPage(response.text).fields["location"] == ["Cabine 01"]
     assert saved == []
+
+
+DOCUMENT_CHANGES = [
+    ({"entity_document_code": "11.222.333/0001-82"}, "O CNPJ informado é inválido"),
+    (
+        {"entity_profile_code": "PF", "entity_document_code": "111.111.111-11"},
+        "O CPF informado é inválido",
+    ),
+    ({"responsible_document_codes": ["123"]}, "O CPF informado é inválido"),
+]
+
+
+@pytest.mark.parametrize(("change", "message"), DOCUMENT_CHANGES)
+def test_save_rejects_invalid_documents(
+    client: TestClient,
+    saved: list,
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict,
+    message: str,
+) -> None:
+    """Com a conferência ligada, CPF e CNPJ têm formato e dígitos verificadores."""
+    monkeypatch.setattr(entity_registration, "VALIDATE_DOCUMENT_DIGITS", True)
+    select_event(client)
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem", data={**VALID_FORM, **change}
+    )
+
+    assert response.status_code == 400
+    assert message in response.text
+    assert saved == []
+
+
+@pytest.mark.parametrize(("change", "message"), DOCUMENT_CHANGES)
+def test_save_accepts_fake_documents_while_check_is_off(
+    client: TestClient, saved: list, change: dict, message: str
+) -> None:
+    """Desligada (testes com dados fictícios), só a pontuação sai do documento."""
+    select_event(client)
+    response = client.post(
+        "/cadastro/teste-e-etiquetagem",
+        data={**VALID_FORM, **change},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    test = saved[0]
+    documents = [test.entity.document_code] + [
+        person.document_code for person in test.responsibles
+    ]
+    assert any(code in documents for code in ("11222333000182", "11111111111", "123"))
 
 
 def test_save_blocks_repeated_document(
@@ -472,14 +519,14 @@ def test_save_accepts_foreign_responsible_and_linked_one(
     select_event(client)
     foreign = {
         **VALID_FORM,
-        "responsible_documents": ["AB123456"],
-        "responsible_foreign": ["1"],
+        "responsible_document_codes": ["AB123456"],
+        "responsible_is_foreign": ["1"],
     }
     response = client.post(
         "/cadastro/teste-e-etiquetagem", data=foreign, follow_redirects=False
     )
     assert response.status_code == 303
-    assert saved[0].responsibles[0].foreign == 1
+    assert saved[0].responsibles[0].is_foreign
 
     monkeypatch.setattr(
         TaggingHandler,
@@ -491,9 +538,9 @@ def test_save_accepts_foreign_responsible_and_linked_one(
         "entity_id": "3",
         "responsible_ids": [],
         "responsible_names": [],
-        "responsible_documents": [],
-        "responsible_foreign": [],
-        "responsible_phones": [],
+        "responsible_document_codes": [],
+        "responsible_is_foreign": [],
+        "responsible_phone_codes": [],
         "responsible_emails": [],
     }
     response = client.post(
@@ -505,10 +552,10 @@ def test_save_accepts_foreign_responsible_and_linked_one(
 
 PERSON_FORM = {
     **VALID_FORM,
-    "entity_profile": "PF",
+    "entity_profile_code": "PF",
     "entity_name": "Maria Souza",
-    "entity_document": "529.982.247-25",
-    "own_phone": "84 99999-0000",
+    "entity_document_code": "529.982.247-25",
+    "own_phone_code": "84 99999-0000",
     "own_email": "maria@exemplo.com",
 }
 
@@ -524,8 +571,8 @@ def test_save_person_is_own_responsible(client: TestClient, saved: list) -> None
     assert saved[0].responsibles == (
         Responsible(
             name="Maria Souza",
-            document="52998224725",
-            phone="84 99999-0000",
+            document_code="52998224725",
+            phone_code="84 99999-0000",
             email="maria@exemplo.com",
         ),
     )
@@ -534,7 +581,7 @@ def test_save_person_is_own_responsible(client: TestClient, saved: list) -> None
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"entity_document": ""}, "Informe o CPF de Maria Souza"),
+        ({"entity_document_code": ""}, "Informe o CPF de Maria Souza"),
         ({"own_email": "sem-arroba"}, "e-mail válido para Maria Souza"),
     ],
 )
@@ -561,7 +608,7 @@ def test_form_keeps_person_contact_after_error(client: TestClient, saved: list) 
     page = HtmlPage(page.text)
 
     assert page.fields["own_email"] == ["maria@exemplo.com"]
-    assert page.fields["own_phone"] == ["84 99999-0000"]
+    assert page.fields["own_phone_code"] == ["84 99999-0000"]
 
 
 def test_save_chosen_person_sends_her_contact(
@@ -586,12 +633,12 @@ def test_save_chosen_person_sends_her_contact(
     )
 
     assert response.status_code == 303
-    assert saved[0].entity is None
+    assert saved[0].entity.id == 4
     assert saved[0].responsibles == (
         Responsible(
             name="Maria Souza",
-            document="52998224725",
-            phone="84 99999-0000",
+            document_code="52998224725",
+            phone_code="84 99999-0000",
             email="maria@exemplo.com",
         ),
     )
@@ -604,9 +651,9 @@ def test_save_corrects_known_responsible(client: TestClient, saved: list) -> Non
         **VALID_FORM,
         "responsible_ids": ["10", ""],
         "responsible_names": ["Carlos Alberto", "Ana"],
-        "responsible_documents": ["000", "AB123456"],
-        "responsible_foreign": ["0", "1"],
-        "responsible_phones": ["84 98888-0000", ""],
+        "responsible_document_codes": ["000", "AB123456"],
+        "responsible_is_foreign": ["0", "1"],
+        "responsible_phone_codes": ["84 98888-0000", ""],
         "responsible_emails": ["", ""],
     }
     response = client.post(
@@ -617,11 +664,11 @@ def test_save_corrects_known_responsible(client: TestClient, saved: list) -> Non
     assert saved[0].responsibles == (
         Responsible(
             name="Carlos Alberto",
-            document="52998224725",
-            phone="84 98888-0000",
+            document_code="52998224725",
+            phone_code="84 98888-0000",
             id=10,
         ),
-        Responsible(name="Ana", document="AB123456", foreign=1),
+        Responsible(name="Ana", document_code="AB123456", is_foreign=True),
     )
 
 
@@ -641,9 +688,9 @@ def test_save_rejects_repeated_responsible(
         **VALID_FORM,
         "responsible_ids": ids,
         "responsible_names": ["Carlos", "Carlos"],
-        "responsible_documents": documents,
-        "responsible_foreign": ["0", "0"],
-        "responsible_phones": ["", ""],
+        "responsible_document_codes": documents,
+        "responsible_is_foreign": ["0", "0"],
+        "responsible_phone_codes": ["", ""],
         "responsible_emails": ["", ""],
     }
     response = client.post("/cadastro/teste-e-etiquetagem", data=form)
@@ -673,10 +720,13 @@ def test_save_responsible_updates_known_person(
 
     assert handler._save_responsible(Responsible(name="X", id=7)) == 7
     assert (
-        handler._save_responsible(Responsible(name="X", document="52998224725")) == 10
+        handler._save_responsible(Responsible(name="X", document_code="52998224725"))
+        == 10
     )
     assert (
-        handler._save_responsible(Responsible(name="X", document="AB1", foreign=1))
+        handler._save_responsible(
+            Responsible(name="X", document_code="AB1", is_foreign=True)
+        )
         == 30
     )
     assert updates == [{"ID_RESPONSAVEL": 7}, {"ID_RESPONSAVEL": 10}]
@@ -865,7 +915,7 @@ def stored(monkeypatch: pytest.MonkeyPatch, saved: list) -> list:
     monkeypatch.setattr(
         TaggingHandler,
         "update_test",
-        lambda self, test_id, record: updates.append((test_id, record)) or True,
+        lambda self, test, removed=(): updates.append((test, removed)) or True,
     )
     monkeypatch.setattr(TaggingHandler, "list_attachments", lambda self, test_id: [])
     return updates
@@ -898,7 +948,7 @@ def test_query_detail_is_read_only_then_editable(
     assert "01234-20-01234" in page.text
     assert page.fields["notes"] == ["Rádio reserva"]
     # A emissão gravada mostra a largura digitada e envia o ID do tipo.
-    assert page.fields["bandwidths"] == ["12.5"] and "12.5" in page.text
+    assert page.fields["bandwidths_khz"] == ["12.5"] and "12.5" in page.text
     assert page.fields["application_type_ids"] == ["1"]
 
     page = HtmlPage(client.get(f"{url}?edit=1").text)
@@ -909,17 +959,24 @@ def test_query_detail_is_read_only_then_editable(
 def test_query_saves_changes(client: TestClient, stored: list) -> None:
     """Salvar valida pelas mesmas regras do cadastro e volta ao teste em leitura."""
     select_event(client)
-    form = {**VALID_FORM, "entity_id": "3", "quantity": "1", "labels": ["00009"]}
+    form = {
+        **VALID_FORM,
+        "entity_id": "3",
+        "equipment_quantity": "1",
+        "label_codes": ["00009"],
+    }
     response = client.post(
         "/consulta/teste-e-etiquetagem/99", data=form, follow_redirects=False
     )
 
     assert response.status_code == 303
     assert response.headers["location"] == "99"
-    test_id, record = stored[0]
-    assert test_id == 99 and record.labels == (TaggingLabel("00009", 1),)
+    test, _ = stored[0]
+    assert test.id == 99 and test.labels == (TaggingLabel("00009", 1),)
 
-    error = client.post("/consulta/teste-e-etiquetagem/99", data={**form, "labels": []})
+    error = client.post(
+        "/consulta/teste-e-etiquetagem/99", data={**form, "label_codes": []}
+    )
     assert error.status_code == 400 and "uma por equipamento" in error.text
 
 
@@ -1015,11 +1072,16 @@ def test_form_shows_labels_as_ranges(client: TestClient) -> None:
     labels = [f"{n:05d}" for n in [*range(1, 11), *range(31, 41)]]
     page = client.post(
         "/cadastro/teste-e-etiquetagem",
-        data={**VALID_FORM, "quantity": "20", "labels": labels, "location": ""},
+        data={
+            **VALID_FORM,
+            "equipment_quantity": "20",
+            "label_codes": labels,
+            "location": "",
+        },
     ).text
 
     assert "00001 a 00010 (10)" in page and "00031 a 00040 (10)" in page
-    assert len(HtmlPage(page).fields["labels"]) == 20
+    assert len(HtmlPage(page).fields["label_codes"]) == 20
 
 
 def test_save_ignores_approval_number_when_not_approved(
@@ -1027,14 +1089,14 @@ def test_save_ignores_approval_number_when_not_approved(
 ) -> None:
     """Sem homologação, o número enviado é descartado e não vai às observações."""
     select_event(client)
-    form = {**VALID_FORM, "type_approved": "0", "notes": ""}
+    form = {**VALID_FORM, "is_equipment_approved": "0", "notes": ""}
     response = client.post(
         "/cadastro/teste-e-etiquetagem", data=form, follow_redirects=False
     )
 
     assert response.status_code == 303
-    assert saved[0].test.approval_number is None
-    assert saved[0].test.observation() is None
+    assert saved[0].approval_number is None
+    assert saved[0].observation() is None
 
 
 def test_save_compares_used_labels_by_number(
@@ -1256,14 +1318,15 @@ def test_save_stores_attachments(
     assert response.status_code == 303
     (record,) = saved
     kinds = [
-        (item.file_name, item.content_type, item.size) for item in record.attachments
+        (item.file_name, item.content_type, item.size_bytes)
+        for item in record.attachments
     ]
     # O tipo gravado vem da extensão conferida, não do que o navegador informou.
     assert kinds == [
         ("laudo.pdf", "application/pdf", len(PDF)),
         ("foto.jpeg", "image/jpeg", len(JPEG)),
     ]
-    stored_files = [attachment_dir / item.reference for item in record.attachments]
+    stored_files = [attachment_dir / item.file_reference for item in record.attachments]
     assert [path.read_bytes() for path in stored_files] == [PDF, JPEG]
     # NO_PATH leva o caminho absoluto do arquivo gravado.
     paths = [item.columns(99)["NO_PATH"] for item in record.attachments]
@@ -1372,7 +1435,12 @@ def test_query_edit_removes_marked_attachments_after_saving(
 ) -> None:
     """O anexo marcado sai do banco e da pasta; o novo se soma aos que ficam."""
     select_event(client)
-    form = {**VALID_FORM, "entity_id": "3", "quantity": "1", "labels": ["00009"]}
+    form = {
+        **VALID_FORM,
+        "entity_id": "3",
+        "equipment_quantity": "1",
+        "label_codes": ["00009"],
+    }
     response = client.post(
         "/consulta/teste-e-etiquetagem/99",
         data={**form, "removed_attachment_ids": ["1"]},
@@ -1381,10 +1449,10 @@ def test_query_edit_removes_marked_attachments_after_saving(
     )
 
     assert response.status_code == 303
-    ((_, record),) = stored
-    assert record.removed_attachment_ids == (1,)
+    ((record, removed),) = stored
+    assert removed == (1,)
     assert [item.file_name for item in record.attachments] == ["foto.jpg"]
     kept = attachment_dir / with_attachments[1]["TX_REFERENCIA_ARQUIVO"]
     assert sorted(files_in(attachment_dir)) == sorted(
-        [kept, attachment_dir / record.attachments[0].reference]
+        [kept, attachment_dir / record.attachments[0].file_reference]
     )

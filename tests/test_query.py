@@ -18,7 +18,7 @@ from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_filters import EventFilters
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
-from src.modules.events.models import GLOBAL_ROLES, Event, EventPermissions
+from src.modules.events.models import GLOBAL_ROLES, EventPermissions, EventSummary
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
 from src.utils import efiscaliza_api
@@ -245,9 +245,9 @@ def form(**changes: object) -> dict[str, object]:
         "longitude": "-35.209000",
         "responsible_fiscal_id": "7",
         "fiscal_ids": ["7", "8", "9"],
-        "labeling_test": "1",
+        "has_labeling_test": "1",
         "notes": "",
-        "action_code": "248368",
+        "inspection_action_code": "248368",
         **changes,
     }
 
@@ -258,7 +258,7 @@ SAVED = {
     "start_date": ["2026-06-01"],
     "latitude": ["0.000000"],
     "municipio-evento": ["Natal (RN)"],
-    "action_code": ["248368"],
+    "inspection_action_code": ["248368"],
     "texto-acao-evento": ["ACAO_2026_00162"],
     "fiscal_ids": ["7", "8", "9"],
     "responsible_fiscal_id": ["7"],
@@ -418,7 +418,7 @@ def test_changed_action_requires_receipt(login, db) -> None:
 
     for receipt in ("", saved):
         response = client.post(
-            URL, data=form(action_code="999", action_receipt=receipt)
+            URL, data=form(inspection_action_code="999", action_receipt=receipt)
         )
         assert response.status_code == 400
         assert "O código não corresponde à ação consultada." in response.text
@@ -427,7 +427,7 @@ def test_changed_action_requires_receipt(login, db) -> None:
     new_receipt = ActionReceipt().issue(999, "ACAO_NOVA", FISCAL_ID)
     assert (
         client.post(
-            URL, data=form(action_code="999", action_receipt=new_receipt)
+            URL, data=form(inspection_action_code="999", action_receipt=new_receipt)
         ).status_code
         == 200
     )
@@ -646,9 +646,9 @@ def test_permissions_by_link_and_mode(
     assert access.can_register(6) == access.can_edit(6) == access.is_elevated
 
 
-def event_on(start: date | None, end: date | None) -> Event:
+def event_on(start: date | None, end: date | None) -> EventSummary:
     """Evento ativo com as datas informadas e os demais campos vazios."""
-    return Event(1, "Evento", start, end, None, None, None, is_active=True)
+    return EventSummary(1, "Evento", start, end, None, None, None, is_active=True)
 
 
 @pytest.mark.parametrize(
@@ -986,7 +986,7 @@ def test_summary_separates_deactivated_events(db) -> None:
     db.events[5]["IC_ATIVO"] = 0
 
     with closing(EventHandler()) as handler:
-        events = [Event.from_row(row) for row in handler.list_summaries()]
+        events = [EventSummary.from_row(row) for row in handler.list_summaries()]
 
     assert [(event.id, event.is_active) for event in events] == [(5, False)]
 
@@ -994,8 +994,12 @@ def test_summary_separates_deactivated_events(db) -> None:
 def test_event_filters_by_situation() -> None:
     """A situação separa ativos de desativados; valor desconhecido não filtra."""
     events = [
-        Event(5, "São João", None, None, "Natal (RN)", "RN", None, is_active=True),
-        Event(6, "Carnaval", None, None, "Recife (PE)", "PE", None, is_active=False),
+        EventSummary(
+            5, "São João", None, None, "Natal (RN)", "RN", None, is_active=True
+        ),
+        EventSummary(
+            6, "Carnaval", None, None, "Recife (PE)", "PE", None, is_active=False
+        ),
     ]
     fields = {"name": "", "state": "", "start_date": "", "end_date": ""}
 

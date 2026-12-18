@@ -26,6 +26,9 @@ if [[ ! -r "$project_dir/.python-version" ]]; then
     exit 1
 fi
 python_version="$(tr -d '[:space:]' < "$project_dir/.python-version")"
+# Versão do playwright no uv.lock: o Chromium da imagem é o dessa versão.
+playwright_version="$(awk '/^name = "playwright"$/ {found=1; next}
+    found && /^version = / {gsub(/"/, "", $3); print $3; exit}' "$project_dir/uv.lock")"
 mkdir -p "$attachments_dir"
 if podman container exists "$container_name"; then
     echo "ERROR: $container_name already exists; no resources were replaced." >&2
@@ -33,6 +36,7 @@ if podman container exists "$container_name"; then
 fi
 podman network inspect podman >/dev/null
 podman build --pull=always --build-arg "PYTHON_VERSION=$python_version" \
+    --build-arg "PLAYWRIGHT_VERSION=$playwright_version" \
     -t "$image_name" "$script_dir"
 podman volume exists appeventos-fastapi-ssh || podman volume create appeventos-fastapi-ssh >/dev/null
 podman run -d \

@@ -1,11 +1,11 @@
 """Consulta e persiste eventos e os vínculos da equipe de fiscalização."""
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from typing import cast
 
 from src.infra.db_handler import DbRow
-from src.modules.events.models import EventGroup
+from src.modules.events.models import Event, EventGroup
 from src.modules.tagging.label_batch_writer import LabelBatchWriter
 from src.modules.tagging.models import LabelBatch, LabelBatchChanges
 
@@ -208,26 +208,17 @@ class EventHandler(LabelBatchWriter):
             if changes is not None and not self._apply_batch_changes(group.id, changes):
                 return False
             changed = self._update_row(
-                "TB_GRUPO_EVENTO",
-                {
-                    "NO_GRUPO_EVENTO": group.name,
-                    "IC_TESTE_ETIQUETAGEM": int(group.has_labeling_test),
-                },
-                {"ID_GRUPO_EVENTO": group.id},
+                EventGroup.TABLE, group.columns(), {"ID_GRUPO_EVENTO": group.id}
             )
         return changed > 0
 
     def insert_event_group(
-        self,
-        name: str,
-        has_labeling_test: bool,
-        batches: Sequence[LabelBatch] = (),
+        self, group: EventGroup, batches: Sequence[LabelBatch] = ()
     ) -> EventGroup:
         """Grava um grupo de eventos e seus lotes de etiquetas, tudo ou nada.
 
         Args:
-            name (str): Nome do grupo, já validado.
-            has_labeling_test (bool): Se o grupo tem teste de etiquetagem.
+            group (EventGroup): Grupo validado, ainda sem `id`.
             batches (Sequence[LabelBatch]): Lotes gerais, ainda sem o grupo.
 
         Returns:
@@ -240,12 +231,7 @@ class EventHandler(LabelBatchWriter):
         """
         with self._unit_of_work():
             row = self._insert_row(
-                "TB_GRUPO_EVENTO",
-                {
-                    "NO_GRUPO_EVENTO": name,
-                    "IC_TESTE_ETIQUETAGEM": int(has_labeling_test),
-                },
-                returning=_GROUP_COLUMNS,
+                EventGroup.TABLE, group.columns(), returning=_GROUP_COLUMNS
             )
             if row is None:
                 raise RuntimeError(
@@ -253,7 +239,7 @@ class EventHandler(LabelBatchWriter):
                 )
             group = EventGroup.from_row(row)
             self._add_label_batches(
-                [replace(batch, group_id=group.id) for batch in batches]
+                [replace(batch, event_group_id=group.id) for batch in batches]
             )
         return group
 
@@ -314,6 +300,28 @@ class EventHandler(LabelBatchWriter):
             columns=("ID_EVENTO", "NO_EVENTO"),
         )
 
+    def list_team(self, event_id: int) -> list[DbRow]:
+        """Lista os fiscais da equipe do evento, que podem participar dos registros.
+
+        Args:
+            event_id (int): Identificador do evento de trabalho.
+
+        Returns:
+            list[DbRow]: `ID_FISCAL` e `NO_FISCAL` em ordem alfabética. Vazia
+                se o evento não tiver equipe.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        with self._unit_of_work():
+            ids = self._list_team_ids(event_id)
+            return self._select_batch(
+                "TB_FISCAL",
+                {"ID_FISCAL__in": ids},
+                columns=("ID_FISCAL", "NO_FISCAL"),
+                order_by=(("NO_FISCAL", "ASC"), ("ID_FISCAL", "ASC")),
+            )
+
     def has_labels(self, event_id: int) -> bool:
         """Indica se o evento já tem lote de etiquetas ou etiquetas afixadas.
 
@@ -346,14 +354,14 @@ class EventHandler(LabelBatchWriter):
 
     def insert_event(
         self,
-        data: Mapping[str, object],
+        event: Event,
         team: Collection[int],
         batches: Sequence[LabelBatch] = (),
     ) -> int:
         """Insere um evento, sua equipe e seus lotes de etiquetas, tudo ou nada.
 
         Args:
-            data (Mapping[str, object]): Colunas e valores validados de TB_EVENTO.
+            event (Event): Evento validado, com o responsável já gravado.
             team (Collection[int]): IDs únicos dos fiscais, incluindo o
                 responsável quando informado. Pode ser vazia.
             batches (Sequence[LabelBatch]): Lotes do evento, ainda sem ele.
@@ -367,29 +375,28 @@ class EventHandler(LabelBatchWriter):
             RuntimeError: Se o insert não devolver o identificador do evento.
         """
         with self._unit_of_work():
-            event = self._insert_row("TB_EVENTO", data, returning=("ID_EVENTO",))
-            if event is None:
+            row = self._insert_row(
+                Event.TABLE, event.columns(), returning=("ID_EVENTO",)
+            )
+            if row is None:
                 raise RuntimeError(
                     "A inserção do evento não retornou seu identificador."
                 )
-            event_id = cast(int, event["ID_EVENTO"])
-            self._insert_team(event_id, team, data.get("ID_FISCAL_RESPONSAVEL"))
+            event_id = cast(int, row["ID_EVENTO"])
+            self._insert_team(event_id, team, event.responsible_fiscal_id)
             self._add_label_batches(
                 [replace(batch, event_id=event_id) for batch in batches]
             )
         return event_id
 
-    def update_event(
-        self, event_id: int, data: Mapping[str, object], team: Collection[int]
-    ) -> bool:
+    def update_event(self, event: Event, team: Collection[int]) -> bool:
         """Atualiza um evento e sua equipe na mesma transação.
 
         Os vínculos que permanecem conservam seus papéis. Muda apenas a
         coordenação de quem deixa de ser ou passa a ser o responsável.
 
         Args:
-            event_id (int): Identificador do evento.
-            data (Mapping[str, object]): Colunas e valores validados de TB_EVENTO.
+            event (Event): Evento validado, com o `id`.
             team (Collection[int]): IDs únicos dos fiscais, incluindo o
                 responsável quando informado. Pode ser vazia.
 
@@ -397,23 +404,26 @@ class EventHandler(LabelBatchWriter):
             bool: False se o evento não existir ou tiver sido excluído.
 
         Raises:
+            ValueError: Se o evento não trouxer `id`.
             psycopg.Error: Se o PostgreSQL rejeitar a gravação ou a transação falhar.
         """
-        responsible = data.get("ID_FISCAL_RESPONSAVEL")
+        if event.id is None:
+            raise ValueError("A edição precisa do ID do evento.")
+        event_id, responsible = event.id, event.responsible_fiscal_id
         with self._unit_of_work():
             # O bloqueio impede que duas edições alterem a equipe ao mesmo tempo.
-            event = self._select_batch(
-                "TB_EVENTO",
+            locked = self._select_batch(
+                Event.TABLE,
                 {**_ACTIVE, "ID_EVENTO": event_id},
                 columns=("ID_FISCAL_RESPONSAVEL",),
                 for_update=True,
             )
-            if not event:
+            if not locked:
                 return False
-            previous = event[0]["ID_FISCAL_RESPONSAVEL"]
+            previous = locked[0]["ID_FISCAL_RESPONSAVEL"]
             current = set(self._list_team_ids(event_id))
 
-            self._update_row("TB_EVENTO", data, {"ID_EVENTO": event_id})
+            self._update_row(Event.TABLE, event.columns(), {"ID_EVENTO": event_id})
             if removed := sorted(current - set(team)):
                 self._delete_batch(
                     "TB_EVENTO_FISCAL",

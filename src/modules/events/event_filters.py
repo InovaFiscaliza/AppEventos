@@ -4,7 +4,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
-from src.modules.events.models import Event
+from src.modules.events.models import EventSummary
 
 
 @dataclass(frozen=True)
@@ -94,8 +94,8 @@ class EventFilters:
         ) or (self.active is not None)
 
     def apply(
-        self, events: list[Event], group_names: dict[int, str] | None = None
-    ) -> list[Event]:
+        self, events: list[EventSummary], group_names: dict[int, str] | None = None
+    ) -> list[EventSummary]:
         """Mantém só os eventos que atendem a todos os filtros.
 
         O filtro de datas mantém os eventos cujo período se sobrepõe ao
@@ -103,12 +103,12 @@ class EventFilters:
         um evento sem datas sai da lista quando há filtro de datas.
 
         Args:
-            events (list[Event]): Eventos da lista de consulta.
+            events (list[EventSummary]): Eventos da lista de consulta.
             group_names (dict[int, str] | None): Nome de cada grupo, pelo
                 ID_GRUPO_EVENTO. Só é usado pelo filtro de grupo.
 
         Returns:
-            list[Event]: Eventos que atendem aos filtros, na mesma ordem.
+            list[EventSummary]: Eventos que atendem aos filtros, na mesma ordem.
         """
         names = group_names or {}
         return [
@@ -118,22 +118,22 @@ class EventFilters:
         ]
 
     @staticmethod
-    def list_states(events: list[Event]) -> list[str]:
+    def list_states(events: list[EventSummary]) -> list[str]:
         """Lista as UFs dos eventos, para as opções do filtro de estado.
 
         Args:
-            events (list[Event]): Eventos da lista de consulta.
+            events (list[EventSummary]): Eventos da lista de consulta.
 
         Returns:
             list[str]: Siglas sem repetição, em ordem alfabética.
         """
         return sorted({event.state for event in events if event.state})
 
-    def _is_match(self, event: Event, group_name: str) -> bool:
+    def _is_match(self, event: EventSummary, group_name: str) -> bool:
         """Indica se um evento atende aos filtros.
 
         Args:
-            event (Event): Evento da lista de consulta.
+            event (EventSummary): Evento da lista de consulta.
             group_name (str): Nome do grupo do evento; vazio no evento isolado.
 
         Returns:

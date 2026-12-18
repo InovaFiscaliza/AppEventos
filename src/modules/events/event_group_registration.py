@@ -11,10 +11,10 @@ from psycopg.errors import UniqueViolation
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.models import (
     MAX_GROUP_NAME_LENGTH,
+    EventError,
     EventGroup,
     EventGroupEditData,
     EventGroupFormData,
-    RegistrationError,
 )
 from src.modules.tagging.label_batch_builder import LabelBatchBuilder
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
@@ -60,11 +60,11 @@ class EventGroupRegistration:
             EventGroup: Grupo gravado.
 
         Raises:
-            RegistrationError: Se um campo for inválido ou o nome já existir,
+            EventError: Se um campo for inválido ou o nome já existir,
                 ou se o banco falhar (`unavailable`).
         """
         name = self._validate_name(data.name)
-        has_labeling_test = self._validate_labeling_test(data.labeling_test)
+        has_labeling_test = self._validate_labeling_test(data.has_labeling_test)
         try:
             batches = (
                 LabelBatchBuilder.build(data, images, None, "all")
@@ -72,24 +72,26 @@ class EventGroupRegistration:
                 else []
             )
         except TaggingError as error:
-            raise RegistrationError(str(error)) from error
+            raise EventError(str(error)) from error
         try:
             with closing(EventHandler()) as handler:
                 existing = handler.find_event_group(name)
                 if existing is None:
-                    return handler.insert_event_group(name, has_labeling_test, batches)
+                    return handler.insert_event_group(
+                        EventGroup(None, name, has_labeling_test), batches
+                    )
         except BatchOverlapError as error:
             # Duas faixas locais da mesma sede com números em comum.
-            raise RegistrationError(str(error)) from error
+            raise EventError(str(error)) from error
         except UniqueViolation as error:
             # Dois cadastros simultâneos do mesmo nome passam pela busca prévia.
-            raise RegistrationError(self._describe_duplicate(name)) from error
+            raise EventError(self._describe_duplicate(name)) from error
         except Error as error:
             logger.exception("Falha ao cadastrar o grupo de eventos.")
-            raise RegistrationError(
+            raise EventError(
                 "Não foi possível gravar o grupo no banco de dados.", unavailable=True
             ) from error
-        raise RegistrationError(self._describe_duplicate(existing.name))
+        raise EventError(self._describe_duplicate(existing.name))
 
     def update(self, group_id: int, data: EventGroupEditData) -> EventGroup:
         """Grava a edição do grupo: nome, teste, faixas e lotes novos.
@@ -106,7 +108,7 @@ class EventGroupRegistration:
             EventGroup: Grupo gravado.
 
         Raises:
-            RegistrationError: Se um campo for inválido, o nome for de outro
+            EventError: Se um campo for inválido, o nome for de outro
                 grupo, uma faixa se sobrepuser a outra ou deixar de fora
                 etiquetas usadas, o grupo ou um lote tiver mudado, ou se o
                 banco falhar (`unavailable`).
@@ -114,7 +116,7 @@ class EventGroupRegistration:
         group = EventGroup(
             group_id,
             self._validate_name(data.name),
-            self._validate_labeling_test(data.labeling_test),
+            self._validate_labeling_test(data.has_labeling_test),
         )
         try:
             with (
@@ -124,7 +126,7 @@ class EventGroupRegistration:
                 existing = handler.find_event_group(group.name)
                 # O mesmo grupo pode só trocar maiúsculas e minúsculas.
                 if existing is not None and existing.id != group_id:
-                    raise RegistrationError(self._describe_duplicate(existing.name))
+                    raise EventError(self._describe_duplicate(existing.name))
                 changes = self._validate_batch_changes(
                     group_id,
                     data,
@@ -132,14 +134,14 @@ class EventGroupRegistration:
                     handler.list_group_event_ids(group_id),
                 )
                 if not handler.update_event_group(group, changes):
-                    raise RegistrationError(_CHANGED_GROUP)
+                    raise EventError(_CHANGED_GROUP)
         except (TaggingError, BatchOverlapError) as error:
-            raise RegistrationError(str(error)) from error
+            raise EventError(str(error)) from error
         except UniqueViolation as error:
-            raise RegistrationError(self._describe_duplicate(group.name)) from error
+            raise EventError(self._describe_duplicate(group.name)) from error
         except Error as error:
             logger.exception("Falha ao atualizar o grupo de eventos.")
-            raise RegistrationError(
+            raise EventError(
                 "Não foi possível gravar o grupo no banco de dados.", unavailable=True
             ) from error
         return group
@@ -166,10 +168,14 @@ class EventGroupRegistration:
             TaggingError: Se uma faixa ou um evento for inválido, ou um lote
                 não existir mais.
         """
-        if not len(data.batch_ids) == len(data.batch_codes) == len(data.batch_events):
+        if (
+            not len(data.batch_ids)
+            == len(data.batch_acronyms)
+            == len(data.batch_event_ids)
+        ):
             raise TaggingError("As faixas de etiquetas chegaram incompletas.")
         ranges = LabelRanges.parse(
-            data.batch_codes, data.batch_firsts, data.batch_lasts
+            data.batch_acronyms, data.batch_initial_numbers, data.batch_final_numbers
         )
         saved = {batch.id: batch for batch in current}
         try:
@@ -180,13 +186,15 @@ class EventGroupRegistration:
         if not set(ids) <= set(saved) or not deleted <= set(ids):
             raise TaggingError(_CHANGED_GROUP)
         updated = []
-        for batch_id, item, event in zip(ids, ranges, data.batch_events, strict=True):
+        for batch_id, item, event in zip(
+            ids, ranges, data.batch_event_ids, strict=True
+        ):
             batch = saved[batch_id]
             if batch_id in deleted:
                 continue
             event_id = batch.event_id
             # Só o lote de sede muda de evento: os outros valem em todo o grupo.
-            if batch.permission == SINGLE_PLACE:
+            if batch.permission_code == SINGLE_PLACE:
                 event_id = int(event) if event.isdigit() else None
                 if event_id is not None and event_id not in event_ids | {
                     batch.event_id
@@ -196,16 +204,16 @@ class EventGroupRegistration:
                     )
             changed = replace(
                 batch,
-                code=item.code,
-                first=item.first,
-                last=item.last,
+                acronym=item.code,
+                initial_number=item.first,
+                final_number=item.last,
                 event_id=event_id,
             )
             if changed != batch:
                 updated.append(changed)
         added = (
             EventGroupRegistration._validate_new_batches(group_id, data, event_ids)
-            if data.label_firsts
+            if data.label_initial_numbers
             else []
         )
         return LabelBatchChanges(updated, sorted(deleted), added)
@@ -232,8 +240,8 @@ class EventGroupRegistration:
         """
         if data.scope != _REGIONAL:
             return LabelBatchRegistration().validate(data, None, group_id)
-        event_id = int(data.seat_event) if data.seat_event.isdigit() else None
-        if data.seat_event and event_id not in event_ids:
+        event_id = int(data.seat_event_id) if data.seat_event_id.isdigit() else None
+        if data.seat_event_id and event_id not in event_ids:
             raise TaggingError("Escolha um evento ativo do grupo para o lote regional.")
         scope = "event" if event_id else "waiting"
         return LabelBatchRegistration().validate(
@@ -251,10 +259,10 @@ class EventGroupRegistration:
             bool: True se o grupo tem teste de etiquetagem.
 
         Raises:
-            RegistrationError: Se o valor não for "0" nem "1".
+            EventError: Se o valor não for "0" nem "1".
         """
         if flag not in ("0", "1"):
-            raise RegistrationError("Informe se o grupo possui teste de etiquetagem.")
+            raise EventError("Informe se o grupo possui teste de etiquetagem.")
         return flag == "1"
 
     @staticmethod
@@ -268,13 +276,13 @@ class EventGroupRegistration:
             str: Nome sem espaços nas extremidades nem repetidos no meio.
 
         Raises:
-            RegistrationError: Se o nome estiver vazio ou for longo demais.
+            EventError: Se o nome estiver vazio ou for longo demais.
         """
         name = " ".join(name.split())
         if not name:
-            raise RegistrationError("Informe o nome do grupo.")
+            raise EventError("Informe o nome do grupo.")
         if len(name) > MAX_GROUP_NAME_LENGTH:
-            raise RegistrationError(
+            raise EventError(
                 f"O nome do grupo deve ter até {MAX_GROUP_NAME_LENGTH} caracteres."
             )
         return name

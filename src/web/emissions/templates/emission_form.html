@@ -145,8 +145,8 @@
                     <legend>Perfil</legend>
                     {% for profile in options.profiles %}
                     <label class="teste-opcao">
-                        <input type="radio" name="entity_profile" value="{{ profile.CO_PERFIL }}"
-                               {%- if form.entity_profile == profile.CO_PERFIL %} checked{% endif %}>
+                        <input type="radio" name="entity_profile_code" value="{{ profile.CO_PERFIL }}"
+                               {%- if form.entity_profile_code == profile.CO_PERFIL %} checked{% endif %}>
                         {{ profile.DE_PERFIL }}
                     </label>
                     {% endfor %}
@@ -158,8 +158,8 @@
                 </div>
                 <div class="form-field form-campo-largo">
                     <label for="entidade-documento">CNPJ / CPF</label>
-                    <input id="entidade-documento" name="entity_document" class="form-control" type="text"
-                           maxlength="20" value="{{ form.entity_document }}">
+                    <input id="entidade-documento" name="entity_document_code" class="form-control" type="text"
+                           maxlength="20" value="{{ form.entity_document_code }}">
                 </div>
                 {# Responsável (TB_RESPONSAVEL_VINCULO), como na etiquetagem. #}
                 <div class="form-field form-campo-largo">

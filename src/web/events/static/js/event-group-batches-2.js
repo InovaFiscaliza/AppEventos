@@ -48,11 +48,11 @@
             .filter((row) => !row.querySelector('[name="deleted_batch_ids"]').checked)
             .map((row) => ({
                 row,
-                code: row.querySelector('[name="batch_codes"]').value,
-                first: toNumber(row.querySelector('[name="batch_firsts"]').value),
-                last: toNumber(row.querySelector('[name="batch_lasts"]').value),
+                code: row.querySelector('[name="batch_acronyms"]').value,
+                first: toNumber(row.querySelector('[name="batch_initial_numbers"]').value),
+                last: toNumber(row.querySelector('[name="batch_final_numbers"]').value),
                 permission: row.dataset.permissao,
-                event: row.querySelector('[name="batch_events"]').value,
+                event: row.querySelector('[name="batch_event_ids"]').value,
             }));
     }
 

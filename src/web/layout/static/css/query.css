@@ -598,7 +598,7 @@
     text-align: center;
 }
 
-/* Faixa que se sobrepõe a outra, achada no navegador (event-group-batches-1.js):
+/* Faixa que se sobrepõe a outra, achada no navegador (event-group-batches-2.js):
    a linha fica em vermelho claro, com a barra à esquerda, e o envio é segurado. */
 tr.consulta-faixa-conflito > td {
     background: #fdecea;

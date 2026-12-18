@@ -1,9 +1,9 @@
-{# Campos de etiquetas, controlados por label-fields-6.js. Cada bloco fica em um elemento #}
+{# Campos de etiquetas, controlados por label-fields-7.js. Cada bloco fica em um elemento #}
 {# .etiquetas-bloco e usa um prefixo de campo: "label" (permitidas) ou "forbidden". #}
 
 {% from "events/label_svg.html" import label_sample, label_svg %}
 
-{# Faixas: cada uma vira uma linha com inputs hidden <prefixo>_codes, _firsts e _lasts. #}
+{# Faixas: cada uma vira uma linha com inputs hidden <prefixo>_acronyms, _initial_numbers e _final_numbers. #}
 {# codes, firsts e lasts são as listas devolvidas pelo servidor quando há erro. #}
 {% macro label_ranges(prefix, codes, firsts, lasts) %}
 <div class="etiquetas-faixas" data-campo-prefixo="{{ prefix }}">
@@ -44,9 +44,9 @@
             {% set code = codes[loop.index0] if loop.index0 < codes | length else "" %}
             {% set last = lasts[loop.index0] if loop.index0 < lasts | length else "" %}
             <tr data-faixa>
-                <td>{{ code or "—" }}<input type="hidden" name="{{ prefix }}_codes" value="{{ code }}"></td>
-                <td>{{ first }}<input type="hidden" name="{{ prefix }}_firsts" value="{{ first }}"></td>
-                <td>{{ last }}<input type="hidden" name="{{ prefix }}_lasts" value="{{ last }}"></td>
+                <td>{{ code or "—" }}<input type="hidden" name="{{ prefix }}_acronyms" value="{{ code }}"></td>
+                <td>{{ first }}<input type="hidden" name="{{ prefix }}_initial_numbers" value="{{ first }}"></td>
+                <td>{{ last }}<input type="hidden" name="{{ prefix }}_final_numbers" value="{{ last }}"></td>
                 <td>{{ (last or first) | int - first | int + 1 }}</td>
                 <td><button type="button" class="teste-remover" aria-label="Remover faixa {{ code }}{{ first }}"
                             title="Remover faixa">×</button></td>
@@ -64,7 +64,7 @@
 {# - art: LabelArt já gravada, na página da arte; permite salvar sem reenviar o arquivo. #}
 {# - code e number: etiqueta da prévia, na página sem faixas. #}
 {# Quem chama com um bloco call põe nele o desenho inicial da prévia. #}
-{# is_hidden: bloco sem faixa; a escolha fica escondida e não é enviada (label-fields-6.js a mostra). #}
+{# is_hidden: bloco sem faixa; a escolha fica escondida e não é enviada (label-fields-7.js a mostra). #}
 {% macro label_identity(prefix, value, preview_url, is_forbidden=false, art=none, code="", number="", is_hidden=false) %}
 {% set color = "#B3261E" if is_forbidden else "#0150AE" %}
 {% set text = "NÃO USE" if is_forbidden else "RIO" %}
@@ -172,11 +172,11 @@
     <p>{{ hint }}</p>
     {# Duas colunas: as faixas e, ao lado, a etiqueta. Sem faixa, nada do bloco é gravado: #}
     {# o modelo só aparece depois da primeira, e até lá um aviso ocupa o lugar dele. #}
-    {% set has_ranges = (data[prefix ~ "_firsts"] or []) | length > 0 %}
+    {% set has_ranges = (data[prefix ~ "_initial_numbers"] or []) | length > 0 %}
     <div class="etiquetas-corpo">
         <section>
             <h3 class="etiquetas-subtitulo">Numeração</h3>
-            {{ label_ranges(prefix, data[prefix ~ "_codes"] or [], data[prefix ~ "_firsts"] or [], data[prefix ~ "_lasts"] or []) }}
+            {{ label_ranges(prefix, data[prefix ~ "_acronyms"] or [], data[prefix ~ "_initial_numbers"] or [], data[prefix ~ "_final_numbers"] or []) }}
         </section>
         {{ label_identity(prefix, data[prefix ~ "_identity"] or "", preview_url, is_forbidden, is_hidden=not has_ranges) }}
         <section class="etiquetas-aparencia-vazia"{% if has_ranges %} hidden{% endif %}>

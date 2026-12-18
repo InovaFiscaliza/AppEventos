@@ -5,6 +5,9 @@ FROM docker.io/library/debian:13-slim
 
 # Versão do Python do projeto: o deploy passa o conteúdo de .python-version.
 ARG PYTHON_VERSION=3.15
+# Versão do playwright no uv.lock: o navegador dos testes precisa ser o dela.
+# Vazia, a imagem fica sem navegador.
+ARG PLAYWRIGHT_VERSION=
 
 # O Python do uv fica na imagem, em caminho fixo: o .venv do projeto, que mora
 # no volume, continua válido quando o contêiner é recriado.
@@ -15,24 +18,34 @@ ENV PYTHONUNBUFFERED=1 \
     UV_PYTHON_BIN_DIR=/usr/local/bin \
     UV_PYTHON_PREFERENCE=only-managed \
     UV_LINK_MODE=copy \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     PATH="/opt/appeventos/venv/bin:${PATH}" \
     PYTHONPATH=/opt/appeventos \
     APP_MODULE=bootstrap:app
 
 # Serviço: nginx, ssh, tini, curl. Desenvolvimento: git, psql (mesma versão 17
-# do servidor), iproute2 (ss, usado por shell/depurar-fastapi.sh) e bubblewrap
-# (sandbox do Claude Code).
+# do servidor), iproute2 (ss, usado por shell/depurar-fastapi.sh), bubblewrap
+# (sandbox do Claude Code) e libatomic1 (Node interno do Playwright).
 RUN apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         nginx openssh-server tini ca-certificates curl \
-        git postgresql-client iproute2 bubblewrap \
+        git postgresql-client iproute2 bubblewrap libatomic1 \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /run/sshd /appEventos \
     && rm -f /etc/nginx/sites-enabled/default
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 RUN uv python install "${PYTHON_VERSION}"
+
+# Navegador dos testes de tela (tests/test_browser_forms.py), na imagem e em caminho fixo, como o
+# Python: sobrevive à recriação do contêiner. --with-deps instala as bibliotecas
+# de sistema do Chromium; --only-shell baixa só a versão sem janela.
+RUN if [ -n "${PLAYWRIGHT_VERSION}" ]; then \
+        uvx --python "${PYTHON_VERSION}" --from "playwright==${PLAYWRIGHT_VERSION}" \
+            playwright install --with-deps --only-shell chromium \
+        && rm -rf /var/lib/apt/lists/* /root/.cache/uv; \
+    fi
 
 # Sessões SSH (inclusive o VS Code) não herdam o ENV da imagem; sem isto, um
 # `uv sync` pelo terminal baixaria outro Python em /root e quebraria o .venv.
@@ -41,6 +54,7 @@ RUN printf '%s\n' \
         "UV_PYTHON_BIN_DIR=${UV_PYTHON_BIN_DIR}" \
         "UV_PYTHON_PREFERENCE=${UV_PYTHON_PREFERENCE}" \
         "UV_LINK_MODE=${UV_LINK_MODE}" \
+        "PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH}" \
     >> /etc/environment
 
 # Ambiente mínimo da aplicação de diagnóstico (bootstrap), usado só quando o

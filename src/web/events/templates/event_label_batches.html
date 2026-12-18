@@ -44,19 +44,19 @@
         {% set used = model | sum(attribute="used") %}
         <li>
             <div class="consulta-lote-etiqueta">
-                {{ label_svg(batch.code, batch.color, "%05d" | format(batch.first), batch.permission == "NAO_PERMITIDO", batch.art,
+                {{ label_svg(batch.acronym, batch.color_code, "%05d" | format(batch.initial_number), batch.permission_code == "NAO_PERMITIDO", batch.art,
                              url_for("label_art_image", art_id=batch.art.id) if batch.art else "") }}
             </div>
             <div class="consulta-lote-dados">
-                <strong>{{ batch.code or "Sem prefixo" }}</strong>
-                <span>{{ permission_labels.get(batch.permission, batch.permission) }} ·
+                <strong>{{ batch.acronym or "Sem prefixo" }}</strong>
+                <span>{{ permission_labels.get(batch.permission_code, batch.permission_code) }} ·
                     {%- if is_own %} Vale neste evento
                     {%- elif batch.is_waiting %} Aguardando o evento da sede: não pode ser usado
                     {%- elif batch.event_id %} Vale só em {{ batch.event_name }}
                     {%- else %} Vale em todo o grupo{% endif %}</span>
                 <ul class="consulta-lote-faixas">
                     {% for item in model %}
-                    <li>{{ item.range_text }} · {{ item.used }} de {{ item.last - item.first + 1 }} usadas
+                    <li>{{ item.range_text }} · {{ item.used }} de {{ item.final_number - item.initial_number + 1 }} usadas
                         {%- if manages and item.is_waiting %}
                         <form method="post" action="{{ url_for('change_label_batch', event_id=event_id, batch_id=item.id, operation='ligar') }}" class="consulta-faixa-acao">
                             <button type="submit" aria-label="Ligar a faixa {{ item.title }} a este evento">Ligar a este evento</button>
@@ -82,7 +82,7 @@
                 <button type="button" class="consulta-icone consulta-excluir" data-abre-dialogo="excluir-modelo-{{ batch.id }}"
                         aria-label="Excluir as etiquetas {{ batch.title }}" data-dica="Excluir arte e faixas"></button>
                 <dialog id="excluir-modelo-{{ batch.id }}" class="wf-panel dialogo-confirmacao" aria-labelledby="excluir-modelo-{{ batch.id }}-titulo">
-                    <h2 id="excluir-modelo-{{ batch.id }}-titulo" class="wf-panel-title">Excluir etiquetas {{ batch.code or "sem prefixo" }}</h2>
+                    <h2 id="excluir-modelo-{{ batch.id }}-titulo" class="wf-panel-title">Excluir etiquetas {{ batch.acronym or "sem prefixo" }}</h2>
                     <p>A arte e {{ "a faixa" if model | length == 1 else "as " ~ (model | length) ~ " faixas" }} deste modelo serão apagadas
                         {%- if grouped and not is_own %} para todo o grupo{% endif %}, e o que foi digitado no evento e não salvo se perde. Esta ação não pode ser desfeita.</p>
                     <form method="post" action="{{ url_for('change_label_batch', event_id=event_id, batch_id=batch.id, operation='excluir') }}" class="acoes-pagina acoes">
@@ -126,8 +126,8 @@
                 </div>
             </div>
             <div class="etiquetas-bloco">
-                {{ label_ranges("label", batch_form.label_codes if batch_form else [], batch_form.label_firsts if batch_form else [],
-                                batch_form.label_lasts if batch_form else []) }}
+                {{ label_ranges("label", batch_form.label_acronyms if batch_form else [], batch_form.label_initial_numbers if batch_form else [],
+                                batch_form.label_final_numbers if batch_form else []) }}
                 <p><small>Cada faixa vira um lote. O lote novo usa a arte dos que já existem com o mesmo prefixo, ou a etiqueta genérica; para mudá-la, use o botão Arte.</small></p>
             </div>
             <div class="acoes-pagina acoes">
@@ -135,6 +135,6 @@
             </div>
         </form>
     </details>
-    <script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-6.js') }}"></script>
+    <script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-7.js') }}"></script>
     {% endif %}
 </section>

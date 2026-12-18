@@ -17,8 +17,8 @@
 {% set form_action = url_for("save_label_art", event_id=event_id, batch_id=batches[0].id) %}
 {% endif %}
 {% set batch = batches[0] %}
-{% set number = "%05d" | format(batch.first) %}
-{% set is_forbidden = batch.permission == "NAO_PERMITIDO" %}
+{% set number = "%05d" | format(batch.initial_number) %}
+{% set is_forbidden = batch.permission_code == "NAO_PERMITIDO" %}
 <div class="consulta-barra">
     <a class="consulta-voltar" href="{{ back_url }}">{{ back_label }}</a>
 </div>
@@ -33,8 +33,8 @@
         <p>Vale também para os outros lotes do mesmo modelo:
             {% for other in batches[1:] %}{{ other.range_text }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
         {% endif %}
-        {% call label_identity("label", identity, url_for("preview_label"), is_forbidden, art, batch.code, number) %}
-        {{- label_svg(batch.code, batch.color, number, is_forbidden, art, url_for("label_art_image", art_id=art.id) if art else "") -}}
+        {% call label_identity("label", identity, url_for("preview_label"), is_forbidden, art, batch.acronym, number) %}
+        {{- label_svg(batch.acronym, batch.color_code, number, is_forbidden, art, url_for("label_art_image", art_id=art.id) if art else "") -}}
         {% endcall %}
     </fieldset>
     <div class="acoes-pagina acoes">
@@ -42,5 +42,5 @@
         <button type="submit" class="btn btn-primary">Salvar arte</button>
     </div>
 </form>
-<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-6.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-7.js') }}"></script>
 {% endblock %}

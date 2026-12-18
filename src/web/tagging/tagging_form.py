@@ -8,18 +8,15 @@ from zoneinfo import ZoneInfo
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
-from src.modules.events.event_handler import EventHandler
-from src.modules.tagging.models import (
+from src.modules.common.attachment_files import ATTACHMENT_TYPES, INLINE_TYPES
+from src.modules.common.models import (
     MAX_ATTACHMENT_BYTES,
     MAX_ATTACHMENTS,
     MAX_UPLOAD_BYTES,
-    TaggingFormData,
 )
-from src.modules.tagging.tagging_attachments import (
-    ATTACHMENT_TYPES,
-    INLINE_TYPES,
-    TaggingAttachments,
-)
+from src.modules.events.event_handler import EventHandler
+from src.modules.tagging.models import TaggingFormData
+from src.modules.tagging.tagging_attachments import TaggingAttachments
 from src.modules.tagging.tagging_handler import TaggingHandler
 
 logger = logging.getLogger(__name__)
@@ -53,10 +50,11 @@ def tagging_form_data(
     try:
         with closing(EventHandler()) as events:
             event = events.get_event(event_id)
+            team = events.list_team(event_id)
         with closing(TaggingHandler()) as tagging:
             return {
                 "event": event,
-                "team": tagging.list_team(event_id),
+                "team": team,
                 "options": {
                     "profiles": tagging.list_profiles(),
                     "licenses": tagging.list_licenses(),
@@ -105,7 +103,7 @@ def tagging_form_context(
         "chosen_fiscais": chosen,
         "entity": entity_json(form["entity"]) if form["entity"] else None,
         "responsibles": [responsible_json(row) for row in form["responsibles"]],
-        "label_ranges": label_ranges(data.labels),
+        "label_ranges": label_ranges(data.label_codes),
         "permission_batches": permission_batches(form["label_batches"]),
         "event_emissions": event_emissions(form["event_frequencies"]),
         "attachment_rules": attachment_rules(),
@@ -327,15 +325,15 @@ def tagging_form_values(test: DbRow) -> TaggingFormData:
         location=test["DE_LOCAL"],
         fiscal_ids=[str(fiscal) for fiscal in test["FISCAIS"]],
         entity_id=str(test["ID_ENTIDADE"]),
-        equipment_type=test["CO_TIPO_EQUIPAMENTO"],
+        equipment_type_code=test["CO_TIPO_EQUIPAMENTO"],
         equipment_type_other=str(observation.get("tpEquipamento", "")),
-        quantity=str(test["QT_EQUIPAMENTO"]),
-        type_approved=str(test["IC_EQUIPAMENTO_HOMOLOGADO"]),
-        license=test["CO_LICENCA"],
-        permission=test["CO_PERMISSAO"],
-        labels=list(test["ETIQUETAS"]),
-        frequencies=[_as_number(row["VR_FREQUENCIA_MHZ"]) for row in frequencies],
-        bandwidths=[_as_number(row["VR_BW_KHZ"]) for row in frequencies],
+        equipment_quantity=str(test["QT_EQUIPAMENTO"]),
+        is_equipment_approved=str(test["IC_EQUIPAMENTO_HOMOLOGADO"]),
+        license_code=test["CO_LICENCA"],
+        permission_code=test["CO_PERMISSAO"],
+        label_codes=list(test["ETIQUETAS"]),
+        frequencies_mhz=[_as_number(row["VR_FREQUENCIA_MHZ"]) for row in frequencies],
+        bandwidths_khz=[_as_number(row["VR_BW_KHZ"]) for row in frequencies],
         application_type_ids=[str(row["ID_TIPO_APLICACAO"]) for row in frequencies],
         approval_number=str(observation.get("codHomologacao", "")),
         notes=str(observation.get("textObservacao", "")),

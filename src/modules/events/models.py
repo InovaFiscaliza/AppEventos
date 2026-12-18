@@ -2,11 +2,14 @@
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
+from typing import ClassVar
 from zoneinfo import ZoneInfo
 
 from pydantic import Field
 
 from src.infra.db_handler import DbRow
+from src.modules.common.models import RegistrationError
 from src.modules.tagging.models import (
     GroupLabelFieldsData,
     LabelBatchFormData,
@@ -30,10 +33,81 @@ _TIMEZONE = ZoneInfo("America/Sao_Paulo")
 
 @dataclass(frozen=True)
 class Event:
+    """Evento a gravar em TB_EVENTO, já validado.
+
+    A equipe (TB_EVENTO_FISCAL) e os lotes de etiquetas são gravados junto,
+    mas chegam ao EventHandler à parte: a equipe muda com regras próprias na
+    edição, e os lotes só existem no cadastro.
+
+    Args:
+        name (str): NO_EVENTO.
+        start_date (date): DT_INICIO.
+        end_date (date): DT_FIM.
+        latitude (Decimal): VR_LATITUDE, com seis casas.
+        longitude (Decimal): VR_LONGITUDE, com seis casas.
+        municipality_ibge_code (int): CO_MUNICIPIO_IBGE do ponto.
+        responsible_fiscal_id (int | None): ID_FISCAL_RESPONSAVEL; None só
+            até o responsável novo da ação ser gravado em TB_FISCAL.
+        has_labeling_test (bool): IC_TESTE_ETIQUETAGEM.
+        notes (str | None): TX_OBSERVACAO.
+        inspection_action_code (int): CO_ACAO_INSPECAO.
+        inspection_action (str): TX_ACAO_INSPECAO, o identificador da ação.
+        event_group_id (int | None): ID_GRUPO_EVENTO; None no evento isolado.
+        id (int | None): ID_EVENTO; None antes de gravar.
+
+    Returns:
+        Event: Evento pronto para o EventHandler.
+    """
+
+    TABLE: ClassVar[str] = "TB_EVENTO"
+
+    name: str
+    start_date: date
+    end_date: date
+    latitude: Decimal
+    longitude: Decimal
+    municipality_ibge_code: int
+    responsible_fiscal_id: int | None
+    has_labeling_test: bool
+    notes: str | None
+    inspection_action_code: int
+    inspection_action: str
+    event_group_id: int | None = None
+    id: int | None = None
+
+    def columns(self) -> dict[str, object]:
+        """Monta as colunas editáveis de TB_EVENTO.
+
+        ID_EVENTO, DH_CRIACAO e IC_ATIVO vêm do banco.
+
+        Args:
+            None.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+        """
+        return {
+            "NO_EVENTO": self.name,
+            "DT_INICIO": self.start_date,
+            "DT_FIM": self.end_date,
+            "VR_LATITUDE": self.latitude,
+            "VR_LONGITUDE": self.longitude,
+            "CO_MUNICIPIO_IBGE": self.municipality_ibge_code,
+            "ID_FISCAL_RESPONSAVEL": self.responsible_fiscal_id,
+            "IC_TESTE_ETIQUETAGEM": int(self.has_labeling_test),
+            "TX_OBSERVACAO": self.notes,
+            "CO_ACAO_INSPECAO": self.inspection_action_code,
+            "TX_ACAO_INSPECAO": self.inspection_action,
+            "ID_GRUPO_EVENTO": self.event_group_id,
+        }
+
+
+@dataclass(frozen=True)
+class EventSummary:
     """Evento gravado, com o município e o coordenador já resolvidos.
 
-    É o que a lista de consulta exibe. Período e situação não são gravados:
-    vêm das datas, a cada leitura.
+    É o que a lista de consulta exibe, montado por list_summaries; não é
+    gravado. Período e situação vêm das datas, a cada leitura.
 
     Args:
         id (int): ID_EVENTO.
@@ -48,7 +122,7 @@ class Event:
         group_id (int | None): ID_GRUPO_EVENTO; None no evento isolado.
 
     Returns:
-        Event: Evento pronto para exibir e filtrar.
+        EventSummary: Evento pronto para exibir e filtrar.
     """
 
     id: int
@@ -62,7 +136,7 @@ class Event:
     group_id: int | None = None
 
     @classmethod
-    def from_row(cls, row: DbRow) -> "Event":
+    def from_row(cls, row: DbRow) -> "EventSummary":
         """Converte uma linha de EventHandler.list_summaries.
 
         Args:
@@ -70,7 +144,7 @@ class Event:
                 `COORDENADOR`. `ID_GRUPO_EVENTO` é opcional.
 
         Returns:
-            Event: Evento tipado.
+            EventSummary: Evento tipado.
         """
         return cls(
             id=row["ID_EVENTO"],
@@ -135,7 +209,7 @@ class EventGroup:
     O grupo é dono da numeração de etiquetas compartilhada pelas sedes.
 
     Args:
-        id (int): ID_GRUPO_EVENTO.
+        id (int | None): ID_GRUPO_EVENTO; None antes de gravar.
         name (str): NO_GRUPO_EVENTO.
         has_labeling_test (bool): IC_TESTE_ETIQUETAGEM.
 
@@ -143,7 +217,9 @@ class EventGroup:
         EventGroup: Grupo de eventos tipado.
     """
 
-    id: int
+    TABLE: ClassVar[str] = "TB_GRUPO_EVENTO"
+
+    id: int | None
     name: str
     has_labeling_test: bool = False
 
@@ -164,6 +240,20 @@ class EventGroup:
             has_labeling_test=row["IC_TESTE_ETIQUETAGEM"] == 1,
         )
 
+    def columns(self) -> dict[str, object]:
+        """Monta as colunas editáveis de TB_GRUPO_EVENTO.
+
+        Args:
+            None.
+
+        Returns:
+            dict[str, object]: Colunas e valores; o ID vem do banco.
+        """
+        return {
+            "NO_GRUPO_EVENTO": self.name,
+            "IC_TESTE_ETIQUETAGEM": int(self.has_labeling_test),
+        }
+
 
 class EventGroupFormData(GroupLabelFieldsData):
     """Campos do formulário de grupo de eventos, como texto.
@@ -173,14 +263,14 @@ class EventGroupFormData(GroupLabelFieldsData):
 
     Args:
         name (str): Nome do grupo.
-        labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
+        has_labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
 
     Returns:
         EventGroupFormData: Valores recebidos, ainda sem validação.
     """
 
     name: str = ""
-    labeling_test: str = "0"
+    has_labeling_test: str = "0"
 
 
 class EventGroupEditData(LabelBatchFormData):
@@ -191,15 +281,15 @@ class EventGroupEditData(LabelBatchFormData):
 
     Args:
         name (str): Nome do grupo.
-        labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
+        has_labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
         batch_ids (list[str]): ID_LOTE_ETIQUETA de cada faixa gravada.
-        batch_codes (list[str]): Prefixo de cada faixa; vazio sem prefixo.
-        batch_firsts (list[str]): Primeira etiqueta de cada faixa.
-        batch_lasts (list[str]): Última etiqueta de cada faixa.
-        batch_events (list[str]): Evento da sede ligado a cada faixa; vazio
+        batch_acronyms (list[str]): Prefixo de cada faixa; vazio sem prefixo.
+        batch_initial_numbers (list[str]): Primeira etiqueta de cada faixa.
+        batch_final_numbers (list[str]): Última etiqueta de cada faixa.
+        batch_event_ids (list[str]): Evento da sede ligado a cada faixa; vazio
             quando aguarda ou quando o lote vale em todo o grupo.
         deleted_batch_ids (list[str]): Faixas marcadas para excluir.
-        seat_event (str): Evento do Novo lote regional; vazio quando o evento
+        seat_event_id (str): Evento do Novo lote regional; vazio quando o evento
             ainda não foi cadastrado.
 
     Returns:
@@ -207,14 +297,14 @@ class EventGroupEditData(LabelBatchFormData):
     """
 
     name: str = ""
-    labeling_test: str = "0"
+    has_labeling_test: str = "0"
     batch_ids: list[str] = Field(default_factory=list)
-    batch_codes: list[str] = Field(default_factory=list)
-    batch_firsts: list[str] = Field(default_factory=list)
-    batch_lasts: list[str] = Field(default_factory=list)
-    batch_events: list[str] = Field(default_factory=list)
+    batch_acronyms: list[str] = Field(default_factory=list)
+    batch_initial_numbers: list[str] = Field(default_factory=list)
+    batch_final_numbers: list[str] = Field(default_factory=list)
+    batch_event_ids: list[str] = Field(default_factory=list)
     deleted_batch_ids: list[str] = Field(default_factory=list)
-    seat_event: str = ""
+    seat_event_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -260,7 +350,7 @@ class EventFormData(LabelFieldsData):
         latitude (str): Latitude em graus decimais ou texto vazio.
         longitude (str): Longitude em graus decimais ou texto vazio.
         responsible_fiscal_id (str): ID do responsável ou texto vazio.
-        labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
+        has_labeling_test (str): Indicador de teste e etiquetagem, 0 ou 1.
         in_group (str): 1 se o evento faz parte de um grupo de eventos, 0 se não.
         event_group_id (str): ID_GRUPO_EVENTO escolhido, ou texto vazio. Só
             vale quando `in_group` é 1.
@@ -270,7 +360,7 @@ class EventFormData(LabelFieldsData):
             da ação, ou texto vazio. Exclui responsible_fiscal_id.
         new_fiscal_names (list[str]): Nomes dos demais fiscais da ação ainda não
             cadastrados, gravados em TB_FISCAL junto com o evento.
-        action_code (str): Código numérico da ação de inspeção.
+        inspection_action_code (str): Código numérico da ação de inspeção.
         action_receipt (str): Comprovante emitido na consulta da ação.
 
     Returns:
@@ -283,19 +373,19 @@ class EventFormData(LabelFieldsData):
     latitude: str = ""
     longitude: str = ""
     responsible_fiscal_id: str = ""
-    labeling_test: str = "0"
+    has_labeling_test: str = "0"
     in_group: str = "0"
     event_group_id: str = ""
     notes: str = ""
     fiscal_ids: list[str] = Field(default_factory=list)
     new_responsible_name: str = ""
     new_fiscal_names: list[str] = Field(default_factory=list)
-    action_code: str = ""
+    inspection_action_code: str = ""
     action_receipt: str = ""
 
 
-class RegistrationError(ValueError):
-    """Indica por que o cadastro não foi concluído.
+class EventError(RegistrationError):
+    """Indica por que o cadastro do evento ou do grupo não foi concluído.
 
     Args:
         message (str): Motivo da falha.
@@ -304,7 +394,7 @@ class RegistrationError(ValueError):
             o usuário pode corrigir os dados.
 
     Returns:
-        RegistrationError: Erro com o município para reapresentar no formulário.
+        EventError: Erro com o município para reapresentar no formulário.
     """
 
     def __init__(
@@ -314,9 +404,8 @@ class RegistrationError(ValueError):
         *,
         unavailable: bool = False,
     ) -> None:
-        super().__init__(message)
+        super().__init__(message, unavailable=unavailable)
         self.municipality = municipality
-        self.unavailable = unavailable
 
 
 @dataclass
