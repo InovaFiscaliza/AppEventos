@@ -283,6 +283,7 @@ def test_event_with_labels_keeps_its_group(monkeypatch: pytest.MonkeyPatch) -> N
         latitude=Decimal("-15.793900"),
         longitude=Decimal("-47.882800"),
         municipality_ibge_code=5300108,
+        state="DF",
         responsible_fiscal_id=7,
         has_labeling_test=True,
         notes=None,

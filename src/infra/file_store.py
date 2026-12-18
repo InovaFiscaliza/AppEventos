@@ -46,16 +46,36 @@ class FileStore:
             ValueError: Se a subpasta sair da raiz.
         """
         reference = str(PurePosixPath(folder) / f"{uuid.uuid4().hex}{suffix}")
+        self.write(reference, content)
+        return reference
+
+    def write(self, reference: str, content: bytes) -> None:
+        """Grava um arquivo numa referência escolhida, por inteiro ou nada.
+
+        Usado para arquivos derivados de um anexo, como a miniatura, cuja
+        referência sai da do anexo. Duas gravações simultâneas não se
+        atrapalham: cada uma usa o próprio temporário, e a última vence.
+
+        Args:
+            reference (str): Referência relativa à raiz.
+            content (bytes): Conteúdo do arquivo.
+
+        Returns:
+            None.
+
+        Raises:
+            OSError: Se a pasta não puder ser criada ou o arquivo gravado.
+            ValueError: Se a referência sair da raiz.
+        """
         target = self.path(reference)
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(f".{target.name}.tmp")
+        temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
         try:
             temporary.write_bytes(content)
             os.replace(temporary, target)
         except OSError:
             temporary.unlink(missing_ok=True)
             raise
-        return reference
 
     def path(self, reference: str) -> Path:
         """Converte uma referência no caminho do arquivo, sem sair da raiz.

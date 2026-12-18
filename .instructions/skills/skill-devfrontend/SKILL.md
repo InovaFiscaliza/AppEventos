@@ -15,9 +15,11 @@ Nomes e idioma (ids, classes CSS e `data-*` em português; `name` dos campos e v
 |---|---|---|
 | `layout/` | `layout/base.html`, `index`, `header`, `side_menu`, `user_menu`, `event_select`, `notice_dialog`, `work_event_picker`, `registration_layout.html` (menu Cadastro) e `query_layout.html` (menu Consulta) | `layout_static`: temas, `layout.css`, `forms-<n>.css`, `query.css`, `app.js`, fontes e imagens |
 | `events/` | `events/event_form.html`, `event_reg.html`, `event_query.html`, `event_query_detail.html`, `event_group_*`, `event_card.html` e as etiquetas (`label_svg`, `label_fields`, `label_preview`, `label_art`) | `events_static`: `event-form-<n>.js`, `label-fields-<n>.js`, `event-group-batches-<n>.js` |
-| `tagging/` | `tagging/tagging_form.html`, `tagging_reg.html`, `tagging_query.html`, `tagging_query_detail.html` | `tagging_static`: `tagging-form-<n>.js` |
-| `emissions/`, `issues/` | `<modulo>/<tipo>_reg.html` e `<tipo>_query.html`, em construção | criam `static/` com o primeiro CSS ou JS próprio |
-| `fiscais/` | `fiscais/fiscais.html` (diretório de fiscais) | `fiscais_static`: `fiscais.css` e `fiscais.js` |
+| `tagging/` | `tagging/tagging_form.html`, `tagging_reg.html`, `tagging_query.html`, `tagging_query_detail.html` | `tagging_static`: `tagging-form-<n>.js`, depois do `record-form-<n>.js` |
+| `common/` | `common/entity_fields.html`: painéis de entidade e responsáveis, incluídos pelos formulários que gravam uma entidade (`entity_required` false a deixa opcional) | `common_static`: `record-form-<n>.js`, partes comuns dos formulários de registro no evento (fiscais, entidade, responsáveis, frequências e anexos), carregado antes do JS do módulo |
+| `emissions/` | `emissions/emission_form.html`, `emission_reg.html`, `emission_query.html`, `emission_query_detail.html` | `emissions_static`: `emission-form-<n>.js` |
+| `issues/` | `<modulo>/<tipo>_reg.html` e `<tipo>_query.html`, em construção | criam `static/` com o primeiro CSS ou JS próprio |
+| `fiscais/` | `fiscais/fiscais.html` (diretório de fiscais) | `fiscais_static`: `fiscais-<n>.css` e `fiscais.js` |
 | `tickets/` | Criada com a primeira tela, com a mesma estrutura dos módulos. | |
 
 Em cada módulo, a tela do Cadastro é `<tipo>_reg.html`, a da Consulta é `<tipo>_query.html` (lista) e `<tipo>_query_detail.html` (detalhe), e o formulário usado pelas duas é `<funcionalidade>_form.html`. Um componente usado por vários módulos vai para `layout/` se pertencer à moldura (diálogos, seletores, avisos); senão, fica no módulo dono do dado e os demais o incluem pelo nome (`events/label_svg.html`).

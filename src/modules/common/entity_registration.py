@@ -84,6 +84,43 @@ class EntityRegistration(Registration):
             return entity, self._validate_own_responsible(data, entity)
         return entity, self._validate_responsibles(data, event_id, entity.id, handler)
 
+    def validate_optional(
+        self,
+        data: EntityFormData,
+        event_id: int,
+        profiles: list[DbRow],
+        handler: ResponsibleHandler,
+    ) -> tuple[Entity | None, tuple[Responsible, ...]]:
+        """Confere a entidade, se houver, como em validate.
+
+        Para registros em que o dono pode não ser identificado, como uma
+        emissão clandestina. A entidade conta como informada quando vem
+        escolhida da busca ou com nome ou documento digitados; o perfil
+        sozinho não conta. Responsáveis sem entidade são recusados: o
+        responsável é vínculo da entidade no evento e se perderia.
+
+        Args:
+            data (EntityFormData): Valores recebidos.
+            event_id (int): Evento do registro.
+            profiles (list[DbRow]): Perfis válidos (EntityHandler.list_profiles).
+            handler (ResponsibleHandler): Handler para ler entidades e pessoas.
+
+        Returns:
+            tuple[Entity | None, tuple[Responsible, ...]]: A entidade e os
+                responsáveis, como em validate, ou (None, ()) sem entidade.
+
+        Raises:
+            RegistrationError: Na primeira regra violada, com o tipo de `error`.
+        """
+        informed = (data.entity_id, data.entity_name, data.entity_document_code)
+        if any(value.strip() for value in informed):
+            return self.validate(data, event_id, profiles, handler)
+        if any(name.strip() for name in data.responsible_names):
+            raise self.error(
+                "Informe a entidade dos responsáveis, ou retire-os da lista."
+            )
+        return None, ()
+
     def _validate_entity(
         self,
         data: EntityFormData,

@@ -10,7 +10,6 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
-from src.modules.common.attachment_files import INLINE_TYPES
 from src.modules.session.user_session import UserSession
 from src.modules.tagging.models import (
     TaggingError,
@@ -19,15 +18,21 @@ from src.modules.tagging.models import (
 from src.modules.tagging.tagging_attachments import TaggingAttachments
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.modules.tagging.tagging_registration import TaggingRegistration
-from src.web.layout.rendering import render_page
-from src.web.layout.work_event import work_event_context, work_event_data
-from src.web.tagging.attachment_uploads import AttachmentUploads
-from src.web.tagging.tagging_form import (
+from src.web.common.attachment_responses import (
+    attachment_response,
+    thumbnail_response,
+)
+from src.web.common.attachment_uploads import AttachmentUploads
+from src.web.common.record_form import (
     TIMEZONE,
     attachment_items,
     chosen_entity_id,
     entity_json,
     responsible_json,
+)
+from src.web.layout.rendering import render_page
+from src.web.layout.work_event import work_event_context, work_event_data
+from src.web.tagging.tagging_form import (
     tagging_form_context,
     tagging_form_data,
     tagging_form_values,
@@ -518,7 +523,7 @@ def save_tagging_test(
 def show_tagging_attachment(
     request: Request, test_id: TestId, attachment_id: TestId
 ) -> FileResponse:
-    """Entrega o arquivo de um anexo de teste do evento de trabalho.
+    """Entrega o arquivo de um anexo de um teste do evento de trabalho.
 
     PDF e imagens abrem no navegador; os demais tipos são baixados. O nome é
     o do arquivo enviado.
@@ -533,8 +538,56 @@ def show_tagging_attachment(
 
     Raises:
         HTTPException: Com status 403 sem evento de trabalho, 404 se o anexo
-            não for de um teste desse evento ou o arquivo faltar, e 503 se o
+            não for um teste desse evento ou o arquivo faltar, e 503 se o
             banco falhar.
+    """
+    row = _load_tagging_attachment(request, test_id, attachment_id)
+    return attachment_response(row, TaggingAttachments())
+
+
+@router.get(
+    "/consulta/teste-e-etiquetagem/{test_id}/anexos/{attachment_id}/miniatura",
+    response_class=FileResponse,
+    name="query_tagging_attachment_thumbnail",
+)
+def show_tagging_attachment_thumbnail(
+    request: Request, test_id: TestId, attachment_id: TestId
+) -> FileResponse:
+    """Entrega a miniatura de uma imagem anexada a um teste do evento de trabalho.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        test_id (int): ID_TESTE_ETIQUETAGEM.
+        attachment_id (int): ID_TESTE_ETIQUETAGEM_ANEXO.
+
+    Returns:
+        FileResponse: Miniatura JPEG.
+
+    Raises:
+        HTTPException: Com status 403 sem evento de trabalho, 404 se o anexo
+            não for um teste desse evento ou não tiver miniatura, e 503 se
+            o banco falhar.
+    """
+    row = _load_tagging_attachment(request, test_id, attachment_id)
+    return thumbnail_response(row, TaggingAttachments())
+
+
+def _load_tagging_attachment(
+    request: Request, test_id: int, attachment_id: int
+) -> DbRow:
+    """Lê um anexo e confere se ele é de um teste do evento de trabalho.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal.
+        test_id (int): ID_TESTE_ETIQUETAGEM do endereço.
+        attachment_id (int): ID_TESTE_ETIQUETAGEM_ANEXO.
+
+    Returns:
+        DbRow: Anexo lido pelo handler, com `ID_EVENTO`.
+
+    Raises:
+        HTTPException: Com status 403 sem evento de trabalho, 404 se o anexo
+            não for um teste desse evento e 503 se o banco falhar.
     """
     events = work_event_data(request)
     work_event = work_event_context(events, request.session.get("event_id"))
@@ -547,21 +600,7 @@ def show_tagging_attachment(
         raise HTTPException(503, "Não foi possível consultar o anexo.") from error
     if row is None or row["ID_EVENTO"] != work_event["work_event"]["ID_EVENTO"]:
         raise HTTPException(404, "Anexo não encontrado no evento de trabalho.")
-    path = TaggingAttachments().find_file(str(row["TX_REFERENCIA_ARQUIVO"]))
-    if path is None:
-        logger.error("Arquivo do anexo %s não encontrado.", attachment_id)
-        raise HTTPException(404, "O arquivo deste anexo não foi encontrado.")
-    content_type = str(row["DE_TIPO_CONTEUDO"] or "application/octet-stream")
-    return FileResponse(
-        path,
-        media_type=content_type,
-        filename=str(row["NO_ARQUIVO"]),
-        content_disposition_type="inline"
-        if content_type in INLINE_TYPES
-        else "attachment",
-        # O tipo gravado vale: o navegador não tenta adivinhar outro.
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
+    return row
 
 
 def _tagging_query_context(work_event: dict, notice: dict | None) -> dict:
@@ -633,6 +672,8 @@ def _tagging_test_context(
         "form": data,
         "read_only": read_only,
         "opened_at": test["DH_CRIACAO"].astimezone(TIMEZONE),
-        "attachments": attachment_items(test.get("ANEXOS", [])),
+        "attachments": attachment_items(
+            test.get("ANEXOS", []), "ID_TESTE_ETIQUETAGEM_ANEXO"
+        ),
         **tagging_form_context(form, data, fiscal_id),
     }

@@ -1,9 +1,14 @@
 """Base das operações de cadastro: conferência dos campos de texto e de lista."""
 
 from collections.abc import Collection
+from datetime import datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from src.infra.db_handler import DbRow
 from src.modules.common.models import RegistrationError
+
+# Abertura do formulário aceita como DH_CRIACAO; fora disso vale o momento da gravação.
+_MAX_FORM_AGE = timedelta(hours=12)
 
 
 class Registration:
@@ -93,3 +98,73 @@ class Registration:
             set[str]: Valores como texto, para comparar com o formulário.
         """
         return {str(row[column]) for row in rows}
+
+    # --- Regras comuns aos registros do evento ---
+
+    def _validate_fiscais(
+        self, values: list[str], team: Collection[int]
+    ) -> tuple[int, ...]:
+        """Exige ao menos um fiscal, todos da equipe do evento.
+
+        Args:
+            values (list[str]): IDs recebidos.
+            team (Collection[int]): IDs da equipe do evento.
+
+        Returns:
+            tuple[int, ...]: IDs únicos em ordem crescente.
+
+        Raises:
+            RegistrationError: Se não houver fiscal ou algum não for da equipe.
+        """
+        try:
+            ids = {int(value) for value in values}
+        except ValueError as error:
+            raise self.error("Um dos fiscais informados é inválido.") from error
+        if not ids:
+            raise self.error("Informe ao menos um fiscal envolvido.")
+        if not ids <= set(team):
+            raise self.error("Só fiscais da equipe do evento podem participar.")
+        return tuple(sorted(ids))
+
+    @staticmethod
+    def _parse_opened_at(value: str) -> datetime | None:
+        """Usa o momento de abertura do formulário como DH_CRIACAO, se plausível.
+
+        Args:
+            value (str): Data e hora ISO 8601 com fuso, enviada pela página.
+
+        Returns:
+            datetime | None: O momento recebido, ou None (padrão do banco) se
+                ausente, sem fuso, no futuro ou antigo demais.
+        """
+        try:
+            opened = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+        if opened.tzinfo is None:
+            return None
+        now = datetime.now(opened.tzinfo)
+        if not now - _MAX_FORM_AGE <= opened <= now + timedelta(minutes=1):
+            return None
+        return opened
+
+    def _parse_coordinate(self, value: str, limit: int) -> Decimal:
+        """Converte uma coordenada para a precisão das colunas NUMERIC(9, 6).
+
+        Args:
+            value (str): Coordenada em graus decimais.
+            limit (int): Maior valor absoluto: 90 na latitude, 180 na longitude.
+
+        Returns:
+            Decimal: Coordenada com seis casas decimais.
+
+        Raises:
+            RegistrationError: Se o valor não for numérico ou exceder o limite.
+        """
+        try:
+            coordinate = Decimal(value.strip())
+        except InvalidOperation as error:
+            raise self.error("Informe coordenadas válidas.") from error
+        if not coordinate.is_finite() or abs(coordinate) > limit:
+            raise self.error("Informe coordenadas válidas.")
+        return coordinate.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)

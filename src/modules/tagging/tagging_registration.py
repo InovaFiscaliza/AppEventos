@@ -4,8 +4,6 @@ import re
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
-from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation
 from typing import cast
 
 from psycopg import Error
@@ -13,7 +11,8 @@ from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 from src.infra.db_handler import DbRow
 from src.modules.common.entity_registration import EntityRegistration
-from src.modules.common.models import MAX_INTEGER, AttachmentUpload, EmittedFrequency
+from src.modules.common.frequency_registration import FrequencyRegistration
+from src.modules.common.models import MAX_INTEGER, AttachmentUpload
 from src.modules.common.registration import Registration
 from src.modules.tagging.models import (
     MAX_APPROVAL_NUMBER_LENGTH,
@@ -30,8 +29,6 @@ from src.modules.tagging.models import (
 from src.modules.tagging.tagging_attachments import TaggingAttachments
 from src.modules.tagging.tagging_handler import TaggingHandler
 
-# Abertura do formulário aceita como DH_CRIACAO; fora disso vale o momento da gravação.
-_MAX_FORM_AGE = timedelta(hours=12)
 _LABEL = re.compile(r"[0-9]+")
 
 
@@ -260,36 +257,15 @@ class TaggingRegistration(Registration):
             created_at=self._parse_opened_at(data.opened_at),
             id=test_id,
             responsibles=responsibles,
-            frequencies=self._validate_frequencies(data, options),
+            frequencies=FrequencyRegistration(TaggingError).validate(
+                data.frequencies_mhz,
+                data.bandwidths_khz,
+                data.application_type_ids,
+                options["application_types"],
+            ),
             labels=labels,
             fiscais=tuple(TaggingFiscal(fiscal) for fiscal in fiscal_ids),
         )
-
-    @staticmethod
-    def _validate_fiscais(values: list[str], team: Collection[int]) -> tuple[int, ...]:
-        """Exige ao menos um fiscal, todos da equipe do evento.
-
-        Args:
-            values (list[str]): IDs recebidos.
-            team (Collection[int]): IDs da equipe do evento.
-
-        Returns:
-            tuple[int, ...]: IDs únicos em ordem crescente.
-
-        Raises:
-            TaggingError: Se não houver fiscal ou algum não for da equipe.
-        """
-        try:
-            ids = {int(value) for value in values}
-        except ValueError as error:
-            raise TaggingError("Um dos fiscais informados é inválido.") from error
-        if not ids:
-            raise TaggingError("Informe ao menos um fiscal envolvido no teste.")
-        if not ids <= set(team):
-            raise TaggingError(
-                "Só fiscais da equipe do evento podem participar do teste."
-            )
-        return tuple(sorted(ids))
 
     @staticmethod
     def _validate_quantity(value: str) -> int:
@@ -484,107 +460,6 @@ class TaggingRegistration(Registration):
             ),
             None,
         )
-
-    def _validate_frequencies(
-        self, data: TaggingFormData, options: Mapping[str, list[DbRow]]
-    ) -> tuple[EmittedFrequency, ...]:
-        """Confere as emissões de RF, montadas a partir das três listas.
-
-        Args:
-            data (TaggingFormData): Valores recebidos.
-            options (Mapping[str, list[DbRow]]): Tipos de aplicação.
-
-        Returns:
-            tuple[EmittedFrequency, ...]: Emissões sem repetição de frequência e
-                largura.
-
-        Raises:
-            TaggingError: Se as listas não andarem juntas ou um valor for inválido.
-        """
-        rows = (data.frequencies_mhz, data.bandwidths_khz, data.application_type_ids)
-        if len({len(values) for values in rows}) != 1:
-            raise TaggingError(
-                "As emissões de RF chegaram incompletas. Adicione-as novamente."
-            )
-        application_types = self._values(
-            options["application_types"], "ID_TIPO_APLICACAO"
-        )
-        frequencies: list[EmittedFrequency] = []
-        for frequency, bandwidth, application_type_id in zip(*rows):
-            emission = EmittedFrequency(
-                frequency_mhz=self._parse_measure(
-                    frequency,
-                    "Informe a frequência em MHz, maior que zero.",
-                ),
-                bandwidth_khz=self._parse_measure(
-                    bandwidth,
-                    "Informe a largura de banda em kHz, maior que zero.",
-                ),
-                application_type_id=int(
-                    self._choice(
-                        application_type_id,
-                        application_types,
-                        "Escolha o tipo de aplicação de cada emissão.",
-                    )
-                ),
-            )
-            if any(
-                (item.frequency_mhz, item.bandwidth_khz)
-                == (emission.frequency_mhz, emission.bandwidth_khz)
-                for item in frequencies
-            ):
-                raise TaggingError(
-                    f"A emissão de {emission.frequency_mhz} MHz foi informada "
-                    "duas vezes."
-                )
-            frequencies.append(emission)
-        return tuple(frequencies)
-
-    @staticmethod
-    def _parse_measure(value: str, message: str) -> Decimal:
-        """Converte uma medida positiva, sem limite de casas decimais.
-
-        Vale para a frequência (MHz) e a largura de banda (kHz), ambas NUMERIC.
-
-        Args:
-            value (str): Valor recebido, com ponto ou vírgula decimal.
-            message (str): Mensagem para valor inválido.
-
-        Returns:
-            Decimal: Valor maior que zero.
-
-        Raises:
-            TaggingError: Se o valor for inválido.
-        """
-        try:
-            number = Decimal(value.strip().replace(",", "."))
-        except InvalidOperation as error:
-            raise TaggingError(message) from error
-        if not number.is_finite() or number <= 0:
-            raise TaggingError(message)
-        return number
-
-    @staticmethod
-    def _parse_opened_at(value: str) -> datetime | None:
-        """Usa o momento de abertura do formulário como DH_CRIACAO, se plausível.
-
-        Args:
-            value (str): Data e hora ISO 8601 com fuso, enviada pela página.
-
-        Returns:
-            datetime | None: O momento recebido, ou None (padrão do banco) se
-                ausente, sem fuso, no futuro ou antigo demais.
-        """
-        try:
-            opened = datetime.fromisoformat(value)
-        except ValueError:
-            return None
-        if opened.tzinfo is None:
-            return None
-        now = datetime.now(opened.tzinfo)
-        if not now - _MAX_FORM_AGE <= opened <= now + timedelta(minutes=1):
-            return None
-        return opened
 
     @staticmethod
     @contextmanager

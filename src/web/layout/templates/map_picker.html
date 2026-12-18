@@ -1,6 +1,7 @@
 {# Seletor de ponto no mapa (Leaflet), compartilhado pelos formulários. Inclua uma vez #}
 {# por página. Cada botão que abre o mapa leva data-mapa-latitude e data-mapa-longitude #}
-{# (ids dos campos que recebem o ponto) e, opcional, data-mapa-titulo. Ao confirmar, #}
+{# (ids dos campos que recebem o ponto) e, opcionais, data-mapa-titulo e data-mapa-uf (UF que #}
+{# o mapa enquadra quando ainda não há ponto). Ao confirmar, #}
 {# layout/static/js/map-picker-<n>.js preenche os campos e dispara input e change neles. #}
 <dialog id="dialog-mapa" class="wf-panel mapa-modal" aria-labelledby="titulo-mapa">
     <div class="mapa-cabecalho">
@@ -36,4 +37,4 @@
         src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin="anonymous"></script>
-<script data-cfasync="false" defer src="{{ url_for('layout_static', path='js/map-picker-1.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('layout_static', path='js/map-picker-2.js') }}"></script>

@@ -2,27 +2,21 @@
 
 import logging
 from contextlib import closing
-from decimal import Decimal
-from zoneinfo import ZoneInfo
 
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
-from src.modules.common.attachment_files import ATTACHMENT_TYPES, INLINE_TYPES
-from src.modules.common.models import (
-    MAX_ATTACHMENT_BYTES,
-    MAX_ATTACHMENTS,
-    MAX_UPLOAD_BYTES,
-)
 from src.modules.events.event_handler import EventHandler
 from src.modules.tagging.models import TaggingFormData
-from src.modules.tagging.tagging_attachments import TaggingAttachments
 from src.modules.tagging.tagging_handler import TaggingHandler
+from src.web.common.record_form import (
+    as_number,
+    attachment_rules,
+    entity_json,
+    responsible_json,
+)
 
 logger = logging.getLogger(__name__)
-
-# DH_CRIACAO é exibido no horário de Brasília.
-TIMEZONE = ZoneInfo("America/Sao_Paulo")
 
 
 def tagging_form_data(
@@ -110,77 +104,6 @@ def tagging_form_context(
     }
 
 
-def attachment_rules() -> dict[str, object]:
-    """Manipulação: descreve para a tela os limites e os tipos dos anexos.
-
-    A tela confere os arquivos antes de enviar; o servidor confere de novo.
-
-    Args:
-        None.
-
-    Returns:
-        dict[str, object]: `accept` (extensões e tipos para o campo de arquivo),
-            `accepted_text` (tipos por extenso), `max_bytes` (por arquivo),
-            `max_upload_bytes` (por envio), `max_count` (por teste) e os
-            mesmos limites em MB para os textos (`max_mb`, `max_upload_mb`).
-    """
-    megabyte = 1024 * 1024
-    return {
-        # Extensões e tipos: com os tipos de imagem e vídeo, o celular oferece a câmera.
-        "accept": ",".join(
-            [
-                *ATTACHMENT_TYPES,
-                *dict.fromkeys(kind for kind, *_ in ATTACHMENT_TYPES.values()),
-            ]
-        ),
-        "accepted_text": TaggingAttachments.accepted_text(),
-        "max_bytes": MAX_ATTACHMENT_BYTES,
-        "max_upload_bytes": MAX_UPLOAD_BYTES,
-        "max_count": MAX_ATTACHMENTS,
-        "max_mb": MAX_ATTACHMENT_BYTES // megabyte,
-        "max_upload_mb": MAX_UPLOAD_BYTES // megabyte,
-    }
-
-
-def attachment_items(rows: list[DbRow]) -> list[dict[str, object]]:
-    """Manipulação: prepara os anexos gravados de um teste para a tela.
-
-    Args:
-        rows (list[DbRow]): Linhas de TaggingHandler.list_attachments.
-
-    Returns:
-        list[dict[str, object]]: `id`, `name`, `size` (texto, como "1,5 MB"),
-            `created_at` (horário de Brasília) e `inline` (o navegador abre o
-            arquivo numa aba, em vez de baixá-lo).
-    """
-    return [
-        {
-            "id": row["ID_TESTE_ETIQUETAGEM_ANEXO"],
-            "name": row["NO_ARQUIVO"],
-            "size": _size_text(row["QT_TAMANHO_BYTES"]),
-            "created_at": row["DH_CRIACAO"].astimezone(TIMEZONE),
-            "inline": row["DE_TIPO_CONTEUDO"] in INLINE_TYPES,
-        }
-        for row in rows
-    ]
-
-
-def _size_text(size: object) -> str:
-    """Escreve um tamanho em bytes como o usuário lê.
-
-    Args:
-        size (object): QT_TAMANHO_BYTES, que pode ser None.
-
-    Returns:
-        str: Texto como "820 KB" ou "1,5 MB"; vazio sem tamanho.
-    """
-    if not isinstance(size, int):
-        return ""
-    if size < 1024 * 1024:
-        return f"{max(1, round(size / 1024))} KB"
-    return f"{size / (1024 * 1024):.1f} MB".replace(".", ",")
-
-
 def event_emissions(rows: list[DbRow]) -> list[dict[str, object]]:
     """Manipulação: prepara as emissões dos outros testes para a tela.
 
@@ -199,8 +122,8 @@ def event_emissions(rows: list[DbRow]) -> list[dict[str, object]]:
     return [
         {
             "test_id": row["ID_TESTE_ETIQUETAGEM"],
-            "frequency": _as_number(row["VR_FREQUENCIA_MHZ"]),
-            "bandwidth": _as_number(row["VR_BW_KHZ"]),
+            "frequency": as_number(row["VR_FREQUENCIA_MHZ"]),
+            "bandwidth": as_number(row["VR_BW_KHZ"]),
         }
         for row in rows
     ]
@@ -257,54 +180,6 @@ def label_ranges(labels: list[str]) -> list[list[str]]:
     return ranges + [[label] for label in labels if not label.isdigit()]
 
 
-def chosen_entity_id(data: TaggingFormData) -> int | None:
-    """Manipulação: lê a entidade escolhida no formulário.
-
-    Args:
-        data (TaggingFormData): Valores do formulário.
-
-    Returns:
-        int | None: ID_ENTIDADE escolhido, ou None se vazio ou inválido.
-    """
-    return int(data.entity_id) if data.entity_id.isdigit() else None
-
-
-def entity_json(entity: DbRow) -> dict:
-    """Converte uma linha de TB_ENTIDADE nos nomes usados pela tela.
-
-    Args:
-        entity (DbRow): Linha lida pelo TaggingHandler.
-
-    Returns:
-        dict: `id`, `profile`, `name` e `document`.
-    """
-    return {
-        "id": entity["ID_ENTIDADE"],
-        "profile": entity["CO_PERFIL"],
-        "name": entity["NO_ENTIDADE"],
-        "document": entity["CO_DOCUMENTO"] or "",
-    }
-
-
-def responsible_json(responsible: DbRow) -> dict:
-    """Converte uma linha de TB_RESPONSAVEL nos nomes usados pela tela.
-
-    Args:
-        responsible (DbRow): Linha lida pelo TaggingHandler.
-
-    Returns:
-        dict: `id`, `name`, `document`, `foreign` (bool), `phone` e `email`.
-    """
-    return {
-        "id": responsible["ID_RESPONSAVEL"],
-        "name": responsible["NO_RESPONSAVEL"],
-        "document": responsible["CO_DOCUMENTO"] or "",
-        "foreign": bool(responsible["IC_ESTRANGEIRO"]),
-        "phone": responsible["CO_TELEFONE"] or "",
-        "email": responsible["ED_EMAIL"] or "",
-    }
-
-
 def tagging_form_values(test: DbRow) -> TaggingFormData:
     """Converte o teste gravado nos valores do formulário.
 
@@ -332,21 +207,9 @@ def tagging_form_values(test: DbRow) -> TaggingFormData:
         license_code=test["CO_LICENCA"],
         permission_code=test["CO_PERMISSAO"],
         label_codes=list(test["ETIQUETAS"]),
-        frequencies_mhz=[_as_number(row["VR_FREQUENCIA_MHZ"]) for row in frequencies],
-        bandwidths_khz=[_as_number(row["VR_BW_KHZ"]) for row in frequencies],
+        frequencies_mhz=[as_number(row["VR_FREQUENCIA_MHZ"]) for row in frequencies],
+        bandwidths_khz=[as_number(row["VR_BW_KHZ"]) for row in frequencies],
         application_type_ids=[str(row["ID_TIPO_APLICACAO"]) for row in frequencies],
         approval_number=str(observation.get("codHomologacao", "")),
         notes=str(observation.get("textObservacao", "")),
     )
-
-
-def _as_number(value: Decimal) -> str:
-    """Escreve um decimal sem zeros à direita, como foi digitado.
-
-    Args:
-        value (Decimal): Medida lida do banco, como 12.500.
-
-    Returns:
-        str: Número sem notação científica, como "12.5".
-    """
-    return f"{value.normalize():f}"

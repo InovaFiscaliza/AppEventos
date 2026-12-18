@@ -1,4 +1,4 @@
-"""Documentos e evidências enviados com o formulário de teste e etiquetagem."""
+"""Documentos e evidências enviados com os formulários de registro."""
 
 from typing import Annotated
 

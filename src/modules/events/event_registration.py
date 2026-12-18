@@ -340,8 +340,8 @@ class EventRegistration:
         group_id = self._validate_group(data.in_group, data.event_group_id)
 
         # As consultas externas só ocorrem depois que os campos locais são válidos.
-        latitude, longitude, municipality_code, municipality = self._locate_event(
-            data, current
+        latitude, longitude, municipality_code, state, municipality = (
+            self._locate_event(data, current)
         )
         action = None
         if current and self.is_action_kept(data, current):
@@ -367,6 +367,7 @@ class EventRegistration:
             latitude=latitude,
             longitude=longitude,
             municipality_ibge_code=municipality_code,
+            state=state,
             responsible_fiscal_id=responsible,
             has_labeling_test=labeling_test == 1,
             notes=data.notes or None,
@@ -598,18 +599,19 @@ class EventRegistration:
 
     def _locate_event(
         self, data: EventFormData, current: DbRow | None
-    ) -> tuple[Decimal, Decimal, int, str]:
+    ) -> tuple[Decimal, Decimal, int, str, str]:
         """Valida as coordenadas e identifica o município correspondente.
 
-        Coordenadas iguais às gravadas conservam o município, sem nova consulta.
+        Coordenadas iguais às gravadas conservam o município e a UF, sem nova
+        consulta.
 
         Args:
             data (EventFormData): Valores recebidos do formulário.
             current (DbRow | None): Evento gravado, ou None em um novo cadastro.
 
         Returns:
-            tuple[Decimal, Decimal, int, str]: Latitude, longitude,
-                CO_MUNICIPIO_IBGE e município para exibição.
+            tuple[Decimal, Decimal, int, str, str]: Latitude, longitude,
+                CO_MUNICIPIO_IBGE, SG_UF e município para exibição.
 
         Raises:
             EventError: Se faltar uma coordenada, se elas forem inválidas, se
@@ -624,6 +626,7 @@ class EventRegistration:
         if (
             current
             and current["MUNICIPIO"]
+            and current.get("SG_UF")
             and (current["VR_LATITUDE"], current["VR_LONGITUDE"])
             == (latitude, longitude)
         ):
@@ -631,6 +634,7 @@ class EventRegistration:
                 latitude,
                 longitude,
                 current["CO_MUNICIPIO_IBGE"],
+                str(current["SG_UF"]),
                 str(current["MUNICIPIO"]),
             )
 
@@ -643,8 +647,9 @@ class EventRegistration:
             raise EventError(
                 "Não foi possível identificar um município único para esse ponto."
             )
-        name = f"{municipality['name']} ({municipality['state']})"
-        return latitude, longitude, int(municipality["code"]), name
+        state = str(municipality["state"])
+        name = f"{municipality['name']} ({state})"
+        return latitude, longitude, int(municipality["code"]), state, name
 
     @staticmethod
     def _parse_coordinate(value: str, limit: int) -> Decimal:

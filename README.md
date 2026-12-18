@@ -45,7 +45,13 @@ src/
 │   │   ├── header.py       # Contexto do cabeçalho de todas as páginas
 │   │   ├── work_event.py   # Contexto do evento de trabalho
 │   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, notice_dialog, work_event_picker, registration_layout e query_layout (menus)
-│   │   └── static/         # Temas, layout.css, forms-2.css (formulários), query.css (listas da Consulta), app.js, fontes e imagens
+│   │   └── static/         # Temas, layout.css, forms-5.css (formulários), query.css (listas da Consulta), app.js, fontes e imagens
+│   ├── common/             # Sem rota: o que o teste e a emissão compartilham
+│   │   ├── record_form.py  # Entidade, responsáveis, anexos e números no formato da tela
+│   │   ├── attachment_uploads.py # Arquivos de anexo enviados com o formulário
+│   │   ├── attachment_responses.py # Entrega do arquivo do anexo e da miniatura
+│   │   ├── templates/      # entity_fields.html: painéis de entidade e responsáveis
+│   │   └── static/         # record-form-2.js: fiscais, entidade, responsáveis, frequências e anexos
 │   ├── events/             # Evento e grupo de eventos (modules/events), com os lotes e a arte das etiquetas
 │   │   ├── router.py       # Cadastro e consulta de evento e de grupo, lotes, arte e buscas (município, ação)
 │   │   ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
@@ -55,25 +61,33 @@ src/
 │   ├── tagging/            # Teste e etiquetagem (modules/tagging)
 │   │   ├── router.py       # Cadastro e consulta do teste, buscas e anexos
 │   │   ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
-│   │   ├── attachment_uploads.py # Arquivos de anexo enviados com o formulário
 │   │   ├── templates/      # tagging_form, tagging_reg, tagging_query, tagging_query_detail
-│   │   └── static/         # tagging-form-14.js
-│   ├── emissions/          # Emissão suspeita (modules/emissions): router.py e templates, em construção
+│   │   └── static/         # tagging-form-15.js: etiquetas, homologação e tipo "Outros"
+│   ├── emissions/          # Emissão suspeita (modules/emissions)
+│   │   ├── router.py       # Cadastro e consulta da emissão e anexos
+│   │   ├── emission_form.py # Dados do formulário, cartões da consulta e conversão da emissão gravada
+│   │   ├── templates/      # emission_form, emission_reg, emission_query, emission_query_detail
+│   │   └── static/         # emission-form-1.js: município pelo ponto (Ibama)
 │   ├── issues/             # Incidente (modules/issues): router.py e templates, em construção
 │   └── fiscais/            # Menu Fiscais (só nos modos Administrador e Desenvolvedor)
 │       ├── router.py       # Diretório de fiscais e troca dos perfis elevados
 │       ├── templates/      # fiscais.html
-│       └── static/         # fiscais.css, fiscais.js
+│       └── static/         # fiscais-2.css, fiscais.js
 ├── modules/                # Regras por entidade do domínio; src/web tem uma pasta para cada um com tela
 │   ├── common/                     # Tabelas de mais de um módulo; sem tela própria
 │   │   ├── models.py               # Entity, Responsible, EmittedFrequency, Attachment, EntityFormData, RegistrationError e limites
 │   │   ├── registration.py         # Base das operações de cadastro: campos obrigatórios, opcionais e de lista
-│   │   ├── entity_registration.py  # Regras da entidade e dos responsáveis, com CPF/CNPJ
-│   │   ├── attachment_files.py     # Regras dos anexos: tipos, limites e arquivos na pasta
+│   │   ├── entity_registration.py  # Regras da entidade e dos responsáveis, com CPF/CNPJ; entidade opcional
+│   │   ├── frequency_registration.py # Regras das frequências emitidas
+│   │   ├── attachment_files.py     # Regras dos anexos: tipos, limites, arquivos na pasta e miniaturas
 │   │   ├── entity_handler.py       # Entidades e perfis (TB_ENTIDADE)
 │   │   ├── responsible_handler.py  # Responsáveis e vínculos com a entidade no evento
 │   │   └── frequency_handler.py    # Frequências emitidas e tipos de aplicação
-│   ├── emissions/                  # Emissão suspeita, em construção
+│   ├── emissions/                  # Emissão suspeita; a entidade é opcional (emissor não identificado)
+│   │   ├── models.py               # Formulário, Emission (TB_EMISSAO_SUSPEITA), fiscal, anexo e erro
+│   │   ├── emission_handler.py     # Listas do formulário e gravação da emissão; herda os handlers de common
+│   │   ├── emission_registration.py # Regras da emissão: validação, cadastro, edição e exclusão
+│   │   └── emission_attachments.py # Pasta e mensagens dos anexos da emissão
 │   ├── issues/                     # Incidente, em construção
 │   ├── events/
 │   │   ├── models.py               # Formulário, Event (TB_EVENTO), EventGroup, EventSummary, erro e permissões

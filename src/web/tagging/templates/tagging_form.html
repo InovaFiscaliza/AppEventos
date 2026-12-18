@@ -1,7 +1,8 @@
 {# Formulário de teste e etiquetagem, compartilhado por tagging/tagging_reg.html e #}
 {# tagging/tagging_query_detail.html. Quem inclui define mode ("cadastro" ou "consulta"), #}
 {# form_action e read_only, além de form, opened_at, error, event, team, options, #}
-{# chosen_fiscais, entity e responsibles. Somente leitura desabilita todos os painéis. #}
+{# chosen_fiscais, entity e responsibles (estes dois, dos painéis de common/entity_fields.html). #}
+{# Somente leitura desabilita todos os painéis. #}
 {# Anexos: attachment_rules (limites), attachments (gravados, só na consulta) e #}
 {# lost_uploads (arquivos escolhidos antes de um erro, que o navegador não devolve). #}
 {% set disabled = " disabled" if read_only else "" %}
@@ -12,28 +13,8 @@
 {{ item.DE_TIPO_APLICACAO }}
 {%- if item.VR_FREQ_INICIAL_MHZ is not none %} ({{ "%g" | format(item.VR_FREQ_INICIAL_MHZ) }}-{{ "%g" | format(item.VR_FREQ_FINAL_MHZ) }} MHz){% endif %}
 {%- endmacro %}
-{# Linha da tabela de responsáveis, no mesmo formato que o JS monta (responsibleRow). #}
-{# Leva os inputs hidden responsible_*; responsible_ids vazio é pessoa nova. Já #}
-{# vinculada ao evento (linked) não se remove: o vínculo vale para os outros testes. #}
-{% macro responsible_row(person_id, name, document, foreign, email, phone, linked) -%}
-<tr data-responsavel{% if linked %} data-vinculado{% endif %}>
-    <td>{{ name }}<input type="hidden" name="responsible_ids" value="{{ person_id }}"><input type="hidden" name="responsible_names" value="{{ name }}"></td>
-    <td>{{ document }}{% if foreign %} (passaporte){% endif %}<input type="hidden" name="responsible_document_codes" value="{{ document }}"><input type="hidden" name="responsible_is_foreign" value="{{ '1' if foreign else '0' }}"></td>
-    <td>{{ email }}<input type="hidden" name="responsible_emails" value="{{ email }}"></td>
-    <td>{{ phone }}<input type="hidden" name="responsible_phone_codes" value="{{ phone }}"></td>
-    <td class="teste-acoes-linha">
-        <button type="button" class="teste-editar" aria-label="Editar responsável {{ name }}"
-                title="Editar responsável {{ name }}">✎</button>
-        {%- if linked %}
-        <span class="teste-vinculado" title="Já vinculado à entidade neste evento">vinculado</span>
-        {%- else %}
-        <button type="button" class="teste-remover" aria-label="Remover responsável {{ name }}"
-                title="Remover responsável {{ name }}">×</button>
-        {%- endif %}
-    </td>
-</tr>
-{%- endmacro %}
-<form id="formulario-teste" method="post" action="{{ form_action }}" enctype="multipart/form-data"
+{# data-registro: artigo e nome do registro nas mensagens de common/static/js/record-form-<n>.js. #}
+<form id="formulario-teste" method="post" action="{{ form_action }}" enctype="multipart/form-data" data-registro="o teste"
       class="form-registro teste-form{% if read_only %} form-somente-leitura{% endif %}">
     {% if error %}
     <p id="teste-form-erro" class="form-erro" role="alert" tabindex="-1">{{ error }}</p>
@@ -117,163 +98,8 @@
     </div>
 
     <div class="teste-linha">
-        {# Entidade: reaproveita uma já cadastrada (busca) ou cadastra uma nova. #}
-        {# Os contatos ficam no painel de responsáveis: a entidade guarda só quem ela é. #}
-        {% set entity_values = entity or {
-            "profile": form.entity_profile_code, "name": form.entity_name, "document": form.entity_document_code,
-        } %}
-        <fieldset class="wf-panel teste-entidade"{{ disabled }}>
-            <legend>Entidade</legend>
-            {# O primeiro elemento após a legenda precisa ser visível: é ele que desce abaixo dela (clear). #}
-            <div class="form-grade">
-                <input type="hidden" id="entidade-id" name="entity_id" value="{{ entity.id if entity else '' }}">
-                <div class="form-field form-campo-largo equipe-busca">
-                    <label for="entidade-busca">Buscar entidade cadastrada</label>
-                    <input id="entidade-busca" class="form-control" type="search" autocomplete="off"
-                           placeholder="Nome, CNPJ ou CPF para reaproveitar"
-                           data-url="{{ url_for('lookup_entities') }}" aria-controls="entidade-resultados">
-                    <ul id="entidade-resultados" class="equipe-lista teste-resultados"
-                        aria-label="Entidades encontradas"></ul>
-                    <p id="entidade-status" class="equipe-status" role="status"></p>
-                </div>
-
-                <div id="entidade-escolhida" class="form-campo-largo teste-entidade-escolhida acoes"
-                     {%- if not entity %} hidden{% endif %}>
-                    <span>Usando a entidade já cadastrada <strong id="entidade-escolhida-nome">{{ entity.name if entity else '' }}</strong>.</span>
-                    <button type="button" id="entidade-limpar" class="btn btn-secondary">Cadastrar outra entidade</button>
-                </div>
-
-                {# Com entidade escolhida, os campos ficam desabilitados e não são enviados. #}
-                {% set locked = " disabled" if entity else "" %}
-                <div id="entidade-campos" class="form-grade form-campo-largo teste-entidade-campos">
-                    <fieldset class="teste-opcoes form-campo-largo">
-                        <legend>Perfil <span class="obrigatorio">*</span></legend>
-                        {% for profile in options.profiles %}
-                        <label class="teste-opcao">
-                            <input type="radio" name="entity_profile_code" value="{{ profile.CO_PERFIL }}" required
-                                   {%- if entity_values.profile == profile.CO_PERFIL %} checked{% endif %}{{ locked }}>
-                            {{ profile.DE_PERFIL }}
-                        </label>
-                        {% endfor %}
-                    </fieldset>
-                    <div class="form-field form-campo-largo">
-                        <label for="entidade-nome">Nome / Razão social <span class="obrigatorio">*</span></label>
-                        <input id="entidade-nome" name="entity_name" class="form-control" type="text"
-                               maxlength="200" required value="{{ entity_values.name }}"{{ locked }}>
-                    </div>
-                    <div class="form-field form-campo-largo">
-                        {# O JS do formulário troca o rótulo pelo documento do perfil: CPF, CNPJ ou passaporte. #}
-                        <label for="entidade-documento" id="entidade-documento-rotulo">Documento</label>
-                        <input id="entidade-documento" name="entity_document_code" class="form-control" type="text"
-                               maxlength="20" value="{{ entity_values.document }}"{{ locked }}>
-                    </div>
-                </div>
-
-                {# Pessoa física: ela mesma é a responsável (o servidor usa nome e CPF da #}
-                {# entidade), e o painel de responsáveis some. Fica fora de #entidade-campos #}
-                {# para continuar editável com a entidade escolhida na busca. O JS do #}
-                {# formulário mostra o bloco só para PF; já vinculada ao evento, preenche os #}
-                {# campos com o contato gravado, que pode ser corrigido. #}
-                <div id="entidade-contato" class="teste-grade form-campo-largo" hidden>
-                    <p class="form-campo-largo equipe-status">A própria pessoa é a responsável pela entidade no evento.</p>
-                    <p id="entidade-contato-vinculado" class="form-campo-largo equipe-status" hidden></p>
-                    <div class="form-field">
-                        <label for="entidade-email">E-mail</label>
-                        <input id="entidade-email" name="own_email" class="form-control" type="email"
-                               maxlength="254" value="{{ form.own_email }}">
-                    </div>
-                    <div class="form-field">
-                        <label for="entidade-telefone">Telefone</label>
-                        <input id="entidade-telefone" name="own_phone_code" class="form-control" type="tel"
-                               maxlength="30" value="{{ form.own_phone_code }}">
-                    </div>
-                </div>
-            </div>
-        </fieldset>
-
-        {# Responsáveis: quem representa a entidade neste evento (TB_RESPONSAVEL_VINCULO). Valem #}
-        {# para todos os testes da entidade no evento. Some para pessoa física (ver acima). #}
-        {# Cada linha (macro responsible_row) leva os inputs hidden responsible_*; pessoa #}
-        {# cadastrada leva o ID, e nome e contato corrigidos atualizam o cadastro dela. #}
-        <fieldset id="responsaveis" class="wf-panel teste-responsaveis"{{ disabled }}
-                  data-url="{{ url_for('lookup_responsibles') }}" data-evento="{{ event.ID_EVENTO }}">
-            <legend>Responsáveis pela entidade no evento <span class="obrigatorio">*</span>
-                <span id="responsaveis-contagem" class="teste-contagem"></span></legend>
-            {# Busca de pessoa já cadastrada (qualquer evento); depois, duas linhas de #}
-            {# campos, metade cada: nome e documento; e-mail e telefone. Os campos também #}
-            {# servem para corrigir uma linha da tabela (botão ✎). #}
-            <div class="teste-grade teste-entrada">
-                <div class="form-field form-campo-largo equipe-busca">
-                    <label for="responsavel-busca">Buscar pessoa cadastrada</label>
-                    <input id="responsavel-busca" class="form-control" type="search" autocomplete="off"
-                           placeholder="Nome, CPF ou passaporte para reaproveitar"
-                           data-url="{{ url_for('search_responsibles') }}" aria-controls="responsavel-resultados">
-                    <ul id="responsavel-resultados" class="equipe-lista teste-resultados"
-                        aria-label="Pessoas encontradas"></ul>
-                    <p id="responsavel-status" class="equipe-status" role="status"></p>
-                </div>
-                <div class="form-field">
-                    <label for="responsavel-nome">Nome</label>
-                    <input id="responsavel-nome" class="form-control" type="text" maxlength="200" autocomplete="off">
-                </div>
-                <div class="form-field">
-                    {# A caixa fica na linha do rótulo, para o campo alinhar com o nome. #}
-                    {# Sem name: o JS do formulário grava a escolha em responsible_is_foreign. #}
-                    <div class="teste-rotulo-opcao">
-                        <label for="responsavel-documento">CPF/Passaporte</label>
-                        <label class="teste-opcao">
-                            <input id="responsavel-estrangeiro" type="checkbox">
-                            Passaporte
-                        </label>
-                    </div>
-                    <input id="responsavel-documento" class="form-control" type="text" maxlength="20"
-                           autocomplete="off" placeholder="CPF, só números">
-                </div>
-                <div class="form-field">
-                    <label for="responsavel-email">E-mail</label>
-                    <input id="responsavel-email" class="form-control" type="email" maxlength="254">
-                </div>
-                <div class="form-field">
-                    <label for="responsavel-telefone">Telefone</label>
-                    <input id="responsavel-telefone" class="form-control" type="tel" maxlength="30">
-                </div>
-                <div class="form-campo-largo teste-linha-direita acoes">
-                    <p id="responsavel-erro" class="teste-erro" role="alert"></p>
-                    <button type="button" id="responsavel-cancelar" class="btn btn-secondary" hidden>Cancelar alteração</button>
-                    <button type="button" id="responsavel-adicionar" class="btn btn-secondary">Adicionar responsável</button>
-                </div>
-            </div>
-
-            <table class="teste-emissoes">
-                <thead>
-                    <tr>
-                        <th scope="col">Nome</th>
-                        <th scope="col">CPF/Passaporte</th>
-                        <th scope="col">E-mail</th>
-                        <th scope="col">Telefone</th>
-                        <th scope="col"><span class="sr-only">Ações</span></th>
-                    </tr>
-                </thead>
-                <tbody id="responsaveis-lista">
-                    <tr class="teste-emissoes-vazio"><td colspan="5">Nenhum responsável informado.</td></tr>
-                    {# Após erro, os vinculados voltam com o que o fiscal corrigiu (form); os #}
-                    {# demais vinculados vêm do banco. #}
-                    {% set linked_ids = responsibles | map(attribute="id") | map("string") | list %}
-                    {% for person in responsibles if (person.id | string) not in form.responsible_ids %}
-                    {{ responsible_row(person.id, person.name, person.document, person.foreign, person.email, person.phone, true) }}
-                    {% endfor %}
-                    {% for name in form.responsible_names %}
-                    {% set index = loop.index0 %}
-                    {% set person_id = form.responsible_ids[index] if index < form.responsible_ids | length else '' %}
-                    {% set document = form.responsible_document_codes[index] if index < form.responsible_document_codes | length else '' %}
-                    {% set foreign = form.responsible_is_foreign[index] if index < form.responsible_is_foreign | length else '0' %}
-                    {% set phone = form.responsible_phone_codes[index] if index < form.responsible_phone_codes | length else '' %}
-                    {% set email = form.responsible_emails[index] if index < form.responsible_emails | length else '' %}
-                    {{ responsible_row(person_id, name, document, foreign == "1", email, phone, person_id in linked_ids) }}
-                    {% endfor %}
-                </tbody>
-            </table>
-        </fieldset>
+        {# Entidade e responsáveis: painéis comuns (common/entity_fields.html). #}
+        {% include "common/entity_fields.html" %}
     </div>
 
     {# Equipamento, licença e etiquetas afixadas, com a permissão que escolhe os lotes. #}
@@ -531,9 +357,20 @@
         {# Sem espaços dentro da lista vazia: o CSS a esconde por :empty. #}
         <ul id="anexos-gravados" class="teste-anexos-lista" aria-label="Anexos gravados">
             {%- for item in saved_attachments %}
+            {% set file_url = url_for('query_tagging_attachment', test_id=test_id, attachment_id=item.id) %}
+            {% set file_target %}{% if item.inline %}target="_blank" rel="noopener"{% else %}download{% endif %}{% endset %}
             <li data-anexo>
-                <a href="{{ url_for('query_tagging_attachment', test_id=test_id, attachment_id=item.id) }}"
-                   {% if item.inline %}target="_blank" rel="noopener"{% else %}download{% endif %}>{{ item.name }}</a>
+                {# Miniatura: a imagem reduzida pelo servidor ou, nos demais tipos, a extensão. Repete #}
+                {# o link do nome, fora da ordem do teclado e do leitor de tela. #}
+                <a class="anexo-miniatura" href="{{ file_url }}" {{ file_target }} tabindex="-1" aria-hidden="true">
+                    {%- if item.thumbnail -%}
+                    <img src="{{ url_for('query_tagging_attachment_thumbnail', test_id=test_id, attachment_id=item.id) }}" alt=""
+                         loading="lazy" width="64" height="64" data-extensao="{{ item.extension }}">
+                    {%- else -%}
+                    {{ item.extension }}
+                    {%- endif -%}
+                </a>
+                <a class="anexo-nome" href="{{ file_url }}" {{ file_target }}>{{ item.name }}</a>
                 <span class="teste-anexo-dados">{{ item.size }}{% if item.size %} · {% endif %}{{ item.created_at.strftime('%d/%m/%Y %H:%M') }}</span>
                 <label class="teste-anexo-excluir teste-entrada">
                     <input type="checkbox" name="removed_attachment_ids" value="{{ item.id }}"
@@ -575,4 +412,6 @@
     </div>
     {% endif %}
 </form>
-<script src="{{ url_for('tagging_static', path='js/tagging-form-14.js') }}" defer></script>
+{# O comum (fiscais, entidade, responsáveis, emissões e anexos) antes do próprio do teste. #}
+<script src="{{ url_for('common_static', path='js/record-form-2.js') }}" defer></script>
+<script src="{{ url_for('tagging_static', path='js/tagging-form-15.js') }}" defer></script>

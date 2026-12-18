@@ -1086,7 +1086,9 @@
 /* O tema zera a aparência de todo input (appearance: none) e some com rádios e
    caixas de seleção; aqui eles voltam ao desenho nativo, na cor do sistema. */
 .teste-form .teste-opcao input,
-.form-opcao input {
+.form-opcao input,
+.teste-anexo-excluir input,
+.mapa-controles input {
     -webkit-appearance: auto;
     appearance: auto;
     flex: none;
@@ -1450,7 +1452,8 @@
     display: none;
 }
 
-/* Cada anexo: nome (link) à esquerda, dados e ação à direita; quebra no celular. */
+/* Cada anexo: miniatura e nome (link) à esquerda, dados e ação à direita; quebra
+   no celular. */
 .teste-anexos-lista > li {
     display: flex;
     flex-wrap: wrap;
@@ -1461,7 +1464,33 @@
     font-size: 0.875rem;
 }
 
-.teste-anexos-lista > li > :first-child {
+/* Miniatura: a imagem reduzida, o primeiro quadro do vídeo ou a extensão do
+   arquivo. Comum aos formulários com anexos (teste e emissão). */
+.anexo-miniatura {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 4rem;
+    height: 4rem;
+    overflow: hidden;
+    border: 1px solid var(--wf-border);
+    border-radius: 6px;
+    background: var(--wf-surface-soft);
+    color: var(--wf-text-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.anexo-miniatura > :is(img, video) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.teste-anexos-lista > li > .anexo-nome {
     flex: 1 1 14rem;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -1474,7 +1503,7 @@
 }
 
 /* Arquivo escolhido e ainda não enviado. */
-#anexos-novos > li > :first-child::after {
+#anexos-novos .anexo-nome::after {
     content: " · a enviar";
     color: var(--wf-text-muted);
     font-size: 0.8125rem;
@@ -1490,9 +1519,13 @@
 }
 
 /* Marcado para exclusão: riscado até salvar. */
-.teste-anexos-lista > li:has(.teste-anexo-excluir input:checked) > a {
+.teste-anexos-lista > li:has(.teste-anexo-excluir input:checked) > .anexo-nome {
     color: var(--wf-text-muted);
     text-decoration: line-through;
+}
+
+.teste-anexos-lista > li:has(.teste-anexo-excluir input:checked) > .anexo-miniatura {
+    opacity: 0.4;
 }
 
 .teste-anexos-vazio {
@@ -1637,4 +1670,29 @@
 
 .form-somente-leitura #etiquetas-lista > li {
     padding-right: 0.7rem;
+}
+
+/* ===== 7. Emissão suspeita ===== */
+
+/* Identificação: a descrição ocupa a altura que sobra ao lado do painel de local
+   (teste-linha deixa os dois painéis com a mesma altura). Empilhados, o painel
+   volta à altura do conteúdo e a descrição, ao mínimo do textarea. */
+.emissao-identificacao {
+    display: flex;
+    flex-direction: column;
+}
+
+.emissao-identificacao > .form-grade {
+    flex: 1;
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
+.emissao-descricao-campo {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+}
+
+.emissao-descricao-campo > textarea.form-control {
+    flex: 1;
 }

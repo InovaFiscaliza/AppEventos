@@ -46,6 +46,7 @@ class Event:
         latitude (Decimal): VR_LATITUDE, com seis casas.
         longitude (Decimal): VR_LONGITUDE, com seis casas.
         municipality_ibge_code (int): CO_MUNICIPIO_IBGE do ponto.
+        state (str): SG_UF, a UF do município.
         responsible_fiscal_id (int | None): ID_FISCAL_RESPONSAVEL; None só
             até o responsável novo da ação ser gravado em TB_FISCAL.
         has_labeling_test (bool): IC_TESTE_ETIQUETAGEM.
@@ -67,6 +68,7 @@ class Event:
     latitude: Decimal
     longitude: Decimal
     municipality_ibge_code: int
+    state: str
     responsible_fiscal_id: int | None
     has_labeling_test: bool
     notes: str | None
@@ -93,6 +95,7 @@ class Event:
             "VR_LATITUDE": self.latitude,
             "VR_LONGITUDE": self.longitude,
             "CO_MUNICIPIO_IBGE": self.municipality_ibge_code,
+            "SG_UF": self.state,
             "ID_FISCAL_RESPONSAVEL": self.responsible_fiscal_id,
             "IC_TESTE_ETIQUETAGEM": int(self.has_labeling_test),
             "TX_OBSERVACAO": self.notes,

@@ -1,10 +1,14 @@
 """Valida e guarda os documentos e evidências anexados a um registro."""
 
+import logging
 import re
 import unicodedata
 from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from PIL import Image, ImageOps
 
 from src.infra.file_store import FileStore
 from src.modules.common.models import (
@@ -46,8 +50,17 @@ ATTACHMENT_TYPES: dict[str, tuple[str, tuple[bytes, ...], slice]] = {
 }
 # Tipos que o navegador mostra numa aba; os demais são baixados.
 INLINE_TYPES = frozenset({"application/pdf", "image/jpeg", "image/png", "image/webp"})
+# Tipos com miniatura gerada pelo servidor. HEIC fica de fora: o Pillow não o lê
+# sem plugin, e a maioria dos navegadores também não o mostraria.
+THUMBNAIL_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
+# Lado máximo da miniatura, em pixels: o dobro do exibido, para telas densas.
+_THUMBNAIL_SIDE = 160
+# A miniatura fica ao lado do anexo: "<uuid>.jpg" ganha "<uuid>.miniatura.jpg".
+_THUMBNAIL_SUFFIX = ".miniatura.jpg"
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _MEGABYTE = 1024 * 1024
+
+logger = logging.getLogger(__name__)
 
 
 class AttachmentFiles:
@@ -146,9 +159,13 @@ class AttachmentFiles:
         Returns:
             None.
         """
-        self.store.delete(
+        references = [
             item.file_reference if isinstance(item, Attachment) else item
             for item in attachments
+        ]
+        # A miniatura, se já tiver sido gerada, sai junto com o anexo.
+        self.store.delete(
+            references + [self._thumbnail_reference(item) for item in references]
         )
 
     def find_file(self, reference: str) -> Path | None:
@@ -165,6 +182,81 @@ class AttachmentFiles:
         except ValueError:
             return None
         return path if path.is_file() else None
+
+    def find_thumbnail(self, reference: str) -> Path | None:
+        """Localiza a miniatura de uma imagem anexada, gerando-a na primeira vez.
+
+        A miniatura é um JPEG de até 160 pixels de lado, já na orientação da
+        foto (EXIF), gravado ao lado do anexo e reaproveitado nas próximas vezes.
+
+        Args:
+            reference (str): TX_REFERENCIA_ARQUIVO de um anexo JPG, PNG ou WEBP.
+
+        Returns:
+            Path | None: Caminho da miniatura; None se o anexo não for uma
+                dessas imagens, faltar ou não puder ser lido.
+        """
+        source = self.find_file(reference)
+        suffix = PurePosixPath(reference).suffix.lower()
+        if (
+            source is None
+            or suffix not in ATTACHMENT_TYPES
+            or ATTACHMENT_TYPES[suffix][0] not in THUMBNAIL_TYPES
+        ):
+            return None
+        thumbnail = self._thumbnail_reference(reference)
+        target = self.store.path(thumbnail)
+        if target.is_file():
+            return target
+        try:
+            content = self._make_thumbnail(source)
+            self.store.write(thumbnail, content)
+        except OSError:
+            logger.exception("Falha ao gerar a miniatura do anexo %s.", reference)
+            return None
+        return target
+
+    @staticmethod
+    def _make_thumbnail(source: Path) -> bytes:
+        """Reduz uma imagem a uma miniatura JPEG.
+
+        Args:
+            source (Path): Arquivo JPG, PNG ou WEBP.
+
+        Returns:
+            bytes: Miniatura em JPEG; a transparência vira fundo branco.
+
+        Raises:
+            OSError: Se a imagem não puder ser lida ou for grande demais.
+        """
+        size = (_THUMBNAIL_SIDE, _THUMBNAIL_SIDE)
+        try:
+            with Image.open(source, formats=("JPEG", "PNG", "WEBP")) as image:
+                # No JPEG, decodifica já reduzido: bem mais rápido em fotos grandes.
+                image.draft("RGB", size)
+                picture = ImageOps.exif_transpose(image)
+                picture.thumbnail(size, Image.Resampling.LANCZOS)
+                rgba = picture.convert("RGBA")
+        except (SyntaxError, ValueError, Image.DecompressionBombError) as error:
+            raise OSError(f"Imagem ilegível: {source.name}") from error
+        flat = Image.new("RGB", rgba.size, "white")
+        flat.paste(rgba, mask=rgba.getchannel("A"))
+        buffer = BytesIO()
+        flat.save(buffer, "JPEG", quality=80, optimize=True)
+        return buffer.getvalue()
+
+    @staticmethod
+    def _thumbnail_reference(reference: str) -> str:
+        """Referência da miniatura de um anexo.
+
+        Args:
+            reference (str): TX_REFERENCIA_ARQUIVO do anexo.
+
+        Returns:
+            str: Referência na mesma pasta, como "<uuid>.miniatura.jpg".
+        """
+        path = PurePosixPath(reference)
+        return str(path.with_name(path.stem + _THUMBNAIL_SUFFIX))
 
     @classmethod
     def parse_removed(

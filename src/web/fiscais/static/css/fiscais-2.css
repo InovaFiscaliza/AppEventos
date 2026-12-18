@@ -208,9 +208,17 @@
     cursor: pointer;
 }
 
+/* O tema zera a aparência de todo input (appearance: none) e a caixa some; aqui ela
+   volta ao desenho nativo, na cor do sistema. */
 .fiscais-opcoes input[type="checkbox"] {
+    -webkit-appearance: auto;
+    appearance: auto;
+    flex: none;
     width: 1.125rem;
     height: 1.125rem;
+    margin: 0;
+    accent-color: var(--color-primary);
+    cursor: pointer;
 }
 
 .fiscais-observacao {

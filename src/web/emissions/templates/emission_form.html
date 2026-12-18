@@ -1,36 +1,50 @@
-{# Formulário de emissão suspeita, compartilhado pelo cadastro (emissions/emission_reg.html) #}
-{# e, depois, pela consulta. Mesmo contrato de tagging/tagging_form.html: quem inclui define #}
-{# mode ("cadastro" ou "consulta"), form_action e read_only. A rota ainda não envia dados #}
-{# (etapa 3): form, team, chosen_fiscais, options e attachment_rules ficam vazios por padrão. #}
+{# Formulário de emissão suspeita, compartilhado por emissions/emission_reg.html e #}
+{# emissions/emission_query_detail.html. Mesmo contrato de tagging/tagging_form.html: quem #}
+{# inclui define mode ("cadastro" ou "consulta"), form_action e read_only, além de form, #}
+{# opened_at, error, event, team, options, chosen_fiscais, entity e responsibles (estes dois, #}
+{# dos painéis de common/entity_fields.html). Os nomes dos campos são os de EmissionFormData #}
+{# (src/modules/emissions/models.py). Anexos: attachment_rules (limites), attachments #}
+{# (gravados, só na consulta, com emission_id) e lost_uploads (arquivos escolhidos antes de #}
+{# um erro, que o navegador não devolve). Fiscais, entidade, responsáveis, frequências e #}
+{# anexos funcionam com common/static/js/record-form-<n>.js; o município pelo ponto, com #}
+{# emissions/static/js/emission-form-<n>.js. #}
 {% set disabled = " disabled" if read_only else "" %}
-{% set form = form | default({}, true) %}
-{% set options = options | default({}, true) %}
-{% set team = team | default([], true) %}
-{% set chosen_fiscais = chosen_fiscais | default([], true) %}
-{% set attachment_rules = attachment_rules | default({}, true) %}
+{# data-registro: artigo e nome do registro nas mensagens do JS comum. #}
 <form id="formulario-emissao" method="post" action="{{ form_action }}" enctype="multipart/form-data"
+      data-registro="a emissão"
       class="form-registro teste-form{% if read_only %} form-somente-leitura{% endif %}">
     {% if error %}
     <p id="emissao-form-erro" class="form-erro" role="alert" tabindex="-1">{{ error }}</p>
     {% endif %}
 
-    {# Duas linhas de painéis lado a lado (teste-linha), como na etiquetagem: identificação #}
-    {# com o local, fiscais com a entidade. Sem espaço, empilham na mesma ordem. #}
+    {# Três linhas de painéis lado a lado (teste-linha), como na etiquetagem: identificação #}
+    {# com o local, fiscais com os detalhes, entidade com os responsáveis. Sem espaço, #}
+    {# empilham na mesma ordem. #}
     <div class="teste-linha">
-        <fieldset class="wf-panel"{{ disabled }}>
+        {# A descrição cresce até a altura do painel de local (emissao-identificacao). #}
+        <fieldset class="wf-panel emissao-identificacao"{{ disabled }}>
             <legend>Identificação</legend>
             <div class="form-grade">
-                {# DH_EMISSAO: quando a emissão foi observada, não quando foi cadastrada. #}
-                <div class="form-field form-campo-largo">
-                    <label for="emissao-data-hora">Data e hora <span class="obrigatorio">*</span></label>
+                {# DH_EMISSAO: quando a emissão foi observada, não quando foi cadastrada. Num #}
+                {# formulário novo, começa com a abertura da página (horário de Brasília). #}
+                <div class="form-field">
+                    <label for="emissao-data-hora">Data e hora da emissão <span class="obrigatorio">*</span></label>
                     <input id="emissao-data-hora" name="emitted_at" class="form-control"
-                           type="datetime-local" required value="{{ form.emitted_at }}">
+                           type="datetime-local" required
+                           value="{{ form.emitted_at or opened_at.strftime('%Y-%m-%dT%H:%M') }}">
+                </div>
+                {# DH_CRIACAO: no cadastro, o momento em que a página foi aberta. #}
+                <div class="form-field">
+                    <label for="emissao-registro">Registrada em</label>
+                    <input id="emissao-registro" class="form-control" type="text" readonly
+                           value="{{ opened_at.strftime('%d/%m/%Y %H:%M') }}">
+                    <input type="hidden" name="opened_at" value="{{ opened_at.isoformat() }}">
                 </div>
                 {# TX_OBSERVACAO. #}
-                <div class="form-field form-campo-largo">
+                <div class="form-field form-campo-largo emissao-descricao-campo">
                     <label for="emissao-descricao">Descrição</label>
-                    <textarea id="emissao-descricao" name="description" class="form-control" rows="3"
-                              placeholder="O que foi observado">{{ form.description }}</textarea>
+                    <textarea id="emissao-descricao" name="notes" class="form-control" rows="5"
+                              placeholder="O que foi observado">{{ form.notes }}</textarea>
                 </div>
             </div>
         </fieldset>
@@ -38,20 +52,25 @@
         <fieldset class="wf-panel"{{ disabled }}>
             <legend>Local</legend>
             <div class="form-grade">
-                {# CO_MUNICIPIO_IBGE: as opções vêm da rota (etapa 3). #}
+                {# CO_MUNICIPIO_IBGE: os municípios da UF do evento (e o de outra UF já escolhido). #}
+                {# Ao informar o ponto, o JS consulta o município no Ibama (data-consulta-url) e o #}
+                {# escolhe na lista; o fiscal pode trocá-lo. #}
                 <div class="form-field form-campo-largo">
                     <label for="emissao-municipio">Município <span class="obrigatorio">*</span></label>
                     <div class="select-shell">
-                        <select id="emissao-municipio" name="municipality" class="form-control" required>
+                        <select id="emissao-municipio" name="municipality_ibge_code" class="form-control" required
+                                aria-describedby="emissao-municipio-status"
+                                data-consulta-url="{{ url_for('lookup_municipality') }}">
                             <option value="">Selecione...</option>
                             {% for item in options.municipalities %}
                             <option value="{{ item.CO_MUNICIPIO_IBGE }}"
-                                    {%- if form.municipality == item.CO_MUNICIPIO_IBGE | string %} selected{% endif %}>
+                                    {%- if form.municipality_ibge_code == item.CO_MUNICIPIO_IBGE | string %} selected{% endif %}>
                                 {{ item.NO_MUNICIPIO }}/{{ item.SG_UF }}
                             </option>
                             {% endfor %}
                         </select>
                     </div>
+                    <p id="emissao-municipio-status" class="equipe-status" role="status"></p>
                 </div>
                 {# DE_LOCAL_REGIAO. #}
                 <div class="form-field form-campo-largo">
@@ -74,11 +93,13 @@
                            value="{{ form.longitude }}">
                 </div>
                 {# Abre o seletor de ponto compartilhado (layout/map_picker.html), que preenche #}
-                {# latitude e longitude. Some na consulta em leitura (teste-entrada). #}
+                {# latitude e longitude. Sem ponto, o mapa enquadra a UF do evento (data-mapa-uf). #}
+                {# Some na consulta em leitura (teste-entrada). #}
                 <div class="form-campo-largo acoes teste-entrada">
                     <button type="button" id="abrir-mapa-emissao" class="btn btn-secondary"
                             data-mapa-latitude="emissao-latitude" data-mapa-longitude="emissao-longitude"
-                            data-mapa-titulo="Local da emissão" aria-haspopup="dialog">
+                            data-mapa-titulo="Local da emissão" data-mapa-uf="{{ event.SG_UF or '' }}"
+                            aria-haspopup="dialog">
                         Selecionar no mapa
                     </button>
                 </div>
@@ -88,7 +109,7 @@
 
     <div class="teste-linha">
         {# Fiscais (TB_EMISSAO_SUSPEITA_FISCAL): mesmo painel da etiquetagem, limitado à equipe #}
-        {# do evento de trabalho. A busca e o botão "+" funcionam com o JS (etapa 5). #}
+        {# do evento de trabalho. A busca e o botão "+" vêm do JS comum. #}
         <fieldset class="wf-panel equipe teste-fiscais"{{ disabled }}>
             <legend>Fiscais envolvidos</legend>
             {% if team %}
@@ -136,124 +157,88 @@
             {% endif %}
         </fieldset>
 
-        {# Entidade (opcional, ID_ENTIDADE): quem emite, quando se sabe, mesmo sem teste de #}
-        {# etiquetagem. Nada aqui é obrigatório; o servidor só grava a entidade se houver nome. #}
-        <fieldset class="wf-panel teste-entidade"{{ disabled }}>
-            <legend>Entidade <span class="teste-contagem">(opcional)</span></legend>
-            <div class="form-grade">
-                <fieldset class="teste-opcoes form-campo-largo">
-                    <legend>Perfil</legend>
-                    {% for profile in options.profiles %}
-                    <label class="teste-opcao">
-                        <input type="radio" name="entity_profile_code" value="{{ profile.CO_PERFIL }}"
-                               {%- if form.entity_profile_code == profile.CO_PERFIL %} checked{% endif %}>
-                        {{ profile.DE_PERFIL }}
-                    </label>
-                    {% endfor %}
-                </fieldset>
-                <div class="form-field form-campo-largo">
-                    <label for="entidade-nome">Nome / Razão social</label>
-                    <input id="entidade-nome" name="entity_name" class="form-control" type="text"
-                           maxlength="200" value="{{ form.entity_name }}">
-                </div>
-                <div class="form-field form-campo-largo">
-                    <label for="entidade-documento">CNPJ / CPF</label>
-                    <input id="entidade-documento" name="entity_document_code" class="form-control" type="text"
-                           maxlength="20" value="{{ form.entity_document_code }}">
-                </div>
-                {# Responsável (TB_RESPONSAVEL_VINCULO), como na etiquetagem. #}
-                <div class="form-field form-campo-largo">
-                    <label for="entidade-responsavel">Responsável</label>
-                    <input id="entidade-responsavel" name="responsible_name" class="form-control" type="text"
-                           maxlength="200" value="{{ form.responsible_name }}">
-                </div>
+        <fieldset class="wf-panel"{{ disabled }}>
+            <legend>Detalhes</legend>
+            <div class="teste-grade">
+                {# CO_IDENTIFICACAO: TB_EMISSAO_SUSPEITA_IDENTIFICACAO. #}
                 <div class="form-field">
-                    <label for="entidade-telefone">Telefone</label>
-                    <input id="entidade-telefone" name="responsible_phone" class="form-control" type="tel"
-                           maxlength="30" value="{{ form.responsible_phone }}">
+                    <label for="emissao-identificacao">Identificação <span class="obrigatorio">*</span></label>
+                    <div class="select-shell">
+                        <select id="emissao-identificacao" name="identification_code" class="form-control" required>
+                            <option value="">Selecione...</option>
+                            {% for item in options.identifications %}
+                            <option value="{{ item.CO_IDENTIFICACAO }}"
+                                    {%- if form.identification_code == item.CO_IDENTIFICACAO %} selected{% endif %}>
+                                {{ item.DE_IDENTIFICACAO }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
                 </div>
+                {# IC_INTERFERENTE: 1 Sim, 0 Não. Valores fixos, sem tabela de domínio. #}
                 <div class="form-field">
-                    <label for="entidade-email">E-mail</label>
-                    <input id="entidade-email" name="responsible_email" class="form-control" type="email"
-                           maxlength="254" value="{{ form.responsible_email }}">
+                    <label for="emissao-interferente">Interferente <span class="obrigatorio">*</span></label>
+                    <div class="select-shell">
+                        <select id="emissao-interferente" name="is_interferer" class="form-control" required>
+                            <option value="">Selecione...</option>
+                            <option value="1"{% if form.is_interferer == "1" %} selected{% endif %}>Sim</option>
+                            <option value="0"{% if form.is_interferer == "0" %} selected{% endif %}>Não</option>
+                        </select>
+                    </div>
+                </div>
+                {# CO_UTE: autorização de Uso Temporário do Espectro, quando houver. #}
+                <div class="form-field">
+                    <label for="emissao-ute">UTE</label>
+                    <input id="emissao-ute" name="ute_code" class="form-control" type="text"
+                           maxlength="30" placeholder="Ex.: 1234-AB" value="{{ form.ute_code }}">
+                </div>
+                {# CO_SITUACAO: TB_SITUACAO (Pendente, Relatada). #}
+                <div class="form-field">
+                    <label for="emissao-situacao">Situação <span class="obrigatorio">*</span></label>
+                    <div class="select-shell">
+                        <select id="emissao-situacao" name="status_code" class="form-control" required>
+                            <option value="">Selecione...</option>
+                            {% for item in options.statuses %}
+                            <option value="{{ item.CO_SITUACAO }}"
+                                    {%- if form.status_code == item.CO_SITUACAO %} selected{% endif %}>
+                                {{ item.DE_SITUACAO }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
                 </div>
             </div>
         </fieldset>
     </div>
 
-    <fieldset class="wf-panel"{{ disabled }}>
-        <legend>Detalhes</legend>
-        <div class="teste-grade">
-            {# CO_IDENTIFICACAO: TB_EMISSAO_SUSPEITA_IDENTIFICACAO. #}
-            <div class="form-field">
-                <label for="emissao-identificacao">Identificação <span class="obrigatorio">*</span></label>
-                <div class="select-shell">
-                    <select id="emissao-identificacao" name="identification" class="form-control" required>
-                        <option value="">Selecione...</option>
-                        {% for item in options.identifications %}
-                        <option value="{{ item.CO_IDENTIFICACAO }}"
-                                {%- if form.identification == item.CO_IDENTIFICACAO %} selected{% endif %}>
-                            {{ item.DE_IDENTIFICACAO }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </div>
-            </div>
-            {# IC_INTERFERENTE: 1 Sim, 0 Não. Valores fixos, sem tabela de domínio. #}
-            <div class="form-field">
-                <label for="emissao-interferente">Interferente <span class="obrigatorio">*</span></label>
-                <div class="select-shell">
-                    <select id="emissao-interferente" name="interferer" class="form-control" required>
-                        <option value="">Selecione...</option>
-                        <option value="1"{% if form.interferer == "1" %} selected{% endif %}>Sim</option>
-                        <option value="0"{% if form.interferer == "0" %} selected{% endif %}>Não</option>
-                    </select>
-                </div>
-            </div>
-            {# CO_UTE: autorização de Uso Temporário do Espectro, quando houver. #}
-            <div class="form-field">
-                <label for="emissao-ute">UTE</label>
-                <input id="emissao-ute" name="ute_code" class="form-control" type="text"
-                       maxlength="30" placeholder="Ex.: 1234-AB" value="{{ form.ute_code }}">
-            </div>
-            {# CO_SITUACAO: TB_SITUACAO (Pendente, Relatada). #}
-            <div class="form-field">
-                <label for="emissao-situacao">Situação <span class="obrigatorio">*</span></label>
-                <div class="select-shell">
-                    <select id="emissao-situacao" name="status" class="form-control" required>
-                        <option value="">Selecione...</option>
-                        {% for item in options.statuses %}
-                        <option value="{{ item.CO_SITUACAO }}"
-                                {%- if form.status == item.CO_SITUACAO %} selected{% endif %}>
-                            {{ item.DE_SITUACAO }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </div>
-            </div>
-        </div>
-    </fieldset>
+    {# Entidade (ID_ENTIDADE) e responsáveis: os painéis da etiquetagem, aqui opcionais. A #}
+    {# entidade é quem emite, quando se sabe, mesmo sem teste de etiquetagem. #}
+    <div class="teste-linha">
+        {% set entity_required = false %}
+        {% include "common/entity_fields.html" %}
+    </div>
 
     {# Emissões de RF: cada linha vira um registro de TB_FREQ_EMITIDA com ID_EMISSAO_SUSPEITA. #}
-    {# Mesmo formato da etiquetagem; o botão e a tabela funcionam com o JS (etapa 5). #}
+    {# Mesmo formato e mesmos ids da etiquetagem, para o JS comum; data-item e data-itens #}
+    {# dão o nome das linhas nas mensagens. #}
     <fieldset class="wf-panel"{{ disabled }}>
         <legend>Emissões de RF <span class="obrigatorio">*</span>
             <span id="emissoes-contagem" class="teste-contagem"></span></legend>
         <div class="teste-grade teste-entrada teste-emissao-linha">
             <div class="form-field">
-                <label for="frequencia-valor">Frequência (MHz)</label>
-                <input id="frequencia-valor" class="form-control" type="number"
+                <label for="emissao-frequencia">Frequência (MHz)</label>
+                <input id="emissao-frequencia" class="form-control" type="number"
                        step="any" inputmode="decimal">
             </div>
             <div class="form-field">
-                <label for="frequencia-largura">Largura de banda (kHz)</label>
-                <input id="frequencia-largura" class="form-control" type="text" inputmode="decimal"
+                <label for="emissao-largura">Largura de banda (kHz)</label>
+                <input id="emissao-largura" class="form-control" type="text" inputmode="decimal"
                        maxlength="13" autocomplete="off" placeholder="Ex.: 12,5">
             </div>
             <div class="form-field">
-                <label for="frequencia-tipo-aplicacao">Tipo de aplicação</label>
+                <label for="emissao-tipo-aplicacao">Tipo de aplicação</label>
                 <div class="select-shell">
-                    <select id="frequencia-tipo-aplicacao" class="form-control">
+                    <select id="emissao-tipo-aplicacao" class="form-control">
                         <option value="">Selecione o tipo</option>
                         {% for item in options.application_types %}
                         <option value="{{ item.ID_TIPO_APLICACAO }}">{{ item.DE_TIPO_APLICACAO }}</option>
@@ -262,12 +247,12 @@
                 </div>
             </div>
             <div class="teste-linha-direita acoes teste-emissao-botao">
-                <button type="button" id="frequencia-adicionar" class="btn btn-secondary">Adicionar frequência</button>
+                <button type="button" id="emissao-adicionar" class="btn btn-secondary">Adicionar frequência</button>
             </div>
-            <p id="frequencia-erro" class="teste-erro form-campo-largo" role="alert"></p>
+            <p id="emissao-erro" class="teste-erro form-campo-largo" role="alert"></p>
         </div>
 
-        <table class="teste-emissoes">
+        <table class="teste-emissoes" data-item="frequência" data-itens="frequências">
             <thead>
                 <tr>
                     <th scope="col">Frequência (MHz)</th>
@@ -277,36 +262,90 @@
                     <th scope="col"><span class="sr-only">Ações</span></th>
                 </tr>
             </thead>
-            {# Cada linha leva inputs hidden frequencies, bandwidths e application_type_ids. #}
+            {# Cada linha leva inputs hidden frequencies_mhz, bandwidths_khz e application_type_ids; #}
+            {# as células mostram a largura digitada e o texto do tipo escolhido. #}
             <tbody id="emissoes-lista">
                 <tr class="teste-emissoes-vazio"><td colspan="5">Nenhuma frequência adicionada.</td></tr>
+                {% for frequency in form.frequencies_mhz %}
+                {% set bandwidth = form.bandwidths_khz[loop.index0] if loop.index0 < form.bandwidths_khz | length else '' %}
+                {% set application_type_id = form.application_type_ids[loop.index0] if loop.index0 < form.application_type_ids | length else '' %}
+                {% set application_type = options.application_types | selectattr("ID_TIPO_APLICACAO", "equalto", application_type_id | int) | first %}
+                <tr data-emissao>
+                    <td>{{ frequency }}<input type="hidden" name="frequencies_mhz" value="{{ frequency }}"></td>
+                    <td>{{ bandwidth }}<input type="hidden" name="bandwidths_khz" value="{{ bandwidth }}"></td>
+                    <td class="teste-emissao-faixa"></td>
+                    <td>{{ application_type.DE_TIPO_APLICACAO if application_type else application_type_id }}<input type="hidden" name="application_type_ids" value="{{ application_type_id }}"></td>
+                    <td><button type="button" class="teste-remover" aria-label="Remover frequência {{ frequency }} MHz"
+                                title="Remover frequência {{ frequency }} MHz">×</button></td>
+                </tr>
+                {% endfor %}
             </tbody>
         </table>
     </fieldset>
 
-    {# Evidências e anexos (TB_EMISSAO_SUSPEITA_ANEXO): mesmas regras da etiquetagem. #}
-    {# O campo nativo fica invisível; o rótulo faz as vezes de botão. #}
+    {# Evidências e anexos (TB_EMISSAO_SUSPEITA_ANEXO): mesmas regras da etiquetagem. Os #}
+    {# arquivos novos vão no campo attachments. Os já gravados (consulta) abrem pelo link e, #}
+    {# na edição, a caixa Excluir os marca em removed_attachment_ids. #}
+    {% set saved_attachments = attachments | default([], true) %}
+    {% set removed_ids = form.removed_attachment_ids %}
     <fieldset class="wf-panel teste-anexos"{{ disabled }}>
         <legend>Evidências e anexos <span id="anexos-contagem" class="teste-contagem"></span></legend>
+        {% if lost_uploads %}
+        <p class="teste-erro teste-anexos-perdidos" role="alert">
+            {{ "O arquivo escolhido não foi gravado" if lost_uploads == 1 else "Os " ~ lost_uploads ~ " arquivos escolhidos não foram gravados" }}.
+            Escolha{{ "-o" if lost_uploads == 1 else "-os" }} novamente antes de salvar.
+        </p>
+        {% endif %}
+        {# O campo nativo fica invisível, mas recebe o foco; o rótulo faz as vezes de botão. #}
         <div class="form-field teste-entrada">
             <div id="anexos-area" class="teste-anexos-area">
                 <input id="anexos-arquivos" name="attachments" class="teste-anexos-campo" type="file" multiple
-                       accept="{{ attachment_rules.accept }}" aria-describedby="anexos-ajuda">
+                       accept="{{ attachment_rules.accept }}" aria-describedby="anexos-ajuda"
+                       data-max-bytes="{{ attachment_rules.max_bytes }}"
+                       data-max-envio="{{ attachment_rules.max_upload_bytes }}"
+                       data-max-quantidade="{{ attachment_rules.max_count }}">
                 <label for="anexos-arquivos" class="btn btn-secondary teste-anexos-botao">Escolher arquivos</label>
+                <span class="teste-anexos-dica" hidden>ou arraste-os para cá</span>
             </div>
-            {% if attachment_rules %}
             <p id="anexos-ajuda" class="teste-ajuda">
                 Fotos, vídeos e documentos da emissão: {{ attachment_rules.accepted_text }}.
-                Até {{ attachment_rules.max_mb }} MB por arquivo e {{ attachment_rules.max_count }} anexos.
+                Até {{ attachment_rules.max_mb }} MB por arquivo, {{ attachment_rules.max_upload_mb }} MB por envio
+                e {{ attachment_rules.max_count }} anexos por emissão.
             </p>
-            {% endif %}
             <p id="anexos-erro" class="teste-erro" role="alert"></p>
         </div>
+        {# Sem espaços dentro da lista vazia: o CSS a esconde por :empty. #}
+        <ul id="anexos-gravados" class="teste-anexos-lista" aria-label="Anexos gravados">
+            {%- for item in saved_attachments %}
+            {% set file_url = url_for('query_suspicious_emission_attachment', emission_id=emission_id, attachment_id=item.id) %}
+            {% set file_target %}{% if item.inline %}target="_blank" rel="noopener"{% else %}download{% endif %}{% endset %}
+            <li data-anexo>
+                {# Miniatura: a imagem reduzida pelo servidor ou, nos demais tipos, a extensão. Repete #}
+                {# o link do nome, fora da ordem do teclado e do leitor de tela. #}
+                <a class="anexo-miniatura" href="{{ file_url }}" {{ file_target }} tabindex="-1" aria-hidden="true">
+                    {%- if item.thumbnail -%}
+                    <img src="{{ url_for('query_suspicious_emission_attachment_thumbnail', emission_id=emission_id, attachment_id=item.id) }}" alt=""
+                         loading="lazy" width="64" height="64" data-extensao="{{ item.extension }}">
+                    {%- else -%}
+                    {{ item.extension }}
+                    {%- endif -%}
+                </a>
+                <a class="anexo-nome" href="{{ file_url }}" {{ file_target }}>{{ item.name }}</a>
+                <span class="teste-anexo-dados">{{ item.size }}{% if item.size %} · {% endif %}{{ item.created_at.strftime('%d/%m/%Y %H:%M') }}</span>
+                <label class="teste-anexo-excluir teste-entrada">
+                    <input type="checkbox" name="removed_attachment_ids" value="{{ item.id }}"
+                           {% if item.id | string in removed_ids %}checked{% endif %}>
+                    Excluir
+                </label>
+            </li>
+            {%- endfor -%}
+        </ul>
+        {# Escolhidos agora, ainda não enviados: o JS monta os itens. #}
         <ul id="anexos-novos" class="teste-anexos-lista" aria-live="polite" aria-label="Arquivos a enviar"></ul>
-        <p id="anexos-vazio" class="teste-anexos-vazio">Nenhum anexo adicionado.</p>
+        <p id="anexos-vazio" class="teste-anexos-vazio"{% if saved_attachments %} hidden{% endif %}>Nenhum anexo adicionado.</p>
     </fieldset>
 
-    {# Na consulta, Cancelar e Salvar ficarão na barra acima do formulário. #}
+    {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
     {# Sem "Salvar rascunho" por enquanto: a emissão não tem estado de rascunho. #}
     {% if mode == "cadastro" %}
     <div class="acoes-pagina acoes">
@@ -316,3 +355,5 @@
     {% endif %}
 </form>
 {% include "layout/map_picker.html" %}
+<script src="{{ url_for('common_static', path='js/record-form-2.js') }}" defer></script>
+<script src="{{ url_for('emissions_static', path='js/emission-form-1.js') }}" defer></script>

@@ -1,29 +1,55 @@
 /**
- * Formulário de teste e etiquetagem: fiscais, entidade, responsáveis (com busca
- * e correção pelo ✎), etiquetas,
- * homologação, tipo de equipamento "Outros", emissões de RF e anexos. Entidade pessoa
- * física é a própria responsável: o painel de responsáveis some e o contato
- * (own_email, own_phone_code) fica no painel da entidade.
+ * Partes comuns dos formulários de registro no evento (teste e etiquetagem,
+ * emissão suspeita), na ordem da tela:
+ *
+ * 1. Utilidades: inputs hidden, botões de remover, buscas com lista de resultados.
+ * 2. Fiscais: combobox com a equipe do evento.
+ * 3. Entidade e responsáveis: busca, perfil (pessoa física é a própria
+ *    responsável, com o contato no painel da entidade) e a tabela de
+ *    responsáveis, com correção pelo ✎.
+ * 4. Frequências emitidas: tabela com a faixa ocupada e o aviso de sobreposição.
+ * 5. Anexos: escolhas somadas, conferidas contra os limites, arrastar e soltar
+ *    e miniaturas (as dos novos, feitas pelo navegador; as dos gravados, pelo
+ *    servidor).
+ *
+ * O formulário leva data-registro com o artigo e o nome do registro ("o teste",
+ * "a emissão"), usados nas mensagens. A entidade é obrigatória quando o painel
+ * dela (common/entity_fields.html) traz data-obrigatoria; opcional, os
+ * responsáveis só são exigidos se a entidade for informada.
  *
  * Cada item das listas leva inputs hidden com os nomes que o servidor lê
- * (fiscal_ids, responsible_*, label_codes, frequencies_mhz, bandwidths_khz,
- * application_type_ids). O servidor
- * desenha os itens já enviados quando o formulário volta com erro; por isso a
- * remoção usa delegação de eventos. Os textos entram por textContent, nunca como HTML.
+ * (fiscal_ids, responsible_*, frequencies_mhz, bandwidths_khz,
+ * application_type_ids). O servidor desenha os itens já enviados quando o
+ * formulário volta com erro; por isso a remoção usa delegação de eventos. Os
+ * textos entram por textContent, nunca como HTML.
+ *
+ * O JS de cada módulo (tagging-form-<n>.js, emission-form-<n>.js) é carregado
+ * depois e usa as utilidades expostas em window.RecordForm.
  */
 (function () {
     "use strict";
 
-    const form = document.getElementById("formulario-teste");
+    const form = document.querySelector("form[data-registro]");
     if (!form) {
         return;
     }
 
+    // "o teste" ou "a emissão": o artigo decide as contrações das mensagens.
+    const record = form.dataset.registro;
+    const feminine = record.startsWith("a ");
+    const noun = record.slice(2);
+    const toRecord = (feminine ? "à " : "ao ") + noun;
+    const fromRecord = (feminine ? "da " : "do ") + noun;
+    const inRecord = (feminine ? "na " : "no ") + noun;
+    const thisRecord = (feminine ? "nesta " : "neste ") + noun;
+
     // Leva o foco à mensagem de erro do servidor, quando houver.
-    const serverError = document.getElementById("teste-form-erro");
+    const serverError = form.querySelector("p.form-erro");
     if (serverError) {
         serverError.focus();
     }
+
+    // --- 1. Utilidades ---
 
     /**
      * Cria um input hidden para ser enviado com o formulário.
@@ -199,9 +225,9 @@
         return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
     }
 
-    // --- Fiscais ---
+    // --- 2. Fiscais ---
     // Combobox: ao clicar no campo (com seta, como um select), abre abaixo dele os
-    // fiscais da equipe do evento que ainda não estão no teste, cada um com "+";
+    // fiscais da equipe do evento que ainda não estão no registro, cada um com "+";
     // digitar filtra. Clicar no nome também adiciona.
     // Os escolhidos viram linhas da lista ao lado, com input hidden "fiscal_ids".
     const fiscalInput = document.getElementById("fiscal-nome");
@@ -216,7 +242,7 @@
         const fiscalTotal = document.getElementById("fiscais-total");
         const fiscalEmpty = document.getElementById("fiscais-vazio");
 
-        /** @returns {Set<string>} IDs dos fiscais já no teste. */
+        /** @returns {Set<string>} IDs dos fiscais já no registro. */
         const chosenIds = function () {
             return new Set(Array.from(fiscalList.querySelectorAll('input[name="fiscal_ids"]'), function (input) {
                 return input.value;
@@ -261,12 +287,12 @@
             refreshFiscais();
             fiscalInput.value = "";
             fiscalResults.replaceChildren();
-            fiscalStatus.textContent = fiscal.name + " foi adicionado ao teste.";
+            fiscalStatus.textContent = fiscal.name + " foi adicionado " + toRecord + ".";
             fiscalInput.focus();
         };
 
         /**
-         * Mostra os fiscais da equipe que ainda não estão no teste: todos com o
+         * Mostra os fiscais da equipe que ainda não estão no registro: todos com o
          * campo vazio, ou os que correspondem ao texto digitado.
          */
         const renderFiscalResults = function () {
@@ -286,7 +312,7 @@
             if (!matches.length) {
                 fiscalStatus.textContent = term
                     ? "Nenhum fiscal da equipe do evento corresponde à busca."
-                    : "Todos os fiscais da equipe do evento já estão no teste.";
+                    : "Todos os fiscais da equipe do evento já estão " + inRecord + ".";
             } else if (matches.length > MAX_FISCAL_RESULTS) {
                 fiscalStatus.textContent = "Exibindo " + MAX_FISCAL_RESULTS
                     + " resultados. Digite para ver outros nomes.";
@@ -300,12 +326,12 @@
         bindResultList(fiscalInput, fiscalResults);
         onRemoveClick(fiscalList, "li", function (item) {
             refreshFiscais();
-            fiscalStatus.textContent = item.dataset.nome + " foi removido do teste.";
+            fiscalStatus.textContent = item.dataset.nome + " foi removido " + fromRecord + ".";
             fiscalInput.focus();
         });
     }
 
-    // --- Entidade ---
+    // --- 3. Entidade e responsáveis ---
     // A busca reaproveita uma entidade cadastrada: o ID vai em entity_id e os
     // campos ficam desabilitados (não são enviados). "Cadastrar outra" libera os campos.
     const entitySearch = document.getElementById("entidade-busca");
@@ -382,7 +408,7 @@
         setEntity(null);
     });
 
-    // --- Responsáveis ---
+    // Responsáveis
     // Quem representa a entidade no evento. Cada linha da tabela leva inputs hidden
     // nas listas paralelas responsible_* (responsible_ids vazio = pessoa nova), no
     // formato da macro responsible_row do template. As linhas vêm do servidor, da
@@ -599,7 +625,7 @@
         };
         if (editingRow) {
             editingRow.replaceWith(responsibleRow(person, editingRow.hasAttribute("data-vinculado")));
-            responsibleStatus.textContent = "Alteração de " + name + " pronta; é gravada ao salvar o teste.";
+            responsibleStatus.textContent = "Alteração de " + name + " pronta; é gravada ao salvar " + record + ".";
         } else {
             responsibleList.append(responsibleRow(person, false));
             responsibleStatus.textContent = "";
@@ -776,402 +802,31 @@
     refreshResponsibles();
     refreshProfile();
 
-    // --- Etiquetas ---
-    // Cadastradas por faixa: a primeira, como impressa, e quantas seguem dela. Cada
-    // faixa vira um chip com um input hidden "label_codes" por etiqueta, mantendo os
-    // zeros à esquerda da primeira (00009 + 3 = 00009, 00010, 00011). Várias
-    // faixas podem somar a quantidade de equipamentos (ex.: 00001 + 10 e 00031 + 10).
-    const labelInput = document.getElementById("etiqueta-numero");
-    const labelCount = document.getElementById("etiqueta-quantidade");
-    const labelList = document.getElementById("etiquetas-lista");
-    const quantity = document.getElementById("quantidade-equipamento");
-    const labelCounter = document.getElementById("etiquetas-contagem");
-    const labelError = document.getElementById("etiqueta-erro");
-    const labelRangeHint = document.getElementById("etiqueta-faixa");
-    const permissionRadios = Array.from(form.querySelectorAll('input[name="permission_code"]'));
-    // A quantidade da faixa sugere o que falta, até o fiscal digitar outra.
-    let labelCountTyped = false;
+    // Com a entidade opcional, os responsáveis só valem se ela for informada,
+    // como no servidor: uma emissão de emissor não identificado não tem nenhum.
+    const entityRequired = entityFields.closest("fieldset").hasAttribute("data-obrigatoria");
 
-    /**
-     * Numeração dos lotes da permissão marcada, vinda de data-faixas.
-     * @returns {number[][]|null} Pares [inicial, final], ou null sem permissão marcada.
-     */
-    function permissionRanges() {
-        const checked = permissionRadios.find(function (radio) { return radio.checked; });
-        return checked ? JSON.parse(checked.dataset.faixas || "[]") : null;
+    /** @returns {boolean} Se a entidade foi escolhida ou digitada. */
+    function isEntityInformed() {
+        return Boolean(entityId.value || entityInputs.name.value.trim() || entityInputs.document.value.trim());
     }
 
-    /**
-     * Diz se o número cai num lote da permissão marcada.
-     * @param {number[][]} ranges Pares [inicial, final].
-     * @param {number} number Número da etiqueta.
-     * @returns {boolean} Verdadeiro se couber em algum lote.
-     */
-    function inRanges(ranges, number) {
-        return ranges.some(function (range) { return range[0] <= number && number <= range[1]; });
-    }
-
-    /**
-     * Mostra a faixa aceita para a permissão e avisa das etiquetas já na
-     * lista que ficaram fora dela.
-     */
-    function refreshPermission() {
-        const ranges = permissionRanges();
-        if (!ranges) {
-            labelRangeHint.textContent = "Escolha a permissão para ver a faixa de etiquetas aceita.";
-            return;
-        }
-        labelRangeHint.textContent = "Faixa aceita: " + ranges.map(function (range) {
-            return range[0] + " a " + range[1];
-        }).join("; ") + ".";
-        const outside = Array.from(labelList.querySelectorAll('input[name="label_codes"]'), function (input) {
-            return input.value;
-        }).filter(function (code) { return !inRanges(ranges, Number(code)); });
-        labelError.textContent = outside.length
-            ? "Fora da faixa desta permissão: " + outside.slice(0, 5).join(", ")
-                + (outside.length > 5 ? "…" : "") + ". Remova essas etiquetas ou troque a permissão."
-            : "";
-    }
-
-    /** @returns {number} Etiquetas já na lista. */
-    function labelTotal() {
-        return labelList.querySelectorAll('input[name="label_codes"]').length;
-    }
-
-    /** @returns {number} Quantidade de equipamentos informada, ou 0. */
-    function expectedLabels() {
-        return Number(quantity.value) || 0;
-    }
-
-    /**
-     * Monta as etiquetas de uma faixa, com o número de dígitos da primeira.
-     * @param {string} first Primeira etiqueta, só dígitos.
-     * @param {number} count Quantas etiquetas.
-     * @returns {string[]} Etiquetas em ordem.
-     */
-    function labelRange(first, count) {
-        const start = Number(first);
-        const codes = [];
-        for (let offset = 0; offset < count; offset += 1) {
-            codes.push(String(start + offset).padStart(first.length, "0"));
-        }
-        return codes;
-    }
-
-    /**
-     * Confere a faixa digitada.
-     * @param {string} first Primeira etiqueta.
-     * @param {number} count Quantidade da faixa.
-     * @returns {string} Mensagem de erro, ou vazio se a faixa puder entrar.
-     */
-    function labelRangeError(first, count) {
-        if (!/^[0-9]+$/.test(first)) {
-            return "Informe a primeira etiqueta só com números, como impressa no rolo.";
-        }
-        if (!Number.isInteger(count) || count < 1) {
-            return "Informe quantas etiquetas a faixa tem.";
-        }
-        const ranges = permissionRanges();
-        if (!ranges) {
-            return "Escolha a permissão das etiquetas.";
-        }
-        const outside = labelRange(first, count).find(function (code) {
-            return !inRanges(ranges, Number(code));
-        });
-        if (outside) {
-            return "A etiqueta " + outside + " fica fora da faixa desta permissão.";
-        }
-        const missing = expectedLabels() - labelTotal();
-        if (expectedLabels() > 0 && count > missing) {
-            return missing > 0
-                ? "Faltam só " + missing + (missing === 1 ? " etiqueta" : " etiquetas")
-                    + " para os " + expectedLabels() + " equipamentos."
-                : "Já há uma etiqueta para cada equipamento.";
-        }
-        const used = new Set(Array.from(labelList.querySelectorAll('input[name="label_codes"]'), function (input) {
-            return Number(input.value);
-        }));
-        const repeated = labelRange(first, count).find(function (code) {
-            return used.has(Number(code));
-        });
-        return repeated ? "A etiqueta " + repeated + " já está na lista." : "";
-    }
-
-    // --- Desenho das etiquetas ---
-    // Cada <template class="etiqueta-modelo"> traz o desenho de um lote do evento, feito
-    // pelo servidor (label_svg.html); aqui só entra o número.
-    const labelModels = Array.from(form.querySelectorAll("template.etiqueta-modelo"));
-    const labelPreview = document.getElementById("etiqueta-previa");
-
-    /**
-     * Desenha uma etiqueta com o modelo do lote em que ela cai.
-     * @param {string} code Número como impresso.
-     * @returns {SVGElement|null} Desenho, ou null se nenhum lote tiver o número.
-     */
-    function drawLabel(code) {
-        const number = Number(code);
-        const model = labelModels.find(function (template) {
-            return Number(template.dataset.inicial) <= number && number <= Number(template.dataset.final);
-        });
-        if (!model) {
-            return null;
-        }
-        const drawing = model.content.querySelector("svg").cloneNode(true);
-        drawing.querySelector("[data-numero]").textContent = code;
-        // O número e a faixa já estão escritos ao lado, para o leitor de tela.
-        drawing.removeAttribute("role");
-        drawing.removeAttribute("aria-label");
-        drawing.setAttribute("aria-hidden", "true");
-        return drawing;
-    }
-
-    /**
-     * Mostra a primeira e a última etiqueta de uma faixa.
-     * @param {HTMLElement} box Caixa dos desenhos, esvaziada antes.
-     * @param {string} first Primeira etiqueta.
-     * @param {string} last Última etiqueta; igual à primeira numa faixa de uma só.
-     */
-    function drawRange(box, first, last) {
-        const drawings = (first === last ? [first] : [first, last]).map(drawLabel).filter(Boolean);
-        box.replaceChildren(...drawings);
-    }
-
-    /** Desenha a faixa que está sendo digitada; sem um número válido, limpa a prévia. */
-    function refreshPreview() {
-        const first = labelInput.value.trim();
-        if (!/^[0-9]+$/.test(first)) {
-            labelPreview.replaceChildren();
-            return;
-        }
-        const count = Number(labelCount.value);
-        const extra = Number.isInteger(count) && count > 1 ? count - 1 : 0;
-        drawRange(labelPreview, first, String(Number(first) + extra).padStart(first.length, "0"));
-    }
-
-    /**
-     * Acrescenta os desenhos ao item de uma faixa da lista.
-     * @param {HTMLLIElement} item Item com os inputs hidden "label_codes".
-     */
-    function drawItem(item) {
-        const inputs = item.querySelectorAll('input[name="label_codes"]');
-        const box = document.createElement("div");
-        box.className = "teste-etiqueta-desenhos";
-        drawRange(box, inputs[0].value, inputs[inputs.length - 1].value);
-        item.prepend(box);
-    }
-
-    function addLabels() {
-        const first = labelInput.value.trim();
-        const count = Number(labelCount.value);
-        const error = labelRangeError(first, count);
-        labelError.textContent = error;
-        if (error) {
-            (first ? labelCount : labelInput).focus();
-            return;
-        }
-        const codes = labelRange(first, count);
-        const text = count === 1 ? first : codes[0] + " a " + codes[count - 1] + " (" + count + ")";
-        const item = document.createElement("li");
-        const span = document.createElement("span");
-        span.textContent = text;
-        item.append(span);
-        codes.forEach(function (code) {
-            item.append(hiddenInput("label_codes", code));
-        });
-        item.append(removeButton("Remover etiquetas " + text));
-        drawItem(item);
-        labelList.append(item);
-        labelInput.value = "";
-        labelCountTyped = false;
-        refreshLabels();
-        checkUsedLabels(item);
-        labelInput.focus();
-    }
-
-    // Etiquetas repetidas: a numeração é única no evento e no grupo de eventos.
-    // Cada faixa é conferida no servidor; a que tiver etiqueta já usada em outro
-    // teste fica em vermelho (teste-etiqueta-usada) e impede o envio até sair
-    // da lista. O servidor confere de novo ao gravar.
-    const usedLabelsMessage = document.getElementById("etiquetas-repetidas");
-
-    /** Junta numa mensagem as etiquetas repetidas de todas as faixas em vermelho. */
-    function refreshUsedLabels() {
-        const used = Array.from(labelList.querySelectorAll("li.teste-etiqueta-usada"), function (item) {
-            return item.dataset.usadas;
-        });
-        usedLabelsMessage.textContent = used.length
-            ? "Já usadas em outros testes do evento ou do grupo: " + used.join("; ")
-                + ". Remova a faixa em vermelho."
-            : "";
-    }
-
-    /**
-     * Consulta no servidor se alguma etiqueta da faixa já está em outro teste.
-     * Se a consulta falhar, a faixa fica como está: o servidor recusa ao gravar.
-     * @param {HTMLLIElement} item Chip da faixa, com os inputs hidden "label_codes".
-     */
-    function checkUsedLabels(item) {
-        const codes = Array.from(item.querySelectorAll('input[name="label_codes"]'), function (input) {
-            return input.value;
-        });
-        if (!codes.length || !/^[0-9]+$/.test(codes[0])) {
-            return;
-        }
-        const url = labelList.dataset.url
-            + "?event_id=" + encodeURIComponent(labelList.dataset.evento)
-            + "&first=" + Number(codes[0])
-            + "&count=" + codes.length
-            + (labelList.dataset.teste ? "&test_id=" + encodeURIComponent(labelList.dataset.teste) : "");
-        fetch(url, { headers: { Accept: "application/json" } })
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error("HTTP " + response.status);
-                }
-                return response.json();
-            })
-            .then(function (used) {
-                if (!item.isConnected) {
-                    return;
-                }
-                const listed = used.slice(0, 5).map(function (label) {
-                    return label.code + " (teste " + label.test_id + ")";
-                }).join(", ") + (used.length > 5 ? " e mais " + (used.length - 5) : "");
-                item.classList.toggle("teste-etiqueta-usada", used.length > 0);
-                item.dataset.usadas = listed;
-                item.title = used.length ? "Já usadas: " + listed : "";
-                refreshUsedLabels();
-            })
-            .catch(function () {
-                // Sem resposta, nada é marcado; a gravação confere de novo.
-            });
-    }
-
-    /** Mostra "N de M", destaca a diferença e sugere a quantidade que falta. */
-    function refreshLabels() {
-        const total = labelTotal();
-        const expected = expectedLabels();
-        labelCounter.textContent = "(" + total + " de " + expected + ")";
-        labelCounter.classList.toggle("teste-contagem-alerta", total !== expected);
-        if (total === expected) {
-            labelError.textContent = "";
-        }
-        if (!labelCountTyped) {
-            labelCount.value = expected > total ? String(expected - total) : "";
-        }
-        refreshPreview();
-    }
-
-    document.getElementById("etiqueta-adicionar").addEventListener("click", addLabels);
-    addOnEnter([labelInput, labelCount], addLabels);
-    labelCount.addEventListener("input", function () {
-        labelCountTyped = labelCount.value !== "";
-        refreshPreview();
-    });
-    labelInput.addEventListener("input", refreshPreview);
-    onRemoveClick(labelList, "li", function () {
-        refreshLabels();
-        refreshUsedLabels();
-        labelInput.focus();
-    });
-    quantity.addEventListener("input", refreshLabels);
-    permissionRadios.forEach(function (radio) {
-        radio.addEventListener("change", refreshPermission);
-    });
-    refreshLabels();
-    refreshPermission();
-    labelList.querySelectorAll("li").forEach(drawItem);
-    // Faixas que o servidor já desenhou (edição ou formulário devolvido com erro).
-    if (!form.classList.contains("form-somente-leitura")) {
-        labelList.querySelectorAll("li").forEach(checkUsedLabels);
-    }
-
-    // Confere as regras antes de enviar, para não perder a viagem ao servidor.
+    // Confere antes de enviar, para não perder a viagem ao servidor. Pessoa
+    // física é a própria responsável e dispensa a lista.
     form.addEventListener("submit", function (event) {
-        if (!responsibleList.querySelector("tr[data-responsavel]")) {
+        const profile = entityFields.querySelector('input[name="entity_profile_code"]:checked');
+        const isPerson = Boolean(profile) && profile.value === "PF";
+        if ((entityRequired || isEntityInformed()) && !isPerson
+            && !responsibleList.querySelector("tr[data-responsavel]")) {
             event.preventDefault();
             responsibleError.textContent = "Informe ao menos um responsável pela entidade.";
             responsibleInputs.name.focus();
-            return;
-        }
-        if (labelList.querySelector("li.teste-etiqueta-usada")) {
-            event.preventDefault();
-            refreshUsedLabels();
-            labelInput.focus();
-            return;
-        }
-        const total = labelTotal();
-        const expected = expectedLabels();
-        if (expected > 0 && total !== expected) {
-            event.preventDefault();
-            labelCounter.classList.add("teste-contagem-alerta");
-            labelError.textContent = "Informe " + expected + (expected === 1 ? " etiqueta" : " etiquetas")
-                + ", uma por equipamento. Há " + total + " na lista.";
-            labelInput.focus();
         }
     });
 
-    // --- Homologação ---
-    // Com "Sim", aparece o campo do número, que é obrigatório. O número é
-    // repetido numa linha fixa no topo das observações: o textarea não a
-    // contém, então ela só muda pelo campo do número.
-    const approvalField = document.getElementById("homologacao-campo");
-    const approvalInput = document.getElementById("homologacao-numero");
-    const approvalLine = document.getElementById("observacao-homologacao");
-    const approvalLineNumber = document.getElementById("observacao-homologacao-numero");
-    const approvalRadios = Array.from(form.querySelectorAll('input[name="is_equipment_approved"]'));
-
-    /** Mostra o campo com "Sim" e espelha o número nas observações. */
-    function refreshApproval() {
-        const approved = approvalRadios.some(function (radio) {
-            return radio.checked && radio.value === "1";
-        });
-        approvalField.hidden = !approved;
-        approvalInput.required = approved;
-        const number = approved ? approvalInput.value.trim() : "";
-        approvalLineNumber.textContent = number;
-        approvalLine.hidden = !number;
-    }
-
-    approvalRadios.forEach(function (radio) {
-        radio.addEventListener("change", function () {
-            refreshApproval();
-            if (radio.checked && radio.value === "1") {
-                approvalInput.focus();
-            }
-        });
-    });
-    approvalInput.addEventListener("input", refreshApproval);
-    refreshApproval();
-
-    // --- Tipo de equipamento "Outros" ---
-    // Com "Outros", aparece o campo do tipo, que é obrigatório. Como o número
-    // de homologação, o texto é repetido numa linha fixa no topo das observações.
-    const equipmentType = document.getElementById("tipo-equipamento");
-    const otherTypeField = document.getElementById("tipo-equipamento-outro-campo");
-    const otherTypeInput = document.getElementById("tipo-equipamento-outro");
-    const otherTypeLine = document.getElementById("observacao-tipo-equipamento");
-    const otherTypeLineText = document.getElementById("observacao-tipo-equipamento-texto");
-
-    /** Mostra o campo com "Outros" e espelha o texto nas observações. */
-    function refreshOtherType() {
-        const isOther = equipmentType.value === "OUTROS";
-        otherTypeField.hidden = !isOther;
-        otherTypeInput.required = isOther;
-        const text = isOther ? otherTypeInput.value.trim() : "";
-        otherTypeLineText.textContent = text;
-        otherTypeLine.hidden = !text;
-    }
-
-    equipmentType.addEventListener("change", function () {
-        refreshOtherType();
-        if (equipmentType.value === "OUTROS") {
-            otherTypeInput.focus();
-        }
-    });
-    otherTypeInput.addEventListener("input", refreshOtherType);
-    refreshOtherType();
-
-    // --- Emissões de RF ---
+    // --- 4. Frequências emitidas ---
+    // A tabela diz como chama cada linha (data-item e data-itens): "emissão" no
+    // teste, "frequência" na emissão suspeita.
     const frequency = document.getElementById("emissao-frequencia");
     const bandwidth = document.getElementById("emissao-largura");
     const applicationType = document.getElementById("emissao-tipo-aplicacao");
@@ -1180,8 +835,11 @@
     const counter = document.getElementById("emissoes-contagem");
     const emissionError = document.getElementById("emissao-erro");
 
+    const emissionTable = emissionList.closest("table");
+    const itemName = emissionTable.dataset.item || "emissão";
+    const itemsName = emissionTable.dataset.itens || "emissões";
     // Emissões dos outros testes do evento, para o aviso de sobreposição.
-    const eventEmissions = JSON.parse(emissionList.closest("table").dataset.emissoesEvento || "[]");
+    const eventEmissions = JSON.parse(emissionTable.dataset.emissoesEvento || "[]");
 
     /**
      * Faixa ocupada por uma emissão: frequência central ± metade da largura.
@@ -1233,7 +891,7 @@
             const conflicts = [];
             ranges.forEach(function (other, otherIndex) {
                 if (otherIndex !== index && overlaps(range, other)) {
-                    conflicts.push(rangeText(other) + " MHz (neste teste)");
+                    conflicts.push(rangeText(other) + " MHz (" + thisRecord + ")");
                 }
             });
             eventEmissions.forEach(function (emission) {
@@ -1255,10 +913,10 @@
         });
     }
 
-    /** Atualiza o contador, a linha "Nenhuma emissão" e os avisos de sobreposição. */
+    /** Atualiza o contador, a linha da lista vazia e os avisos de sobreposição. */
     function refreshEmissions() {
         const total = emissionList.querySelectorAll("tr[data-emissao]").length;
-        counter.textContent = total + (total === 1 ? " emissão" : " emissões");
+        counter.textContent = total + " " + (total === 1 ? itemName : itemsName);
         emptyRow.hidden = total > 0;
         refreshOverlaps();
     }
@@ -1294,6 +952,7 @@
         return select.options[select.selectedIndex].text;
     }
 
+    /** Inclui a linha dos campos de cima, conferidos, na tabela. */
     function addEmission() {
         const error = numberError(frequency, "a frequência")
             || (bandwidthValue() ? "" : "Informe a largura de banda em kHz, maior que zero.")
@@ -1321,7 +980,7 @@
         rangeCell.className = "teste-emissao-faixa";
         row.children[1].after(rangeCell);
         const actions = document.createElement("td");
-        actions.append(removeButton("Remover emissão " + frequency.value + " MHz"));
+        actions.append(removeButton("Remover " + itemName + " " + frequency.value + " MHz"));
         row.append(actions);
         emissionList.append(row);
         refreshEmissions();
@@ -1337,7 +996,7 @@
     onRemoveClick(emissionList, "tr", refreshEmissions);
     refreshEmissions();
 
-    // --- Documentos e evidências ---
+    // --- 5. Anexos ---
     // O campo de arquivo troca a seleção a cada escolha; aqui as escolhas se somam
     // em chosenFiles, devolvidas ao campo por um DataTransfer para irem no envio.
     const fileInput = document.getElementById("anexos-arquivos");
@@ -1375,7 +1034,7 @@
     }
 
     /**
-     * Anexos gravados que o teste mantém (sem a caixa Excluir marcada).
+     * Anexos gravados que o registro mantém (sem a caixa Excluir marcada).
      * @returns {number} Quantidade.
      */
     function keptCount() {
@@ -1403,7 +1062,7 @@
             return file.name + ": passa de " + maxBytes / megabyte + " MB.";
         }
         if (keptCount() + acceptedFiles.length >= maxCount) {
-            return file.name + ": o teste aceita até " + maxCount + " anexos.";
+            return file.name + ": " + record + " aceita até " + maxCount + " anexos.";
         }
         const total = acceptedFiles.reduce(function (sum, item) {
             return sum + item.size;
@@ -1413,6 +1072,65 @@
                 + " MB neste envio. Salve e acrescente o restante na edição.";
         }
         return "";
+    }
+
+    // Endereços temporários (blob:) das prévias dos arquivos escolhidos; liberados
+    // a cada redesenho, para não prender a memória das fotos e vídeos.
+    let previewUrls = [];
+
+    /**
+     * Extensão do arquivo em maiúsculas, mostrada no lugar da miniatura.
+     * @param {string} name Nome do arquivo.
+     * @returns {string} Texto como "PDF", ou vazio sem extensão.
+     */
+    function extensionText(name) {
+        const dot = name.lastIndexOf(".");
+        return dot < 0 ? "" : name.slice(dot + 1).toUpperCase();
+    }
+
+    /**
+     * Troca uma miniatura que não abriu pela extensão do arquivo.
+     * @param {HTMLImageElement|HTMLVideoElement} media Imagem ou vídeo da miniatura.
+     */
+    function showExtension(media) {
+        const box = media.closest(".anexo-miniatura");
+        if (box) {
+            box.textContent = media.dataset.extensao || "";
+        }
+    }
+
+    /**
+     * Miniatura de um arquivo escolhido: a própria imagem, o primeiro quadro do
+     * vídeo ou, nos demais tipos (e no HEIC que o navegador não abre), a extensão.
+     * @param {File} file Arquivo escolhido.
+     * @returns {HTMLSpanElement} Caixa da miniatura.
+     */
+    function previewBox(file) {
+        const box = document.createElement("span");
+        box.className = "anexo-miniatura";
+        box.setAttribute("aria-hidden", "true");
+        const extension = extensionText(file.name);
+        const kind = file.type.split("/")[0] || (/^(HEIC|HEIF)$/.test(extension) ? "image" : "");
+        if (kind !== "image" && kind !== "video") {
+            box.textContent = extension;
+            return box;
+        }
+        const url = URL.createObjectURL(file);
+        previewUrls.push(url);
+        const media = document.createElement(kind === "image" ? "img" : "video");
+        media.dataset.extensao = extension;
+        media.addEventListener("error", function () { showExtension(media); });
+        if (kind === "image") {
+            media.alt = "";
+            media.src = url;
+        } else {
+            // Só os metadados e o quadro de 0,1 s: o vídeo não toca.
+            media.muted = true;
+            media.preload = "metadata";
+            media.src = url + "#t=0.1";
+        }
+        box.append(media);
+        return box;
     }
 
     /** Devolve chosenFiles ao campo e redesenha a lista e o contador. */
@@ -1425,15 +1143,18 @@
             fileInput.files = transfer.files;
         }
         newList.replaceChildren();
+        previewUrls.forEach(URL.revokeObjectURL);
+        previewUrls = [];
         chosenFiles.forEach(function (file, index) {
             const item = document.createElement("li");
             item.dataset.indice = String(index);
             const name = document.createElement("span");
+            name.className = "anexo-nome";
             name.textContent = file.name;
             const size = document.createElement("span");
             size.className = "teste-anexo-dados";
             size.textContent = sizeText(file.size);
-            item.append(name, size);
+            item.append(previewBox(file), name, size);
             if (canMerge) {
                 item.append(removeButton("Retirar " + file.name));
             }
@@ -1527,5 +1248,27 @@
     });
 
     savedList.addEventListener("change", refreshAttachments);
+    // Miniatura gravada que o servidor não conseguiu gerar: fica a extensão. O
+    // erro de imagem não sobe na árvore, por isso a captura; as que falharam
+    // antes deste script já estão completas, sem largura.
+    savedList.addEventListener("error", function (event) {
+        if (event.target.matches(".anexo-miniatura > img")) {
+            showExtension(event.target);
+        }
+    }, true);
+    savedList.querySelectorAll(".anexo-miniatura > img").forEach(function (image) {
+        if (image.complete && !image.naturalWidth) {
+            showExtension(image);
+        }
+    });
     refreshAttachments();
+
+    // Utilidades para o JS do módulo, carregado depois deste arquivo.
+    window.RecordForm = {
+        form: form,
+        hiddenInput: hiddenInput,
+        removeButton: removeButton,
+        onRemoveClick: onRemoveClick,
+        addOnEnter: addOnEnter,
+    };
 })();

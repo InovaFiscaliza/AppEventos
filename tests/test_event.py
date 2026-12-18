@@ -199,10 +199,12 @@ def test_save_event_links_municipality_and_fiscal(
     assert response.status_code == 303
     identify.assert_called_once_with(-15.7939, -47.8828)
     cursor = connection.cursor.return_value.__enter__.return_value
-    assert cursor.execute.call_args.args[1][3:9] == (
+    # SG_UF vem do município identificado, junto com CO_MUNICIPIO_IBGE.
+    assert cursor.execute.call_args.args[1][3:10] == (
         Decimal("-15.793900"),
         Decimal("-47.882800"),
         5300108,
+        "DF",
         7,
         1,
         "Observação do evento.",
