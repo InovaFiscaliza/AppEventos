@@ -6,6 +6,7 @@
  * 2. Homologação: o número aparece com "Sim" e é repetido nas observações.
  * 3. Tipo de equipamento "Outros": o tipo aparece com "Outros" e é repetido
  *    nas observações.
+ * 4. Licença "UTE": aparece o campo que indica a autorização.
  *
  * Fiscais, entidade, responsáveis, emissões de RF e anexos ficam em
  * common/static/js/record-form-<n>.js, carregado antes deste arquivo, que
@@ -417,4 +418,14 @@
     });
     otherTypeInput.addEventListener("input", refreshOtherType);
     refreshOtherType();
+
+    // --- 4. Licença "UTE" ---
+    // O campo é opcional: o ato pode ainda não estar cadastrado. Com outra
+    // licença, o servidor descarta a UTE escolhida antes.
+    const uteField = document.getElementById("licenca-ute-campo");
+    form.querySelectorAll('input[name="license_code"]').forEach(function (radio) {
+        radio.addEventListener("change", function () {
+            uteField.hidden = radio.value !== "UTE";
+        });
+    });
 })();

@@ -19,7 +19,6 @@ from src.modules.common.models import (
 # Limites das colunas do banco, repetidos no formulário. Os de entidade,
 # responsável e anexos ficam em src.modules.common.models.
 MAX_LOCATION_LENGTH = 200  # DE_LOCAL_REGIAO
-MAX_UTE_LENGTH = 30  # CO_UTE
 
 
 class EmissionFormData(EntityFormData):
@@ -44,7 +43,7 @@ class EmissionFormData(EntityFormData):
         fiscal_ids (list[str]): IDs dos fiscais envolvidos.
         identification_code (str): Identificação (CO_IDENTIFICACAO).
         is_interferer (str): 1 se a emissão é interferente, 0 se não.
-        ute_code (str): Autorização de Uso Temporário do Espectro, se houver.
+        ute_id (str): UTE apresentada para a emissão (ID_UTE), se houver.
         status_code (str): Situação (CO_SITUACAO): PENDENTE ou RELATADA.
         frequencies_mhz (list[str]): Frequências em MHz.
         bandwidths_khz (list[str]): Larguras de banda em kHz, como digitadas.
@@ -66,7 +65,7 @@ class EmissionFormData(EntityFormData):
     fiscal_ids: list[str] = Field(default_factory=list)
     identification_code: str = ""
     is_interferer: str = ""
-    ute_code: str = ""
+    ute_id: str = ""
     status_code: str = ""
     frequencies_mhz: list[str] = Field(default_factory=list)
     bandwidths_khz: list[str] = Field(default_factory=list)
@@ -156,7 +155,7 @@ class Emission:
         status_code (str): CO_SITUACAO (TB_SITUACAO).
         entity (Entity | None): Entidade escolhida (com `id`) ou nova (sem
             `id`), gravada em ID_ENTIDADE; None quando não se sabe de quem é.
-        ute_code (str | None): CO_UTE.
+        ute_id (int | None): ID_UTE.
         notes (str | None): TX_OBSERVACAO, a descrição.
         created_at (datetime | None): DH_CRIACAO; None usa o padrão do banco.
         id (int | None): ID_EMISSAO_SUSPEITA; None antes de gravar.
@@ -183,7 +182,7 @@ class Emission:
     is_interferer: bool
     status_code: str
     entity: Entity | None = None
-    ute_code: str | None = None
+    ute_id: int | None = None
     notes: str | None = None
     created_at: datetime | None = None
     id: int | None = None
@@ -213,7 +212,7 @@ class Emission:
             "ID_ENTIDADE": entity_id,
             "CO_IDENTIFICACAO": self.identification_code,
             "IC_INTERFERENTE": int(self.is_interferer),
-            "CO_UTE": self.ute_code,
+            "ID_UTE": self.ute_id,
             "CO_SITUACAO": self.status_code,
             "TX_OBSERVACAO": self.notes,
         }

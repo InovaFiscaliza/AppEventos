@@ -7,7 +7,7 @@ from src.infra.db_handler import DbRow
 from src.infra.events_db import EventsDb
 from src.modules.common.models import Entity
 
-_ENTITY_COLUMNS = ("ID_ENTIDADE", "CO_PERFIL", "NO_ENTIDADE", "CO_DOCUMENTO")
+ENTITY_COLUMNS = ("ID_ENTIDADE", "CO_PERFIL", "NO_ENTIDADE", "CO_DOCUMENTO")
 MAX_ENTITY_RESULTS = 10
 
 
@@ -63,7 +63,7 @@ class EntityHandler(EventsDb):
         return self._find_by_name_or_document(
             Entity.TABLE,
             ("ID_ENTIDADE", "NO_ENTIDADE"),
-            _ENTITY_COLUMNS,
+            ENTITY_COLUMNS,
             term,
             MAX_ENTITY_RESULTS,
         )
@@ -81,7 +81,7 @@ class EntityHandler(EventsDb):
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
         return self._select_row(
-            Entity.TABLE, {"ID_ENTIDADE": entity_id}, columns=_ENTITY_COLUMNS
+            Entity.TABLE, {"ID_ENTIDADE": entity_id}, columns=ENTITY_COLUMNS
         )
 
     def get_entity_by_document(self, profile: str, document: str) -> DbRow | None:
@@ -100,7 +100,7 @@ class EntityHandler(EventsDb):
         return self._select_row(
             Entity.TABLE,
             {"CO_PERFIL": profile, "CO_DOCUMENTO": document},
-            columns=_ENTITY_COLUMNS,
+            columns=ENTITY_COLUMNS,
         )
 
     def save_entity(self, entity: Entity) -> int:

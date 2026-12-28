@@ -4,8 +4,8 @@ from collections.abc import Iterable
 from typing import cast
 
 from src.infra.db_handler import DbRow
-from src.modules.common.entity_handler import EntityHandler
-from src.modules.common.models import Responsible
+from src.modules.common.entity_handler import ENTITY_COLUMNS, EntityHandler
+from src.modules.common.models import Entity, Responsible
 
 _RESPONSIBLE_COLUMNS = (
     "ID_RESPONSAVEL",
@@ -16,6 +16,7 @@ _RESPONSIBLE_COLUMNS = (
     "ED_EMAIL",
 )
 MAX_RESPONSIBLE_RESULTS = 10
+MAX_EVENT_ENTITIES = 12
 
 
 class ResponsibleHandler(EntityHandler):
@@ -60,6 +61,51 @@ class ResponsibleHandler(EntityHandler):
                 columns=_RESPONSIBLE_COLUMNS,
                 order_by=(("NO_RESPONSAVEL", "ASC"), ("ID_RESPONSAVEL", "ASC")),
             )
+
+    def list_event_entities(self, event_id: int) -> list[DbRow]:
+        """Lista as entidades já registradas no evento, para reaproveitá-las.
+
+        Toda entidade gravada num registro do evento tem ao menos um
+        responsável vinculado nele; é por esse vínculo que ela é achada.
+
+        Args:
+            event_id (int): Evento.
+
+        Returns:
+            list[DbRow]: Colunas da entidade e `QT_RESPONSAVEIS` (vinculados no
+                evento), até MAX_EVENT_ENTITIES, da vinculada por último à mais
+                antiga.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        with self._unit_of_work():
+            links = self._select_aggregate(
+                Responsible.LINK_TABLE,
+                {
+                    "QT_RESPONSAVEIS": ("count", None, None),
+                    "ID_ULTIMO": ("max", "ID_RESPONSAVEL_VINCULO", None),
+                },
+                group_by=("ID_ENTIDADE",),
+                where={"ID_EVENTO": event_id},
+            )
+            links.sort(key=lambda row: cast(int, row["ID_ULTIMO"]), reverse=True)
+            recent = links[:MAX_EVENT_ENTITIES]
+            if not recent:
+                return []
+            rows = self._select_batch(
+                Entity.TABLE,
+                {"ID_ENTIDADE__in": [row["ID_ENTIDADE"] for row in recent]},
+                columns=ENTITY_COLUMNS,
+            )
+        entities = {row["ID_ENTIDADE"]: row for row in rows}
+        return [
+            {
+                **entities[link["ID_ENTIDADE"]],
+                "QT_RESPONSAVEIS": link["QT_RESPONSAVEIS"],
+            }
+            for link in recent
+        ]
 
     def find_responsibles(self, term: str) -> list[DbRow]:
         """Procura pessoas pelo nome ou pelo começo do documento.

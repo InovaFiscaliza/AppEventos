@@ -148,7 +148,8 @@
 
 .consulta-local::before { content: "\f041"; }
 .consulta-periodo::before { content: "\f073"; }
-.consulta-grupo::before { content: "\f0e8"; }
+/* Só no dado do cartão: a página do grupo usa a mesma classe no contêiner. */
+.consulta-dado.consulta-grupo::before { content: "\f0e8"; }
 .consulta-coordenador::before { content: "\f007"; }
 
 /* ===== 4. Pesquisa e filtros ===== */

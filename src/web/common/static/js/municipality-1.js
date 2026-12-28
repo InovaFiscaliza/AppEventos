@@ -1,27 +1,28 @@
 /**
- * Formulário de emissão suspeita: o que só a emissão tem.
+ * Município pelo ponto, nos registros com local próprio (emissão suspeita,
+ * incidente).
  *
- * 1. Município pelo ponto: com latitude e longitude válidas, consulta o
- *    município no Ibama (rota lookup_municipality, a mesma do evento) e o
- *    escolhe na lista. Perto da divisa, o município pode ser de outra UF: ele
- *    entra na lista. O fiscal pode trocar a escolha.
+ * Com latitude e longitude válidas, consulta o município no Ibama (rota
+ * lookup_municipality, a mesma do evento) e o escolhe na lista. Perto da
+ * divisa, o município pode ser de outra UF: ele entra na lista. O fiscal pode
+ * trocar a escolha.
  *
- * Fiscais, entidade, responsáveis, frequências e anexos ficam em
- * common/static/js/record-form-<n>.js, carregado antes deste arquivo.
+ * O select do município leva data-consulta-url e, em aria-describedby, o id da
+ * mensagem de situação. As demais partes do formulário ficam em
+ * record-form-<n>.js.
  */
 (function () {
     "use strict";
 
-    const form = document.getElementById("formulario-emissao");
+    const form = document.querySelector("form[data-registro]");
     if (!form || form.classList.contains("form-somente-leitura")) {
         return;
     }
 
-    // --- 1. Município pelo ponto ---
-    const municipality = document.getElementById("emissao-municipio");
-    const status = document.getElementById("emissao-municipio-status");
-    const latitude = document.getElementById("emissao-latitude");
-    const longitude = document.getElementById("emissao-longitude");
+    const municipality = form.elements.municipality_ibge_code;
+    const status = document.getElementById(municipality.getAttribute("aria-describedby"));
+    const latitude = form.elements.latitude;
+    const longitude = form.elements.longitude;
     /** Consulta em andamento, cancelada quando o ponto muda de novo. */
     let lookup = null;
 

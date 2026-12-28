@@ -19,7 +19,7 @@
                     <nav class="app-header-links" aria-label="Menu principal">
                         <a href="{{ url_for('registration') }}">Cadastro</a>
                         <a href="{{ url_for('index') }}consulta">Consulta</a>
-                        <span>Tickets</span>
+                        <a href="{{ url_for('index') }}tickets">Tickets</a>
                         {# O diretório de fiscais só aparece nos modos Administrador e Desenvolvedor. #}
                         {% if event_permissions is defined and event_permissions.is_elevated %}
                         <a href="{{ url_for('fiscais') }}">Fiscais</a>

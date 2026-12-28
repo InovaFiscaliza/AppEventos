@@ -9,12 +9,14 @@ from src.infra.db_handler import DbRow
 from src.modules.events.event_handler import EventHandler
 from src.modules.tagging.models import TaggingFormData
 from src.modules.tagging.tagging_handler import TaggingHandler
+from src.modules.utes.ute_handler import UteHandler
 from src.web.common.record_form import (
     as_number,
     attachment_rules,
     entity_json,
     responsible_json,
 )
+from src.web.utes.ute_views import ute_options
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +37,7 @@ def tagging_form_data(
 
     Returns:
         dict | None: `event` (local do evento), `team` (fiscais da equipe),
-            `options` (listas do banco), `label_batches` (lotes de etiqueta
+            `options` (listas do banco e `utes`, as UTEs do evento), `label_batches` (lotes de etiqueta
             que valem no evento), `event_frequencies` (emissões dos outros
             testes do evento), `entity` (linha de TB_ENTIDADE, ou
             None) e `responsibles` (os da entidade no evento); None se o
@@ -45,6 +47,8 @@ def tagging_form_data(
         with closing(EventHandler()) as events:
             event = events.get_event(event_id)
             team = events.list_team(event_id)
+        with closing(UteHandler()) as handler:
+            utes = handler.list_utes(event_id)
         with closing(TaggingHandler()) as tagging:
             return {
                 "event": event,
@@ -52,6 +56,7 @@ def tagging_form_data(
                 "options": {
                     "profiles": tagging.list_profiles(),
                     "licenses": tagging.list_licenses(),
+                    "utes": utes,
                     "permissions": tagging.list_permissions(),
                     "equipment_types": tagging.list_equipment_types(),
                     "application_types": tagging.list_application_types(),
@@ -82,7 +87,8 @@ def tagging_form_context(
     Returns:
         dict: `event`, `team`, `options`, `chosen_fiscais` (IDs já incluídos),
             `entity` (no formato de entity_json, ou None), `responsibles` (no
-            formato de responsible_json), `label_ranges` (de label_ranges),
+            formato de responsible_json), `ute_options` (de ute_options),
+            `label_ranges` (de label_ranges),
             `permission_batches` (de permission_batches) e `event_emissions`
             (de event_emissions), `attachment_rules` (de attachment_rules);
             só `form_unavailable` se o banco tiver falhado.
@@ -97,6 +103,7 @@ def tagging_form_context(
         "chosen_fiscais": chosen,
         "entity": entity_json(form["entity"]) if form["entity"] else None,
         "responsibles": [responsible_json(row) for row in form["responsibles"]],
+        "ute_options": ute_options(form["options"]["utes"]),
         "label_ranges": label_ranges(data.label_codes),
         "permission_batches": permission_batches(form["label_batches"]),
         "event_emissions": event_emissions(form["event_frequencies"]),
@@ -205,6 +212,7 @@ def tagging_form_values(test: DbRow) -> TaggingFormData:
         equipment_quantity=str(test["QT_EQUIPAMENTO"]),
         is_equipment_approved=str(test["IC_EQUIPAMENTO_HOMOLOGADO"]),
         license_code=test["CO_LICENCA"],
+        ute_id=str(test["ID_UTE"] or ""),
         permission_code=test["CO_PERMISSAO"],
         label_codes=list(test["ETIQUETAS"]),
         frequencies_mhz=[as_number(row["VR_FREQUENCIA_MHZ"]) for row in frequencies],

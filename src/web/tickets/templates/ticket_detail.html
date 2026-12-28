@@ -1,0 +1,94 @@
+{# Um ticket com o tratamento e o histórico. Recebe ticket, linked, history, return_reason, #}
+{# actions (operações liberadas), can_edit e, depois de uma recusa, error e content. #}
+{% extends "tickets/ticket_layout.html" %}
+{% set page_title = "Ticket " ~ ticket.ID_TICKET %}
+
+{% block ticket_content %}
+<div class="consulta-barra">
+    <a class="consulta-voltar" href="{{ url_for('tickets') }}">Todos os tickets de {{ work_event.NO_EVENTO }}</a>
+    {% if can_edit %}
+    <div class="consulta-ferramentas">
+        <a class="consulta-icone consulta-editar" href="{{ url_for('ticket_detail', ticket_id=ticket.ID_TICKET) }}?edit=1"
+           aria-label="Editar ticket" data-dica="Editar ticket"></a>
+    </div>
+    {% endif %}
+</div>
+
+{% if return_reason %}
+<section class="wf-panel ticket-painel ticket-devolvido" aria-labelledby="ticket-devolucao-titulo">
+    <h2 id="ticket-devolucao-titulo" class="wf-panel-title ticket-devolucao-titulo">Devolvido pelo coordenador</h2>
+    <p class="ticket-texto">{{ return_reason }}</p>
+</section>
+{% endif %}
+
+<section class="wf-panel ticket-painel" aria-labelledby="ticket-titulo">
+    <div class="ticket-topo">
+        <h1 id="ticket-titulo" class="wf-panel-title">Ticket {{ ticket.ID_TICKET }}</h1>
+        <span class="consulta-situacao consulta-{{ ticket.status_class }}">{{ ticket.status }}</span>
+    </div>
+    <dl class="ticket-dados">
+        <div><dt>Prioridade</dt><dd>{{ ticket.priority }}</dd></div>
+        <div><dt>Aberto em</dt><dd>{{ ticket.created_at.strftime('%d/%m/%Y %H:%M') }}</dd></div>
+        <div><dt>Fiscais designados</dt><dd>{{ ticket.FISCAIS | join(", ") }}</dd></div>
+        {% if ticket.TX_OBSERVACAO %}
+        <div class="ticket-dado-largo"><dt>Descrição</dt><dd class="ticket-texto">{{ ticket.TX_OBSERVACAO }}</dd></div>
+        {% endif %}
+        <div class="ticket-dado-largo">
+            <dt>Registros vinculados</dt>
+            <dd>
+                {% if linked.emissions or linked.issues %}
+                <ul class="ticket-registros">
+                    {% for row in linked.emissions %}
+                    <li><a href="{{ url_for('query_suspicious_emission_detail', emission_id=row.id) }}">{{ row.label }}</a> ({{ row.status }})</li>
+                    {% endfor %}
+                    {# O incidente ainda não tem página de consulta. #}
+                    {% for row in linked.issues %}
+                    <li>{{ row.label }} ({{ row.status }})</li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                Nenhum
+                {% endif %}
+            </dd>
+        </div>
+    </dl>
+</section>
+
+{% if actions %}
+{# Um texto e um botão por operação: cada botão envia ao seu endereço (formaction). #}
+<form method="post" action="{{ url_for('apply_ticket_action', ticket_id=ticket.ID_TICKET, action='relatar') }}"
+      class="wf-panel ticket-painel" aria-labelledby="ticket-tratamento-titulo">
+    <h2 id="ticket-tratamento-titulo" class="wf-panel-title">Tratamento</h2>
+    {% if error %}
+    <p class="form-erro" role="alert">{{ error }}</p>
+    {% endif %}
+    <div class="form-field">
+        <label for="ticket-conteudo">{{ "Relato, observação do encerramento ou motivo da devolução" if "devolver" in actions else "Relato ou providência tomada" }}</label>
+        <textarea id="ticket-conteudo" name="content" class="form-control" rows="4">{{ content or "" }}</textarea>
+    </div>
+    <div class="acoes-pagina acoes">
+        <button type="submit" class="btn btn-secondary">Registrar relato</button>
+        {% for action, label in [("devolver", "Devolver ao fiscal"), ("concluir", "Concluir"), ("encerrar", "Encerrar ticket")] if action in actions %}
+        <button type="submit" class="btn {{ 'btn-secondary' if action == 'devolver' else 'btn-primary' }}"
+                formaction="{{ url_for('apply_ticket_action', ticket_id=ticket.ID_TICKET, action=action) }}">{{ label }}</button>
+        {% endfor %}
+    </div>
+</form>
+{% endif %}
+
+<section class="wf-panel ticket-painel" aria-labelledby="ticket-historico-titulo">
+    <h2 id="ticket-historico-titulo" class="wf-panel-title">Histórico</h2>
+    <ol class="ticket-historico">
+        {% for entry in history %}
+        <li>
+            <strong>{{ entry.operation }}</strong>
+            <span class="ticket-autoria">{{ entry.author }} · {{ entry.at.strftime('%d/%m/%Y %H:%M') }}</span>
+            {% if entry.field %}
+            <span>{{ entry.field }}: {{ entry.previous }} → {{ entry.new }}</span>
+            {% endif %}
+            {% if entry.content %}<p class="ticket-texto">{{ entry.content }}</p>{% endif %}
+        </li>
+        {% endfor %}
+    </ol>
+</section>
+{% endblock %}

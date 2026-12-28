@@ -12,6 +12,7 @@ from psycopg import Error
 from src.infra.db_handler import DbRow
 from src.modules.session.user_session import UserSession
 from src.modules.tagging.models import (
+    UTE_LICENSE,
     TaggingError,
     TaggingFormData,
 )
@@ -37,6 +38,7 @@ from src.web.tagging.tagging_form import (
     tagging_form_data,
     tagging_form_values,
 )
+from src.web.utes.ute_views import ute_comparison
 
 logger = logging.getLogger(__name__)
 # Depends(...) roda antes de toda rota deste roteador: confere a identidade
@@ -158,15 +160,25 @@ def save_tagging(
 
 
 @router.get("/cadastro/teste-e-etiquetagem/entidades", name="lookup_entities")
-def lookup_entities(request: Request, q: str = Query("", max_length=200)) -> list[dict]:
+def lookup_entities(
+    request: Request,
+    q: str = Query("", max_length=200),
+    event_id: int | None = Query(None, ge=1, le=2_147_483_647),
+) -> list[dict]:
     """Procura entidades já cadastradas pelo nome ou CPF/CNPJ.
+
+    Sem texto e com o evento, lista as já registradas nele, que o formulário
+    oferece antes de o fiscal digitar.
 
     Args:
         request (Request): Requisição com o fiscal da sessão.
         q (str): Texto digitado; menos de 2 caracteres não busca.
+        event_id (int | None): Evento cujas entidades são listadas sem texto.
 
     Returns:
-        list[dict]: Até 10 entidades com `id`, `profile`, `name` e `document`.
+        list[dict]: Até 10 entidades com `id`, `profile`, `name` e `document`;
+            as do evento trazem também `responsibles`, a quantidade de
+            responsáveis nele.
 
     Raises:
         HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
@@ -174,13 +186,21 @@ def lookup_entities(request: Request, q: str = Query("", max_length=200)) -> lis
     if request.session.get("fiscal_id") is None:
         raise HTTPException(401, "Sua identidade não foi reconhecida.")
     term = q.strip()
-    if len(term) < 2:
+    lists_event = event_id is not None and not term
+    if len(term) < 2 and not lists_event:
         return []
     try:
         with closing(TaggingHandler()) as handler:
-            rows = handler.find_entities(term)
+            if lists_event:
+                rows = handler.list_event_entities(event_id)
+            else:
+                rows = handler.find_entities(term)
     except Error as error:
         raise HTTPException(503, "Não foi possível consultar as entidades.") from error
+    if lists_event:
+        return [
+            {**entity_json(row), "responsibles": row["QT_RESPONSAVEIS"]} for row in rows
+        ]
     return [entity_json(row) for row in rows]
 
 
@@ -400,6 +420,8 @@ def show_tagging_query(request: Request) -> HTMLResponse:
                         test["CO_TIPO_EQUIPAMENTO"], test["CO_TIPO_EQUIPAMENTO"]
                     ),
                     "created_at": test["DH_CRIACAO"].astimezone(TIMEZONE),
+                    "is_ute_pending": test["CO_LICENCA"] == UTE_LICENSE
+                    and test["ID_UTE"] is None,
                 }
                 for test in tests
             ]
@@ -444,6 +466,14 @@ def show_tagging_test(
             test, data, form, request.session.get("fiscal_id"), read_only=not edit
         )
     )
+    if not edit and form is not None and test["CO_LICENCA"] == UTE_LICENSE:
+        # O teste não tem local próprio: vale o município do evento.
+        context["ute_comparison"] = ute_comparison(
+            test,
+            form["options"]["utes"],
+            test["DH_CRIACAO"],
+            form["event"]["CO_MUNICIPIO_IBGE"],
+        )
     return render_page(request, "tagging/tagging_query_detail.html", context)
 
 

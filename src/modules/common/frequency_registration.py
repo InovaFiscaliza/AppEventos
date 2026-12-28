@@ -11,7 +11,7 @@ class FrequencyRegistration(Registration):
     """Aplica as regras das frequências emitidas (TB_FREQ_EMITIDA).
 
     Serve a qualquer registro com frequências (teste e etiquetagem, emissão
-    suspeita): levanta o erro do módulo que a criou.
+    suspeita, incidente): levanta o erro do módulo que a criou.
 
     Args:
         error (type[RegistrationError]): Exceção do módulo, como TaggingError.

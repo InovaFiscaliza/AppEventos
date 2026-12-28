@@ -1,0 +1,37 @@
+{# Moldura das telas de ticket. Quem estende define page_title e preenche ticket_content. #}
+{# A rota envia tickets_page, work_event, work_events, return_route e notice. #}
+{% extends "layout/base.html" %}
+
+{% block title %}{% if page_title %}{{ page_title }} - {% endif %}Tickets - AppEventos{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-7.css') }}">
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query.css') }}?v=19">
+<link rel="stylesheet" href="{{ url_for('tickets_static', path='css/tickets-1.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="modulo">
+    <nav class="modulo-caminho" aria-label="Caminho de navegação">
+        <a href="{{ url_for('index') }}" aria-label="Início">
+            <span class="icone icone-inicio" aria-hidden="true"></span>
+        </a>
+        <span class="modulo-caminho-separador" aria-hidden="true">›</span>
+        {% if page_title %}
+        <a href="{{ url_for('tickets') }}">Tickets</a>
+        <span class="modulo-caminho-separador" aria-hidden="true">›</span>
+        <span aria-current="page">{{ page_title }}</span>
+        {% else %}
+        <span aria-current="page">Tickets</span>
+        {% endif %}
+    </nav>
+
+    {% include "layout/work_event_picker.html" %}
+    {% if work_event and form_unavailable %}
+    <p class="form-erro" role="alert">Não foi possível consultar os tickets. Tente novamente.</p>
+    {% elif work_event %}
+    {% block ticket_content %}{% endblock %}
+    {% endif %}
+</div>
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% endblock %}

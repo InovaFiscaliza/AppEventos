@@ -1,0 +1,48 @@
+{# Tickets do evento de trabalho, na ordem de atenção. Recebe tickets (ticket_items). #}
+{% extends "tickets/ticket_layout.html" %}
+
+{% block ticket_content %}
+<section aria-labelledby="tickets-titulo">
+    <div class="consulta-lista-topo">
+        <h1 id="tickets-titulo" class="consulta-titulo">
+            Tickets
+            {% if tickets %}
+            <span class="consulta-contagem" role="status">
+                {{- tickets | length -}}
+                <span class="sr-only"> {{ "ticket" if tickets | length == 1 else "tickets" }}</span>
+            </span>
+            {% endif %}
+        </h1>
+        <div class="acoes">
+            <a class="btn btn-primary" href="{{ url_for('new_ticket') }}">Abrir ticket</a>
+        </div>
+    </div>
+
+    {% if tickets %}
+    <ul class="consulta-cartoes">
+        {% for ticket in tickets %}
+        <li>
+            <a class="wf-panel consulta-cartao{% if ticket.DEVOLVIDO %} ticket-devolvido{% endif %}"
+               href="{{ url_for('ticket_detail', ticket_id=ticket.ID_TICKET) }}">
+                <span class="ticket-selos">
+                    {% if ticket.DEVOLVIDO %}<span class="consulta-situacao ticket-selo-devolvido">Devolvido</span>{% endif %}
+                    <span class="consulta-situacao consulta-{{ ticket.status_class }}">{{ ticket.status }}</span>
+                </span>
+                <strong>Ticket {{ ticket.ID_TICKET }} · Prioridade {{ ticket.priority | lower }}</strong>
+                {% for label in ticket.records %}
+                <span class="consulta-dado ticket-registro">{{ label }}</span>
+                {% endfor %}
+                {% if ticket.TX_OBSERVACAO %}
+                <span class="ticket-resumo">{{ ticket.TX_OBSERVACAO }}</span>
+                {% endif %}
+                <span class="consulta-dado consulta-coordenador">{{ ticket.FISCAIS | join(", ") }}{% if ticket.is_mine %} (inclui você){% endif %}</span>
+                <span class="consulta-dado consulta-periodo">{{ ticket.created_at.strftime('%d/%m/%Y %H:%M') }}</span>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Nenhum ticket neste evento. Cada emissão suspeita ou incidente cadastrado abre um.</p>
+    {% endif %}
+</section>
+{% endblock %}

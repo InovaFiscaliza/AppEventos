@@ -5,11 +5,12 @@
     "teste-e-etiquetagem": ("Teste e etiquetagem", "query_tagging"),
     "emissao-suspeita": ("Emissão suspeita", "query_suspicious_emission"),
     "incidente": ("Incidente", "query_issue"),
+    "ute": ("UTE", "query_ute"),
 } %}
 
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-5.css') }}">
-<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query.css') }}?v=18">
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-7.css') }}">
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query.css') }}?v=19">
 {% endblock %}
 
 {% block title %}{% if query_type %}{{ query_types[query_type][0] }} - {% endif %}Consulta - AppEventos{% endblock %}

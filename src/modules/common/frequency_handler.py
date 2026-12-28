@@ -8,7 +8,7 @@ from src.modules.common.models import EmittedFrequency
 
 
 class FrequencyHandler(EventsDb):
-    """Lê e grava as frequências emitidas de testes e emissões suspeitas.
+    """Lê e grava as frequências emitidas de testes, emissões suspeitas e incidentes.
 
     Os handlers dos módulos herdam esta classe para gravar as frequências na
     mesma transação do registro pai.
@@ -56,14 +56,16 @@ class FrequencyHandler(EventsDb):
         *,
         tagging_test_id: int | None = None,
         emission_id: int | None = None,
+        issue_id: int | None = None,
     ) -> None:
-        """Grava as frequências de um só pai: um teste ou uma emissão suspeita.
+        """Grava as frequências de um só pai: teste, emissão suspeita ou incidente.
 
         Args:
             frequencies (Iterable[EmittedFrequency]): Frequências validadas.
             event_id (int): ID_EVENTO do pai.
             tagging_test_id (int | None): ID_TESTE_ETIQUETAGEM.
             emission_id (int | None): ID_EMISSAO_SUSPEITA.
+            issue_id (int | None): ID_INCIDENTE.
 
         Returns:
             None.
@@ -75,7 +77,10 @@ class FrequencyHandler(EventsDb):
             EmittedFrequency.TABLE,
             [
                 item.columns(
-                    event_id, tagging_test_id=tagging_test_id, emission_id=emission_id
+                    event_id,
+                    tagging_test_id=tagging_test_id,
+                    emission_id=emission_id,
+                    issue_id=issue_id,
                 )
                 for item in frequencies
             ],

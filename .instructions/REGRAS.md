@@ -56,7 +56,7 @@ Os fiscais participantes de cada teste ficam na `TB_TESTE_ETIQUETAGEM_FISCAL`, p
 
 Tipos de equipamento funciona como uma tabela de dimensão: o formulário sugere os valores já cadastrados com a opção "Outros", se o usuário selecionar esta última opção abre-se no tagging_form.html um campo para inserir o tipo do equipamento que é anexo ao jsonb `TX_OBSERVACAO`.
 
-Entidades são reaproveitadas: o formulário busca as já cadastradas por nome, CNPJ ou CPF, e a escolhida é usada sem redigitar os dados. Uma entidade nova não pode repetir o CPF/CNPJ de outra; nesse caso o usuário deve escolhê-la na busca. CPF (Pessoa Física) e CNPJ (Pessoa Jurídica) têm os dígitos verificadores conferidos e são gravados só com os números; o documento de estrangeiro é livre. **Temporário (desde 18/12/2026):** a conferência de formato e dígitos está desligada para os testes com dados fictícios (`VALIDATE_DOCUMENT_DIGITS` em `src/modules/common/entity_registration.py`); religue antes de usar dados reais. Ao salvar, o próximo teste já abre com a mesma entidade; "Cadastrar outra entidade" a troca.
+Entidades são reaproveitadas: o formulário lista primeiro as já registradas no evento e busca em todas por nome, CNPJ ou CPF; a escolhida é usada sem redigitar os dados, com os responsáveis que já tem no evento. Os campos só aparecem para cadastrar uma nova. Na emissão suspeita, em que a entidade é opcional, o painel começa recolhido. Uma entidade nova não pode repetir o CPF/CNPJ de outra; nesse caso o usuário deve escolhê-la na busca. CPF (Pessoa Física) e CNPJ (Pessoa Jurídica) têm os dígitos verificadores conferidos e são gravados só com os números; o documento de estrangeiro é livre. **Temporário (desde 18/12/2026):** a conferência de formato e dígitos está desligada para os testes com dados fictícios (`VALIDATE_DOCUMENT_DIGITS` em `src/modules/common/entity_registration.py`); religue antes de usar dados reais. Ao salvar, o próximo teste já abre com a mesma entidade; "Trocar entidade" a muda.
 
 Uma entidade possui um ou mais responsáveis através da tabela `TB_RESPONSAVEL_VINCULO`, neste caso, existe uma relação trilateral entre: `(ID_RESPONSAVEL, ID_ENTIDADE, ID_EVENTO )`. Ou seja, a entidade é reaproveitável em vários eventos onde pode ter responsáveis diferentes. Até os próprios responsáveis podem representar diferentes entidades. No caso de uma entidade da `TB_ENTIDADE` cujo `CO_PERFIL` é Pessoa Física (PF) o próprio representante será o `NO_ENTIDADE`, desta forma, o formulário fica mais simples no `tagging_form.html`.
 
@@ -104,6 +104,44 @@ As consultas são públicas, ou seja, todos os usuários podem abrir os registro
 O seletor do cabeçalho define o evento de trabalho, no qual são cadastrados incidentes, emissões suspeitas e testes de etiquetagem. Ele lista apenas os eventos em que o usuário pode cadastrar esses registros, e essas páginas exigem um evento selecionado. A criação de um novo evento fica no menu de cadastro.
 
 
+# TICKETS
+O ticket é o tratamento de um problema do evento. Toda emissão suspeita e todo incidente cadastrado abre um ticket automaticamente, na mesma gravação, com prioridade Média e os fiscais do registro. Fiscais da equipe, o coordenador do evento e os perfis elevados também abrem tickets, que podem tratar várias emissões e incidentes do mesmo evento, ou nenhum, se houver descrição. O ticket exige ao menos um fiscal da equipe.
+
+As prioridades são Baixa, Média e Alta. As situações (`TB_SITUACAO_TICKET`) seguem este fluxo:
+
+1. `Pendente`: a equipe do evento edita o ticket, registra relatos e o conclui informando a providência.
+2. `Concluída Pelo Fiscal`: só o coordenador do evento ou um perfil elevado decide. Ele encerra o ticket ou o devolve, informando o motivo.
+3. `Concluída Pelo Coordenador`: fim do tratamento. O ticket não aceita mais mudanças.
+
+O ticket devolvido volta a `Pendente`, vem primeiro na lista, com destaque, e mostra o motivo ao fiscal.
+
+No encerramento pelo coordenador, as emissões e os incidentes vinculados passam a `Relatada`, exceto os que estiverem em outro ticket ainda não encerrado.
+
+Cada operação fica em `TL_TICKET`, com o autor e o horário: abertura, relato, conclusão, devolução, encerramento e cada campo editado, com o valor anterior e o novo. Providências, relatos e motivos ficam só no histórico, não no ticket.
+
+Uma emissão só pode ser excluída enquanto o ticket aberto com ela não tiver outra operação; nesse caso, o ticket sai junto.
+
+# UTE
+A UTE (Uso Temporário do Espectro) é a autorização que a Anatel publica num ato do SEI para uma entidade transmitir por um período. Ela vale para um evento ou, no máximo, para um grupo de eventos, e o mesmo ato não é cadastrado duas vezes.
+
+As frequências autorizadas ficam em `TB_UTE_FREQUENCIA`, por estação do ato, separadas das medidas em campo (`TB_FREQ_EMITIDA`).
+
+O cadastro pode começar pelo link do ato: o sistema lê o documento e preenche o formulário, mas nada é gravado sem que uma pessoa confira e aprove. O formato do ato não é garantido. O que não for reconhecido fica vazio e vira um aviso, e a soma dos valores das linhas lidas é comparada com o total impresso, para mostrar se faltou alguma. Sem o link, ou com um formato desconhecido, o preenchimento é manual. O servidor só acessa endereços de `https://sei.anatel.gov.br`.
+
+- O cadastro da UTE escolhe uma entidade já cadastrada ou cria a nova junto com a UTE, com as regras dos outros registros: o CNPJ ou CPF é obrigatório e não se repete no mesmo perfil. A UTE não tem responsáveis.
+- Na leitura do ato, a entidade que já existe com o documento vem escolhida, com o nome do cadastro; se o nome no ato for outro, a tela mostra os dois. Se não existir, a tela avisa que ela será criada.
+- Excluir a UTE não exclui a entidade.
+- A equipe do evento cadastra a UTE do evento. Só o coordenador do evento e os perfis elevados cadastram a do grupo e excluem uma UTE.
+- A equipe também edita a UTE do evento; a do grupo, só quem pode cadastrá-la. Quem cadastrou e a data do cadastro não mudam.
+- Uma UTE indicada em testes ou emissões suspeitas não é excluída, e só deixa de valer para o grupo se nenhum outro evento a usar.
+
+A UTE é indicada nos registros sempre pela mesma chave, `ID_UTE`, escolhida entre as que valem no evento:
+
+- **Teste e etiquetagem:** só com a licença "UTE" (`TB_LICENCA`), que diz o enquadramento; `ID_UTE` diz qual é a autorização. Se o ato ainda não foi cadastrado, o teste é gravado sem ela e aparece como "UTE não informada" na consulta, até alguém editá-lo. Com outra licença, não há UTE.
+- **Emissão suspeita:** opcional, quando o responsável apresenta uma autorização.
+
+Na consulta da emissão suspeita e do teste com licença UTE, o sistema mostra as UTEs cuja faixa toca a das frequências medidas, marca as que estão fora do período ou em outro município e avisa se a indicada não autoriza alguma frequência. É só informação: quem decide se a emissão é regular é o fiscal.
+
 # PLANEJADO
 Regras herdadas do AppGrandesEventos que ainda não têm implementação neste repositório. Confirme com o desenvolvedor antes de implementá-las.
 
@@ -116,6 +154,3 @@ No teste e etiquetagem e no cadastro de emissões, toda frequência incluída ou
 As frequências do teste e etiquetagem e as da emissão suspeita ficam na mesma tabela, `TB_FREQ_EMITIDA`. Cada frequência pertence a um só registro (um teste ou uma emissão suspeita) e ao mesmo evento dele; uma emissão suspeita pode ter várias frequências.
 
 O conflito apenas alerta o fiscal, já durante a inclusão ou alteração, com a entidade, o tipo, a etiqueta e o local disponíveis; nunca impede a gravação. O backend repete a consulta ao salvar, inclusive em fluxos offline ou por API.
-
-## TICKETS
-Emissões e incidentes podem ser vinculados a tickets pela coordenação e compartilham os status `Pendente`, `Concluída Pelo Fiscal` e `Concluída Pelo Coordenador`. Para devolver um ticket concluído pelo fiscal, o coordenador informa o motivo, que é exibido ao fiscal e registrado na auditoria com o estado anterior. Tickets devolvidos são destacados na lista do fiscal.

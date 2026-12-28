@@ -748,6 +748,7 @@ body:has(.menu-lateral[open]) {
 .icone-teste-e-etiquetagem::before { content: "\f02c"; }
 .icone-incidente::before { content: "\f071"; }
 .icone-emissao-suspeita::before { content: "\f012"; }
+.icone-ute::before { content: "\f0a3"; }
 
 /* ===== 8. Módulo: caminho e menu de tipos dos menus Cadastro e Consulta ===== */
 

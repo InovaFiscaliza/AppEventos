@@ -609,11 +609,12 @@ def show_event(request: Request, event_id: EventId, edit: bool = False) -> HTMLR
     if form is None:
         raise HTTPException(503, "Não foi possível carregar o formulário.")
     read_only = not (edit and event["IC_ATIVO"] == 1 and permissions.can_edit(event_id))
+    can_manage = permissions.can_manage_label_batches()
     values = {
         **event_form_fields(event),
         **saved_action(event, request.session["fiscal_id"]),
         **_event_detail_flags(event, permissions),
-        **_label_batch_values(event),
+        **_label_batch_values(event, not read_only and can_manage),
         "read_only": read_only,
         "notice": request.session.pop("notice", None),
     }
@@ -675,7 +676,7 @@ def save_event_changes(
             **data.model_dump(),
             **action,
             **_event_detail_flags(event, permissions),
-            **_label_batch_values(event),
+            **_label_batch_values(event, permissions.can_manage_label_batches()),
             "event_id": event_id,
             "municipality": municipality,
             "error": message,
@@ -827,7 +828,7 @@ def save_label_batch(
             **event_form_fields(event),
             **saved_action(event, request.session["fiscal_id"]),
             **_event_detail_flags(event, permissions),
-            **_label_batch_values(event),
+            **_label_batch_values(event, permissions.can_manage_label_batches()),
             "batch_form": data,
             "batch_error": str(error),
             # Os lotes são mudados no modo de edição do evento.
@@ -1121,17 +1122,28 @@ def _label_art_context(
     }
 
 
-def _label_batch_values(event: DbRow) -> dict[str, object]:
-    """Coleta e manipulação: os lotes do evento, em lista e por modelo.
+def _label_batch_values(event: DbRow, with_waiting: bool) -> dict[str, object]:
+    """Coleta e manipulação: os lotes que valem no evento, em lista e por modelo.
+
+    Os lotes de sede de outros eventos do grupo ficam só na página dele.
 
     Args:
         event (DbRow): Evento lido por _load_event.
+        with_waiting (bool): Inclui os lotes de sede ainda sem evento, para quem
+            pode ligá-los a este na edição.
 
     Returns:
         dict[str, object]: `label_batches` e `label_models`, None se o banco
             falhou.
     """
     batches = _label_batch_data(event)
+    if batches is not None:
+        batches = [
+            batch
+            for batch in batches
+            if batch.is_valid_in(event["ID_EVENTO"])
+            or (with_waiting and batch.is_waiting)
+        ]
     return {
         "label_batches": batches,
         "label_models": None if batches is None else LabelBatch.group_by_model(batches),

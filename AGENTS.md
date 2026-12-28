@@ -67,5 +67,7 @@ Glossário do domínio:
 | observação | `notes` |
 | aviso | `notice` |
 | situação (do evento) | `status` |
+| ticket | `ticket`; relatar, concluir, encerrar e devolver são as ações do tratamento (`TICKET_ACTIONS`) |
 | incidente | `issue` (`registration_issue`, `query_issue`); a tabela continua `TB_INCIDENTE` |
 | emissão suspeita | `emission` (`registration_suspicious_emission`) |
+| UTE (Uso Temporário do Espectro) | `ute`; ato do SEI: `act`; estação: `station` |

@@ -4,8 +4,15 @@ from typing import cast
 
 from src.infra.db_handler import DbRow
 from src.modules.common.frequency_handler import FrequencyHandler
-from src.modules.common.models import EmittedFrequency
+from src.modules.common.models import (
+    EmittedFrequency,
+    Ticket,
+    TicketEmission,
+    TicketFiscal,
+)
+from src.modules.common.municipality_handler import MunicipalityHandler
 from src.modules.common.responsible_handler import ResponsibleHandler
+from src.modules.common.ticket_opening_handler import TicketOpeningHandler
 from src.modules.emissions.models import Emission, EmissionAttachment, EmissionFiscal
 
 # Tabelas filhas substituídas na edição e apagadas antes da emissão. Os anexos
@@ -32,12 +39,15 @@ _LIST_COLUMNS = (
 )
 
 
-class EmissionHandler(ResponsibleHandler, FrequencyHandler):
+class EmissionHandler(
+    ResponsibleHandler, FrequencyHandler, MunicipalityHandler, TicketOpeningHandler
+):
     """Lê e grava emissões suspeitas e as listas próprias do formulário.
 
-    Herda os handlers da entidade, do responsável e da frequência emitida:
-    a emissão, a entidade nova, os responsáveis e as frequências são gravados
-    na mesma conexão e transação.
+    Herda os handlers da entidade, do responsável, da frequência emitida, do
+    município e da abertura de tickets: a emissão, a entidade nova, os
+    responsáveis, as frequências e o ticket são gravados na mesma conexão e
+    transação.
 
     Args:
         None.
@@ -85,57 +95,6 @@ class EmissionHandler(ResponsibleHandler, FrequencyHandler):
             "TB_SITUACAO",
             columns=("CO_SITUACAO", "DE_SITUACAO"),
             order_by=(("DE_SITUACAO", "ASC"),),
-        )
-
-    def list_municipalities(self, event_id: int) -> list[DbRow]:
-        """Lista os municípios da UF do evento, para o local da emissão.
-
-        A emissão é observada perto do evento: a lista inteira do país teria
-        mais de 5.500 opções.
-
-        Args:
-            event_id (int): Evento de trabalho.
-
-        Returns:
-            list[DbRow]: `CO_MUNICIPIO_IBGE`, `NO_MUNICIPIO` e `SG_UF` em ordem
-                de nome. Vazia se o evento não existir ou não tiver UF.
-
-        Raises:
-            psycopg.Error: Se a consulta ao PostgreSQL falhar.
-        """
-        with self._unit_of_work():
-            event = self._select_row(
-                "TB_EVENTO", {"ID_EVENTO": event_id}, columns=("SG_UF",)
-            )
-            if event is None or event["SG_UF"] is None:
-                return []
-            return self._select_batch(
-                "TB_MUNICIPIO",
-                {"SG_UF": event["SG_UF"]},
-                columns=("CO_MUNICIPIO_IBGE", "NO_MUNICIPIO", "SG_UF"),
-                order_by=(("NO_MUNICIPIO", "ASC"),),
-            )
-
-    def get_municipality(self, code: int) -> DbRow | None:
-        """Lê um município de qualquer UF.
-
-        Uma emissão perto da divisa pode cair num município de outra UF, que o
-        ponto identifica mas a lista do evento não traz.
-
-        Args:
-            code (int): CO_MUNICIPIO_IBGE.
-
-        Returns:
-            DbRow | None: `CO_MUNICIPIO_IBGE`, `NO_MUNICIPIO` e `SG_UF`; None se
-                o código não estiver cadastrado.
-
-        Raises:
-            psycopg.Error: Se a consulta ao PostgreSQL falhar.
-        """
-        return self._select_row(
-            "TB_MUNICIPIO",
-            {"CO_MUNICIPIO_IBGE": code},
-            columns=("CO_MUNICIPIO_IBGE", "NO_MUNICIPIO", "SG_UF"),
         )
 
     # --- CRUD da emissão ---
@@ -272,13 +231,17 @@ class EmissionHandler(ResponsibleHandler, FrequencyHandler):
         )
         return rows[0] if rows else None
 
-    def insert_emission(self, emission: Emission) -> tuple[int, int | None]:
-        """Grava a emissão, a entidade nova, os responsáveis e as tabelas filhas.
+    def insert_emission(
+        self, emission: Emission, author_id: int
+    ) -> tuple[int, int | None]:
+        """Grava a emissão com as tabelas filhas e abre o ticket que a trata.
 
-        Tudo ocorre em uma única transação: uma falha não deixa nada gravado.
+        Os fiscais da emissão são os designados no ticket. Tudo ocorre em uma
+        única transação: uma falha não deixa nada gravado.
 
         Args:
             emission (Emission): Emissão validada.
+            author_id (int): Fiscal que cadastra, autor da abertura do ticket.
 
         Returns:
             tuple[int, int | None]: ID_EMISSAO_SUSPEITA gravado e ID_ENTIDADE
@@ -303,6 +266,15 @@ class EmissionHandler(ResponsibleHandler, FrequencyHandler):
                 )
             emission_id = cast(int, row["ID_EMISSAO_SUSPEITA"])
             self._insert_children(emission_id, emission)
+            self.open_ticket(
+                Ticket(
+                    emission.event_id,
+                    fiscais=tuple(TicketFiscal(i.fiscal_id) for i in emission.fiscais),
+                    emissions=(TicketEmission(emission_id),),
+                ),
+                author_id,
+                automatic=True,
+            )
         return emission_id, entity_id
 
     def update_emission(
@@ -351,8 +323,9 @@ class EmissionHandler(ResponsibleHandler, FrequencyHandler):
 
         A entidade, os responsáveis e seus vínculos com o evento ficam:
         pertencem à entidade no evento, não à emissão. Os arquivos dos anexos
-        são apagados por quem chama, depois da exclusão. Uma emissão ligada a
-        um ticket (TB_TICKET_EMISSAO_SUSPEITA) não é excluída: o banco recusa.
+        são apagados por quem chama, depois da exclusão. O ticket aberto com a
+        emissão sai junto enquanto ninguém o tratou; ligada a qualquer outro
+        (TB_TICKET_EMISSAO_SUSPEITA), a emissão não é excluída: o banco recusa.
 
         Args:
             emission_id (int): ID_EMISSAO_SUSPEITA.
@@ -366,6 +339,7 @@ class EmissionHandler(ResponsibleHandler, FrequencyHandler):
         """
         where = {"ID_EMISSAO_SUSPEITA": emission_id}
         with self._unit_of_work():
+            self.delete_untouched_tickets(emission_id)
             for table in (*_CHILD_TABLES, EmissionAttachment.TABLE):
                 self._delete_batch(table, where)
             return bool(self._delete_row(Emission.TABLE, where))

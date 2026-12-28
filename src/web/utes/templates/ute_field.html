@@ -1,0 +1,16 @@
+{# Campo que indica a UTE num registro: tagging_form.html e emission_form.html. #}
+{# Recebe field_id, empty_text (a opção sem UTE), ute_options, form e read_only. #}
+<label for="{{ field_id }}">UTE</label>
+<div class="select-shell">
+    <select id="{{ field_id }}" name="ute_id" class="form-control">
+        <option value="">{{ empty_text }}</option>
+        {% for item in ute_options %}
+        <option value="{{ item.id }}"{% if form.ute_id == item.id %} selected{% endif %}>{{ item.label }}</option>
+        {% endfor %}
+    </select>
+</div>
+{% if read_only and form.ute_id %}
+<p class="equipe-status"><a href="{{ url_for('query_ute_detail', ute_id=form.ute_id) }}">Abrir UTE</a></p>
+{% elif not ute_options %}
+<p class="equipe-status">Nenhuma UTE cadastrada para este evento.</p>
+{% endif %}

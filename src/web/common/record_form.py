@@ -1,7 +1,8 @@
-"""Dados de tela comuns aos formulários de registro: entidade, responsáveis e anexos.
+"""Dados de tela comuns aos formulários de registro no evento.
 
-Servem ao teste e etiquetagem e à emissão suspeita, que gravam entidade,
-responsáveis e anexos da mesma forma (src/modules/common).
+Servem ao teste e etiquetagem, à emissão suspeita e ao incidente, que gravam
+entidade, responsáveis e anexos da mesma forma (src/modules/common). O
+município é só dos dois últimos.
 """
 
 from decimal import Decimal
@@ -21,6 +22,7 @@ from src.modules.common.models import (
     MAX_UPLOAD_BYTES,
     EntityFormData,
 )
+from src.modules.common.municipality_handler import MunicipalityHandler
 
 # DH_CRIACAO e as demais datas são exibidos no horário de Brasília.
 TIMEZONE = ZoneInfo("America/Sao_Paulo")
@@ -36,6 +38,43 @@ def chosen_entity_id(data: EntityFormData) -> int | None:
         int | None: ID_ENTIDADE escolhido, ou None se vazio ou inválido.
     """
     return int(data.entity_id) if data.entity_id.isdigit() else None
+
+
+def chosen_municipality_code(value: str) -> int | None:
+    """Manipulação: código do município escolhido no formulário, se for um.
+
+    Args:
+        value (str): Campo `municipality_ibge_code`.
+
+    Returns:
+        int | None: CO_MUNICIPIO_IBGE, ou None se vazio ou inválido.
+    """
+    return int(value) if value.isdigit() and len(value) <= 7 else None
+
+
+def municipality_options(
+    handler: MunicipalityHandler, event_id: int, chosen_code: int | None
+) -> list[DbRow]:
+    """Coleta: municípios da UF do evento e o escolhido, se for de outra UF.
+
+    Args:
+        handler (MunicipalityHandler): Handler do módulo, com a conexão em uso.
+        event_id (int): Evento de trabalho.
+        chosen_code (int | None): Município escolhido no formulário.
+
+    Returns:
+        list[DbRow]: Municípios em ordem de nome; o de outra UF (ponto perto da
+            divisa) vai no fim.
+
+    Raises:
+        psycopg.Error: Se a consulta ao PostgreSQL falhar.
+    """
+    municipalities = handler.list_municipalities(event_id)
+    listed = {row["CO_MUNICIPIO_IBGE"] for row in municipalities}
+    if chosen_code is None or chosen_code in listed:
+        return municipalities
+    other = handler.get_municipality(chosen_code)
+    return [*municipalities, other] if other else municipalities
 
 
 def entity_json(entity: DbRow) -> dict:

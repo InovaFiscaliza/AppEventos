@@ -257,6 +257,7 @@ class TaggingHandler(ResponsibleHandler, FrequencyHandler, LabelArtReader):
                 "ID_ENTIDADE",
                 "CO_TIPO_EQUIPAMENTO",
                 "CO_LICENCA",
+                "ID_UTE",
                 "CO_PERMISSAO",
                 "DE_LOCAL",
                 "QT_EQUIPAMENTO",

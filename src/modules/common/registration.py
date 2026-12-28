@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from src.infra.db_handler import DbRow
 from src.modules.common.models import RegistrationError
+from src.modules.common.municipality_handler import MunicipalityHandler
 
 # Abertura do formulário aceita como DH_CRIACAO; fora disso vale o momento da gravação.
 _MAX_FORM_AGE = timedelta(hours=12)
@@ -101,6 +102,29 @@ class Registration:
 
     # --- Regras comuns aos registros do evento ---
 
+    def _validate_ute(self, value: str, utes: list[DbRow]) -> int | None:
+        """Aceita só uma UTE que vale no evento; não informar é permitido.
+
+        Args:
+            value (str): Campo `ute_id`.
+            utes (list[DbRow]): UTEs do evento e do grupo (UteHandler.list_utes).
+
+        Returns:
+            int | None: ID_UTE, ou None se vazio.
+
+        Raises:
+            RegistrationError: Se a UTE não valer no evento.
+        """
+        if not value.strip():
+            return None
+        return int(
+            self._choice(
+                value.strip(),
+                self._values(utes, "ID_UTE"),
+                "A UTE escolhida não vale neste evento. Escolha outra.",
+            )
+        )
+
     def _validate_fiscais(
         self, values: list[str], team: Collection[int]
     ) -> tuple[int, ...]:
@@ -125,6 +149,40 @@ class Registration:
         if not ids <= set(team):
             raise self.error("Só fiscais da equipe do evento podem participar.")
         return tuple(sorted(ids))
+
+    def _validate_municipality(
+        self,
+        value: str,
+        municipalities: list[DbRow],
+        handler: MunicipalityHandler,
+        message: str,
+    ) -> int:
+        """Exige um município da UF do evento ou o identificado pelo ponto.
+
+        A lista do formulário traz a UF do evento; o ponto marcado perto da
+        divisa pode acrescentar um município de outra UF, que só precisa estar
+        cadastrado.
+
+        Args:
+            value (str): CO_MUNICIPIO_IBGE recebido.
+            municipalities (list[DbRow]): Municípios da UF do evento.
+            handler (MunicipalityHandler): Handler para ler um município de
+                outra UF.
+            message (str): Mensagem para valor ausente ou não cadastrado.
+
+        Returns:
+            int: CO_MUNICIPIO_IBGE.
+
+        Raises:
+            RegistrationError: Se faltar ou não estiver cadastrado.
+        """
+        if not value.isdigit() or len(value) > 7:
+            raise self.error(message)
+        code = int(value)
+        listed = {row["CO_MUNICIPIO_IBGE"] for row in municipalities}
+        if code not in listed and handler.get_municipality(code) is None:
+            raise self.error(message)
+        return code
 
     @staticmethod
     def _parse_opened_at(value: str) -> datetime | None:

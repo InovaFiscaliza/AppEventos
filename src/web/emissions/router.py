@@ -25,9 +25,13 @@ from src.web.common.attachment_responses import (
     thumbnail_response,
 )
 from src.web.common.attachment_uploads import AttachmentUploads
-from src.web.common.record_form import TIMEZONE, attachment_items, chosen_entity_id
-from src.web.emissions.emission_form import (
+from src.web.common.record_form import (
+    TIMEZONE,
+    attachment_items,
+    chosen_entity_id,
     chosen_municipality_code,
+)
+from src.web.emissions.emission_form import (
     emission_form_context,
     emission_form_data,
     emission_form_values,
@@ -35,6 +39,7 @@ from src.web.emissions.emission_form import (
 )
 from src.web.layout.rendering import render_page
 from src.web.layout.work_event import work_event_context, work_event_data
+from src.web.utes.ute_views import ute_comparison
 
 logger = logging.getLogger(__name__)
 # Depends(...) roda antes de toda rota deste roteador: confere a identidade
@@ -121,7 +126,9 @@ def save_emission(
         )
     event_id = work_event["work_event"]["ID_EVENTO"]
     form = emission_form_data(
-        event_id, chosen_entity_id(data), chosen_municipality_code(data)
+        event_id,
+        chosen_entity_id(data),
+        chosen_municipality_code(data.municipality_ibge_code),
     )
     if form is None:
         context = _emission_registration_context(
@@ -132,7 +139,9 @@ def save_emission(
         )
     team = [fiscal["ID_FISCAL"] for fiscal in form["team"]]
     try:
-        EmissionRegistration().register(data, event_id, team, form["options"], uploads)
+        EmissionRegistration().register(
+            data, event_id, team, form["options"], uploads, author_id=fiscal_id
+        )
     except EmissionError as error:
         context = _emission_registration_context(
             data, fiscal_id, work_event, form, notice, error=str(error)
@@ -149,7 +158,7 @@ def save_emission(
     request.session["notice"] = {
         "kind": "sucesso",
         "title": "Emissão cadastrada",
-        "text": "A emissão suspeita foi gravada. Preencha a próxima.",
+        "text": "A emissão foi gravada e abriu um ticket. Preencha a próxima.",
     }
     # Diferente da etiquetagem, a próxima emissão não herda a entidade: cada
     # emissão encontrada em campo costuma ser de um emissor diferente.
@@ -289,13 +298,22 @@ def show_emission(
     emission = _load_emission(emission_id, context["work_event"]["ID_EVENTO"])
     data = emission_form_values(emission)
     form = emission_form_data(
-        emission["ID_EVENTO"], chosen_entity_id(data), chosen_municipality_code(data)
+        emission["ID_EVENTO"],
+        chosen_entity_id(data),
+        chosen_municipality_code(data.municipality_ibge_code),
     )
     context.update(
         _emission_context(
             emission, data, form, request.session.get("fiscal_id"), read_only=not edit
         )
     )
+    if not edit and form is not None:
+        context["ute_comparison"] = ute_comparison(
+            emission,
+            form["options"]["utes"],
+            emission["DH_EMISSAO"],
+            emission["CO_MUNICIPIO_IBGE"],
+        )
     return render_page(request, "emissions/emission_query_detail.html", context)
 
 
@@ -336,7 +354,9 @@ def save_emission_changes(
     emission = _load_emission(emission_id, event_id)
     # A mesma leitura do banco serve para validar e para reapresentar com erro.
     form = emission_form_data(
-        event_id, chosen_entity_id(data), chosen_municipality_code(data)
+        event_id,
+        chosen_entity_id(data),
+        chosen_municipality_code(data.municipality_ibge_code),
     )
     if form is None:
         raise HTTPException(503, "Não foi possível carregar o formulário.")

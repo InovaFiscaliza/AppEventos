@@ -1,4 +1,7 @@
-"""Tabelas, formulário e erro comuns ao teste e etiquetagem e à emissão suspeita."""
+"""Tabelas, formulário e erro comuns ao teste, à emissão suspeita e ao incidente.
+
+O ticket também fica aqui: a emissão e o incidente abrem um ao serem gravados.
+"""
 
 from dataclasses import dataclass
 from decimal import Decimal
@@ -87,7 +90,7 @@ class EntityFormData(BaseModel):
 
 @dataclass(frozen=True)
 class Entity:
-    """Entidade dona do equipamento ou da emissão (TB_ENTIDADE).
+    """Entidade dona do equipamento ou envolvida no registro (TB_ENTIDADE).
 
     A entidade não guarda dados de contato: quem a representa em cada evento
     fica em TB_RESPONSAVEL, ligado por TB_RESPONSAVEL_VINCULO.
@@ -192,7 +195,9 @@ class Responsible:
 
 @dataclass(frozen=True)
 class EmittedFrequency:
-    """Uma emissão de RF de um teste ou de uma emissão suspeita (TB_FREQ_EMITIDA).
+    """Uma emissão de RF de um registro do evento (TB_FREQ_EMITIDA).
+
+    O registro é um teste de etiquetagem, uma emissão suspeita ou um incidente.
 
     O pai só é conhecido na gravação: columns() recebe o ID de um deles.
 
@@ -217,6 +222,7 @@ class EmittedFrequency:
         *,
         tagging_test_id: int | None = None,
         emission_id: int | None = None,
+        issue_id: int | None = None,
     ) -> dict[str, object]:
         """Monta as colunas de TB_FREQ_EMITIDA.
 
@@ -228,20 +234,24 @@ class EmittedFrequency:
                 outro evento.
             tagging_test_id (int | None): ID_TESTE_ETIQUETAGEM.
             emission_id (int | None): ID_EMISSAO_SUSPEITA.
+            issue_id (int | None): ID_INCIDENTE.
 
         Returns:
             dict[str, object]: Colunas e valores.
 
         Raises:
-            ValueError: Se não vier exatamente um dos dois pais.
+            ValueError: Se não vier exatamente um dos três pais.
         """
         parents = {
             "ID_TESTE_ETIQUETAGEM": tagging_test_id,
             "ID_EMISSAO_SUSPEITA": emission_id,
+            "ID_INCIDENTE": issue_id,
         }
         parent = {name: value for name, value in parents.items() if value is not None}
         if len(parent) != 1:
-            raise ValueError("A frequência precisa de um teste ou de uma emissão.")
+            raise ValueError(
+                "A frequência precisa de um só teste, emissão ou incidente."
+            )
         return {
             "ID_EVENTO": event_id,
             **parent,
@@ -312,3 +322,190 @@ class Attachment:
             "TX_REFERENCIA_ARQUIVO": self.file_reference,
             "NO_PATH": self.path_name,
         }
+
+
+# --- Ticket ---
+
+# TB_SITUACAO_TICKET, na ordem do tratamento.
+TICKET_PENDING = "PENDENTE"
+TICKET_DONE_BY_FISCAL = "CONCLUIDA_FISCAL"
+TICKET_CLOSED = "CONCLUIDA_COORD"
+# Prioridade (TB_PRIORIDADE_TICKET) do ticket aberto pelo sistema.
+DEFAULT_TICKET_PRIORITY = "MEDIA"
+
+
+@dataclass(frozen=True)
+class TicketFiscal:
+    """Um fiscal designado para o ticket (TB_TICKET_FISCAL).
+
+    Args:
+        fiscal_id (int): ID_FISCAL.
+
+    Returns:
+        TicketFiscal: Vínculo validado.
+    """
+
+    TABLE: ClassVar[str] = "TB_TICKET_FISCAL"
+
+    fiscal_id: int
+
+    def columns(self, ticket_id: int) -> dict[str, object]:
+        """Monta as colunas de TB_TICKET_FISCAL.
+
+        Args:
+            ticket_id (int): ID_TICKET.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+        """
+        return {"ID_TICKET": ticket_id, "ID_FISCAL": self.fiscal_id}
+
+
+@dataclass(frozen=True)
+class TicketEmission:
+    """Uma emissão suspeita tratada no ticket (TB_TICKET_EMISSAO_SUSPEITA).
+
+    Args:
+        emission_id (int): ID_EMISSAO_SUSPEITA.
+
+    Returns:
+        TicketEmission: Vínculo validado.
+    """
+
+    TABLE: ClassVar[str] = "TB_TICKET_EMISSAO_SUSPEITA"
+
+    emission_id: int
+
+    def columns(self, ticket_id: int, event_id: int) -> dict[str, object]:
+        """Monta as colunas de TB_TICKET_EMISSAO_SUSPEITA.
+
+        Args:
+            ticket_id (int): ID_TICKET.
+            event_id (int): ID_EVENTO do ticket; a FK composta recusa uma
+                emissão de outro evento.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+        """
+        return {
+            "ID_TICKET": ticket_id,
+            "ID_EMISSAO_SUSPEITA": self.emission_id,
+            "ID_EVENTO": event_id,
+        }
+
+
+@dataclass(frozen=True)
+class TicketIssue:
+    """Um incidente tratado no ticket (TB_TICKET_INCIDENTE).
+
+    Args:
+        issue_id (int): ID_INCIDENTE.
+
+    Returns:
+        TicketIssue: Vínculo validado.
+    """
+
+    TABLE: ClassVar[str] = "TB_TICKET_INCIDENTE"
+
+    issue_id: int
+
+    def columns(self, ticket_id: int, event_id: int) -> dict[str, object]:
+        """Monta as colunas de TB_TICKET_INCIDENTE.
+
+        Args:
+            ticket_id (int): ID_TICKET.
+            event_id (int): ID_EVENTO do ticket; a FK composta recusa um
+                incidente de outro evento.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+        """
+        return {
+            "ID_TICKET": ticket_id,
+            "ID_INCIDENTE": self.issue_id,
+            "ID_EVENTO": event_id,
+        }
+
+
+@dataclass(frozen=True)
+class TicketOperation:
+    """Uma linha do histórico do ticket (TL_TICKET).
+
+    Args:
+        code (str): CO_OPERACAO (TB_OPERACAO_TICKET).
+        author_id (int | None): ID_FISCAL de quem fez a operação
+            (CO_RESPONSAVEL); None quando foi o sistema.
+        content (str | None): TX_CONTEUDO: relato, providência ou motivo.
+        field_name (str | None): NO_CAMPO, a coluna alterada.
+        previous_value (str | None): TX_VALOR_ANTERIOR.
+        new_value (str | None): TX_VALOR_NOVO.
+
+    Returns:
+        TicketOperation: Operação a registrar com a mudança que ela descreve.
+    """
+
+    TABLE: ClassVar[str] = "TL_TICKET"
+
+    code: str
+    author_id: int | None
+    content: str | None = None
+    field_name: str | None = None
+    previous_value: str | None = None
+    new_value: str | None = None
+
+    def columns(self, ticket_id: int) -> dict[str, object]:
+        """Monta as colunas de TL_TICKET; DH_OPERACAO usa o padrão do banco.
+
+        Args:
+            ticket_id (int): ID_TICKET.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+        """
+        return {
+            "ID_TICKET": ticket_id,
+            "CO_OPERACAO": self.code,
+            "CO_RESPONSAVEL": None if self.author_id is None else str(self.author_id),
+            "NO_CAMPO": self.field_name,
+            "TX_VALOR_ANTERIOR": self.previous_value,
+            "TX_VALOR_NOVO": self.new_value,
+            "TX_CONTEUDO": self.content,
+        }
+
+
+@dataclass(frozen=True)
+class Ticket:
+    """Ticket de tratamento (TB_TICKET) com os fiscais e os registros vinculados.
+
+    Args:
+        event_id (int): ID_EVENTO.
+        priority_code (str): CO_PRIORIDADE (TB_PRIORIDADE_TICKET).
+        notes (str | None): TX_OBSERVACAO, a descrição do problema.
+        fiscais (tuple[TicketFiscal, ...]): Linhas de TB_TICKET_FISCAL.
+        emissions (tuple[TicketEmission, ...]): Emissões suspeitas tratadas.
+        issues (tuple[TicketIssue, ...]): Incidentes tratados.
+
+    Returns:
+        Ticket: Ticket validado. A situação não vem aqui: todo ticket abre
+            pendente e só muda pelo TicketWorkflow.
+    """
+
+    TABLE: ClassVar[str] = "TB_TICKET"
+
+    event_id: int
+    priority_code: str = DEFAULT_TICKET_PRIORITY
+    notes: str | None = None
+    fiscais: tuple[TicketFiscal, ...] = ()
+    emissions: tuple[TicketEmission, ...] = ()
+    issues: tuple[TicketIssue, ...] = ()
+
+    def columns(self) -> dict[str, object]:
+        """Monta as colunas editáveis de TB_TICKET.
+
+        Args:
+            None.
+
+        Returns:
+            dict[str, object]: Colunas e valores, sem evento nem situação.
+        """
+        return {"CO_PRIORIDADE": self.priority_code, "TX_OBSERVACAO": self.notes}

@@ -27,6 +27,8 @@ MAX_APPROVAL_NUMBER_LENGTH = 30  # "codHomologacao" em TX_OBSERVACAO
 
 # Tipo de equipamento que pede a descrição digitada (CO_TIPO_EQUIPAMENTO).
 OTHER_EQUIPMENT_TYPE = "OUTROS"
+# Licença que pede a UTE (CO_LICENCA).
+UTE_LICENSE = "UTE"
 # CO_PERMISSAO do lote de sede: a etiqueta só vale no evento ligado ao lote.
 SINGLE_PLACE = "UM_LOCAL"
 MAX_BATCH_CODE_LENGTH = 30  # SG_LOTE
@@ -58,6 +60,8 @@ class TaggingFormData(EntityFormData):
         is_equipment_approved (str): 1 se o equipamento é homologado, 0 se não.
         approval_number (str): Número de homologação, quando homologado.
         license_code (str): Código da licença.
+        ute_id (str): UTE que autoriza o equipamento (ID_UTE), só com a licença
+            UTE; vazio enquanto o ato não estiver cadastrado.
         permission_code (str): Permissão das etiquetas (CO_PERMISSAO); define em
             quais lotes do evento as etiquetas são procuradas.
         label_codes (list[str]): Números das etiquetas afixadas, como impressos.
@@ -81,6 +85,7 @@ class TaggingFormData(EntityFormData):
     is_equipment_approved: str = "0"
     approval_number: str = ""
     license_code: str = ""
+    ute_id: str = ""
     permission_code: str = ""
     label_codes: list[str] = Field(default_factory=list)
     frequencies_mhz: list[str] = Field(default_factory=list)
@@ -202,6 +207,7 @@ class TaggingTest:
         equipment_quantity (int): QT_EQUIPAMENTO.
         is_equipment_approved (bool): IC_EQUIPAMENTO_HOMOLOGADO.
         license_code (str): CO_LICENCA.
+        ute_id (int | None): ID_UTE; só com `license_code` igual a UTE_LICENSE.
         permission_code (str): CO_PERMISSAO, escolhida no formulário; todas as
             etiquetas vêm de lotes com essa permissão.
         notes (str | None): Texto livre de TX_OBSERVACAO.
@@ -237,6 +243,7 @@ class TaggingTest:
     equipment_type_other: str | None = None
     created_at: datetime | None = None
     id: int | None = None
+    ute_id: int | None = None
     responsibles: tuple[Responsible, ...] = ()
     frequencies: tuple[EmittedFrequency, ...] = ()
     labels: tuple[TaggingLabel, ...] = ()
@@ -257,6 +264,7 @@ class TaggingTest:
         return {
             "ID_ENTIDADE": entity_id,
             "CO_LICENCA": self.license_code,
+            "ID_UTE": self.ute_id,
             "CO_TIPO_EQUIPAMENTO": self.equipment_type_code,
             "CO_PERMISSAO": self.permission_code,
             "DE_LOCAL": self.location,
@@ -515,6 +523,17 @@ class LabelBatch:
             bool: True para o lote UM_LOCAL de um grupo sem evento ligado.
         """
         return self.event_id is None and self.permission_code == SINGLE_PLACE
+
+    def is_valid_in(self, event_id: int) -> bool:
+        """Indica se o lote vale no evento, seja para usar ou para proibir.
+
+        Args:
+            event_id (int): Evento do mesmo dono do lote.
+
+        Returns:
+            bool: False para o lote de sede de outro evento ou sem evento.
+        """
+        return self.permission_code != SINGLE_PLACE or self.event_id == event_id
 
     @property
     def range_text(self) -> str:

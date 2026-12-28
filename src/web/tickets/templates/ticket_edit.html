@@ -1,0 +1,10 @@
+{# Edição de um ticket pendente. Recebe ticket_id e o contexto de tickets/ticket_form.html. #}
+{% extends "tickets/ticket_layout.html" %}
+{% set page_title = "Editar ticket " ~ ticket_id %}
+
+{% block ticket_content %}
+{% set form_action = url_for("save_ticket_changes", ticket_id=ticket_id) %}
+{% set cancel_url = url_for("ticket_detail", ticket_id=ticket_id) %}
+{% set submit_label = "Salvar alterações" %}
+{% include "tickets/ticket_form.html" %}
+{% endblock %}

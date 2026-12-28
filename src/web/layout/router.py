@@ -41,6 +41,12 @@ _WITHOUT_EVENT = {"query_event_detail": "query_event"}
 _EVENT_RECORDS = {
     "query_tagging_detail": "query_tagging",
     "save_query_tagging": "query_tagging",
+    "read_ute_act": "registration_ute",
+    "query_ute_detail": "query_ute",
+    "delete_query_ute": "query_ute",
+    "ticket_detail": "tickets",
+    "save_ticket_changes": "tickets",
+    "apply_ticket_action": "tickets",
 }
 
 

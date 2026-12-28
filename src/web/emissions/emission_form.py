@@ -9,13 +9,16 @@ from src.infra.db_handler import DbRow
 from src.modules.emissions.emission_handler import EmissionHandler
 from src.modules.emissions.models import EmissionFormData
 from src.modules.events.event_handler import EventHandler
+from src.modules.utes.ute_handler import UteHandler
 from src.web.common.record_form import (
     TIMEZONE,
     as_number,
     attachment_rules,
     entity_json,
+    municipality_options,
     responsible_json,
 )
+from src.web.utes.ute_views import ute_options
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +41,8 @@ def emission_form_data(
     Returns:
         dict | None: `event` (dados do evento), `team` (fiscais da equipe),
             `options` (listas do banco: perfis, tipos de aplicação,
-            identificações, situações e municípios da UF do evento, mais o
-            escolhido de outra UF), `entity`
+            identificações, situações, UTEs do evento e municípios da UF do
+            evento, mais o escolhido de outra UF), `entity`
             (linha de TB_ENTIDADE, ou None) e `responsibles` (os da entidade
             no evento); None se o banco falhar.
     """
@@ -47,12 +50,9 @@ def emission_form_data(
         with closing(EventHandler()) as events:
             event = events.get_event(event_id)
             team = events.list_team(event_id)
+        with closing(UteHandler()) as handler:
+            utes = handler.list_utes(event_id)
         with closing(EmissionHandler()) as emissions:
-            municipalities = emissions.list_municipalities(event_id)
-            listed = {row["CO_MUNICIPIO_IBGE"] for row in municipalities}
-            if municipality_code and municipality_code not in listed:
-                other = emissions.get_municipality(municipality_code)
-                municipalities += [other] if other else []
             return {
                 "event": event,
                 "team": team,
@@ -61,7 +61,10 @@ def emission_form_data(
                     "application_types": emissions.list_application_types(),
                     "identifications": emissions.list_identifications(),
                     "statuses": emissions.list_statuses(),
-                    "municipalities": municipalities,
+                    "utes": utes,
+                    "municipalities": municipality_options(
+                        emissions, event_id, municipality_code
+                    ),
                 },
                 "entity": emissions.get_entity(entity_id) if entity_id else None,
                 "responsibles": (
@@ -73,19 +76,6 @@ def emission_form_data(
     except Error:
         logger.exception("Falha ao carregar o formulário de emissão suspeita.")
         return None
-
-
-def chosen_municipality_code(data: EmissionFormData) -> int | None:
-    """Manipulação: código do município escolhido no formulário, se for um.
-
-    Args:
-        data (EmissionFormData): Valores do formulário.
-
-    Returns:
-        int | None: CO_MUNICIPIO_IBGE, ou None se vazio ou inválido.
-    """
-    value = data.municipality_ibge_code
-    return int(value) if value.isdigit() and len(value) <= 7 else None
 
 
 def emission_form_context(
@@ -102,7 +92,8 @@ def emission_form_context(
     Returns:
         dict: `event`, `team`, `options`, `chosen_fiscais` (IDs já incluídos),
             `entity` (no formato de entity_json, ou None), `responsibles` (no
-            formato de responsible_json) e `attachment_rules`; só
+            formato de responsible_json), `ute_options` (de ute_options) e
+            `attachment_rules`; só
             `form_unavailable` se o banco tiver falhado.
     """
     if form is None:
@@ -115,6 +106,7 @@ def emission_form_context(
         "chosen_fiscais": chosen,
         "entity": entity_json(form["entity"]) if form["entity"] else None,
         "responsibles": [responsible_json(row) for row in form["responsibles"]],
+        "ute_options": ute_options(form["options"]["utes"]),
         "attachment_rules": attachment_rules(),
     }
 
@@ -183,7 +175,7 @@ def emission_form_values(emission: DbRow) -> EmissionFormData:
         entity_id="" if entity_id is None else str(entity_id),
         identification_code=emission["CO_IDENTIFICACAO"],
         is_interferer=str(emission["IC_INTERFERENTE"]),
-        ute_code=emission["CO_UTE"] or "",
+        ute_id=str(emission["ID_UTE"] or ""),
         status_code=emission["CO_SITUACAO"],
         frequencies_mhz=[as_number(row["VR_FREQUENCIA_MHZ"]) for row in frequencies],
         bandwidths_khz=[as_number(row["VR_BW_KHZ"]) for row in frequencies],

@@ -44,6 +44,7 @@ LINKED = LabelBatch(3, 5, "UM_LOCAL", 2001, 4000, "BHZ", id=2, event_name="Copa"
 OTHER = LabelBatch(3, 6, "UM_LOCAL", 4001, 5500, "BRS", id=3, event_name="Copa BSB")
 SHARED = LabelBatch(3, None, "TODOS", 17001, 21000, "ALL", id=4, used=12)
 WAITING_MORE = LabelBatch(3, None, "UM_LOCAL", 6001, 7000, "RIO", id=5)
+FORBIDDEN = LabelBatch(3, None, "NAO_PERMITIDO", 21001, 25000, "NÃO USE", id=6)
 # Evento como EventHandler.get_event o lê, para ligar e desligar.
 EVENT = {"ID_EVENTO": 5, "ID_GRUPO_EVENTO": 3}
 NEW = {
@@ -57,7 +58,7 @@ NEW = {
 @pytest.fixture
 def batches(monkeypatch: pytest.MonkeyPatch) -> list[LabelBatch]:
     """Lotes devolvidos por list_batches, que cada teste pode alterar."""
-    items = [WAITING, LINKED, OTHER, SHARED, WAITING_MORE]
+    items = [WAITING, LINKED, OTHER, SHARED, WAITING_MORE, FORBIDDEN]
     monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: items)
     return items
 
@@ -209,7 +210,7 @@ def test_model_trash_deletes_every_range_of_the_model(
     [
         # Na página do evento, só os lotes ligados a ele; na do grupo, todos.
         (5, [2]),
-        (None, [1, 2, 3, 5]),
+        (None, [1, 2, 3, 5, 6]),
     ],
 )
 def test_global_trash(
@@ -466,10 +467,13 @@ def batch_actions(page: str) -> set[str]:
 
 
 def test_everyone_sees_batches_read_only(login) -> None:
-    """Todos leem os lotes, sem botões: as ações ficam no modo de edição."""
+    """Todos leem os lotes que valem no evento, sem os botões da edição."""
     page = HtmlPage(login("fiscal").get(URL).text)
-    for text in ("00001 a 02000", "Aguardando o evento da sede", "Vale só em Copa BSB"):
+    for text in ("02001 a 04000", "17001 a 21000", "21001 a 25000"):
         assert text in page.text
+    # Sede aguardando evento e sede de outro evento ficam na página do grupo.
+    for text in ("00001 a 02000", "06001 a 07000", "04001 a 05500"):
+        assert text not in page.text
     assert "12 de 4000 usadas" in page.text
     assert not batch_actions(login("fiscal").get(URL).text)
     assert not batch_actions(login().get(URL).text)
@@ -486,11 +490,14 @@ def test_only_elevated_role_manages_batches_while_editing(login) -> None:
         "/2/desligar",
         "/4/arte",
     } <= actions
-    # Lote de outra sede não tem ações; o de etiquetas usadas só muda de arte.
+    # Lote de outra sede não aparece; o de etiquetas usadas só muda de arte.
     assert not [path for path in actions if path.startswith("/3/")]
     assert "/4/excluir" not in actions
 
-    assert not batch_actions(login("fiscal").get(URL, params={"edit": 1}).text)
+    # O coordenador edita o evento, mas não vê os lotes que não pode ligar.
+    page = login("fiscal").get(URL, params={"edit": 1}).text
+    assert not batch_actions(page)
+    assert "00001 a 02000" not in page
 
 
 def test_batch_read_failure_does_not_block_the_event(

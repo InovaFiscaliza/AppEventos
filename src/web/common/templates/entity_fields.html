@@ -1,191 +1,266 @@
-{# Painéis de entidade e responsáveis, comuns aos formulários que gravam uma entidade #}
-{# (EntityFormData): tagging/tagging_form.html e emissions/emission_form.html. Quem #}
-{# inclui envia form, options.profiles, disabled e, quando houver, entity (a entidade #}
-{# escolhida), responsibles (os já vinculados no evento) e event. entity_required #}
-{# (padrão true) torna a entidade obrigatória; sem ela, nada aqui é obrigatório e o #}
-{# servidor só grava a entidade se houver nome. common/static/js/record-form-<n>.js controla #}
-{# a busca, o perfil e a lista de responsáveis pelos ids destes painéis; data-obrigatoria #}
-{# diz a ele que os responsáveis são exigidos mesmo sem a entidade preenchida. #}
+{# Painel da entidade e de quem a representa no evento, comum aos formulários que gravam #}
+{# uma entidade (EntityFormData): tagging_form, emission_form, issue_form e ute_form.html. #}
+{# Quem inclui envia form, options.profiles, disabled, read_only e, quando houver, entity #}
+{# (a entidade escolhida), responsibles (os já vinculados no evento) e event. #}
+{# entity_required (padrão true) torna a entidade obrigatória; has_responsibles (padrão #}
+{# true), quando falso, tira o contato e os responsáveis, que a UTE não tem. #}
+{# #}
+{# O painel mostra uma etapa por vez (data-etapa), para caber no celular: #}
+{#   fechada    sem entidade; só quando ela é opcional #}
+{#   escolher   entidades do evento, busca e "Cadastrar nova" #}
+{#   escolhida  cartão da entidade reaproveitada #}
+{#   nova       campos de uma entidade ainda não cadastrada #}
+{# Cada parte diz em data-etapas quando aparece; common/static/js/record-form-<n>.js troca #}
+{# a etapa. O servidor já desenha a certa, inclusive quando o formulário volta com erro. #}
+{# Os responsáveis têm as suas: lista, busca e dados (campos da pessoa nova ou corrigida). #}
 {% set entity_required = entity_required | default(true) %}
-{% set required = " required" if entity_required else "" %}
+{% set has_responsibles = has_responsibles | default(true) %}
 {% set responsibles = responsibles | default([], true) %}
+{% if entity %}
+{% set step = "escolhida" %}
+{% elif form.entity_profile_code or form.entity_name or form.entity_document_code or form.responsible_names %}
+{% set step = "nova" %}
+{% else %}
+{% set step = "escolher" if entity_required else "fechada" %}
+{% endif %}
 
-{# Linha da tabela de responsáveis, no mesmo formato que o JS monta (responsibleRow). #}
-{# Leva os inputs hidden responsible_*; responsible_ids vazio é pessoa nova. Já #}
-{# vinculada ao evento (linked) não se remove: o vínculo vale para os outros registros. #}
-{% macro responsible_row(person_id, name, document, foreign, email, phone, linked) -%}
-<tr data-responsavel{% if linked %} data-vinculado{% endif %}>
-    <td>{{ name }}<input type="hidden" name="responsible_ids" value="{{ person_id }}"><input type="hidden" name="responsible_names" value="{{ name }}"></td>
-    <td>{{ document }}{% if foreign %} (passaporte){% endif %}<input type="hidden" name="responsible_document_codes" value="{{ document }}"><input type="hidden" name="responsible_is_foreign" value="{{ '1' if foreign else '0' }}"></td>
-    <td>{{ email }}<input type="hidden" name="responsible_emails" value="{{ email }}"></td>
-    <td>{{ phone }}<input type="hidden" name="responsible_phone_codes" value="{{ phone }}"></td>
-    <td class="teste-acoes-linha">
-        <button type="button" class="teste-editar" aria-label="Editar responsável {{ name }}"
-                title="Editar responsável {{ name }}">✎</button>
-        {%- if linked %}
-        <span class="teste-vinculado" title="Já vinculado à entidade neste evento">vinculado</span>
-        {%- else %}
-        <button type="button" class="teste-remover" aria-label="Remover responsável {{ name }}"
-                title="Remover responsável {{ name }}">×</button>
-        {%- endif %}
-    </td>
-</tr>
+{% macro shown_in(steps, current) -%}
+data-etapas="{{ steps }}"{% if current not in steps.split() %} hidden{% endif %}
 {%- endmacro %}
 
-{# Entidade: reaproveita uma já cadastrada (busca) ou cadastra uma nova. #}
-{# Os contatos ficam no painel de responsáveis: a entidade guarda só quem ela é. #}
+{# CPF e CNPJ com a pontuação; os demais, como gravados. Igual a documentText no JS. #}
+{% macro document_text(code, profile) -%}
+{%- if not code -%}Sem documento
+{%- elif profile == "PF" and code | length == 11 -%}CPF {{ code[:3] }}.{{ code[3:6] }}.{{ code[6:9] }}-{{ code[9:] }}
+{%- elif profile == "PJ" and code | length == 14 -%}CNPJ {{ code[:2] }}.{{ code[2:5] }}.{{ code[5:8] }}/{{ code[8:12] }}-{{ code[12:] }}
+{%- else -%}{{ {"PF": "CPF", "PJ": "CNPJ", "PASSAPORTE": "Passaporte"}.get(profile, "Documento") }} {{ code }}
+{%- endif -%}
+{%- endmacro %}
+
+{# Cartão de um responsável, no mesmo formato que o JS monta (responsibleItem). Leva os #}
+{# inputs hidden responsible_*; responsible_ids vazio é pessoa nova. Já vinculada ao #}
+{# evento (linked) não se remove: o vínculo vale para os outros registros. #}
+{% macro responsible_item(person_id, name, document, foreign, email, phone, linked) -%}
+<li class="entidade-pessoa" data-responsavel{% if linked %} data-vinculado{% endif %}>
+    <div class="entidade-pessoa-dados">
+        <strong>{{ name }}</strong>
+        <span>{{ document_text(document, "PASSAPORTE" if foreign else "PF") }}</span>
+        {% if phone or email %}<span>{{ [phone, email] | select | join(" · ") }}</span>{% endif %}
+        {% if linked %}<span class="entidade-pessoa-vinculo">Já representa a entidade neste evento</span>{% endif %}
+        <input type="hidden" name="responsible_ids" value="{{ person_id }}">
+        <input type="hidden" name="responsible_names" value="{{ name }}">
+        <input type="hidden" name="responsible_document_codes" value="{{ document }}">
+        <input type="hidden" name="responsible_is_foreign" value="{{ '1' if foreign else '0' }}">
+        <input type="hidden" name="responsible_emails" value="{{ email }}">
+        <input type="hidden" name="responsible_phone_codes" value="{{ phone }}">
+    </div>
+    <button type="button" class="teste-editar" aria-label="Editar responsável {{ name }}"
+            title="Editar responsável {{ name }}">✎</button>
+    {% if not linked %}
+    <button type="button" class="teste-remover" aria-label="Remover responsável {{ name }}"
+            title="Remover responsável {{ name }}">×</button>
+    {% endif %}
+</li>
+{%- endmacro %}
+
 {% set entity_values = entity or {
     "profile": form.entity_profile_code, "name": form.entity_name, "document": form.entity_document_code,
 } %}
-<fieldset class="wf-panel teste-entidade"{% if entity_required %} data-obrigatoria{% endif %}{{ disabled }}>
-    <legend>Entidade{% if not entity_required %} <span class="teste-contagem">(opcional)</span>{% endif %}</legend>
-    {# O primeiro elemento após a legenda precisa ser visível: é ele que desce abaixo dela (clear). #}
-    <div class="form-grade">
+<fieldset id="entidade-painel" class="wf-panel entidade-painel" data-etapa="{{ step }}"
+          data-evento="{{ event.ID_EVENTO if event else '' }}"{% if entity_required %} data-obrigatoria{% endif %}{{ disabled }}>
+    <legend>Entidade{% if entity_required %} <span class="obrigatorio">*</span>{% else %} <span class="teste-contagem">(opcional)</span>{% endif %}</legend>
+    <div class="entidade-corpo">
         <input type="hidden" id="entidade-id" name="entity_id" value="{{ entity.id if entity else '' }}">
-        <div class="form-field form-campo-largo equipe-busca">
-            <label for="entidade-busca">Buscar entidade cadastrada</label>
-            <input id="entidade-busca" class="form-control" type="search" autocomplete="off"
-                   placeholder="Nome, CNPJ ou CPF para reaproveitar"
-                   data-url="{{ url_for('lookup_entities') }}" aria-controls="entidade-resultados">
-            <ul id="entidade-resultados" class="equipe-lista teste-resultados"
-                aria-label="Entidades encontradas"></ul>
-            <p id="entidade-status" class="equipe-status" role="status"></p>
+
+        <div class="entidade-parte">
+            {# Sem entidade (opcional): uma linha só, sem campos. #}
+            <div class="entidade-cartao entidade-cartao-vazio" {{ shown_in("fechada", step) }}>
+                <p tabindex="-1" data-foco>Entidade não identificada</p>
+                <div class="acoes teste-entrada">
+                    <button type="button" id="entidade-identificar" class="btn btn-secondary">Identificar entidade</button>
+                </div>
+            </div>
+
+            {# Reaproveitar: as entidades do evento já vêm listadas; a busca procura em todas. #}
+            <div {{ shown_in("escolher", step) }}>
+                <h3 class="entidade-titulo" tabindex="-1" data-foco>Quem é a entidade?</h3>
+                <div class="form-field">
+                    <label for="entidade-busca">Buscar entidade cadastrada</label>
+                    <input id="entidade-busca" class="form-control" type="search" autocomplete="off"
+                           placeholder="Nome, CNPJ ou CPF" data-url="{{ url_for('lookup_entities') }}"
+                           aria-controls="entidade-resultados">
+                </div>
+                <p id="entidade-erro" class="teste-erro" role="alert"></p>
+                <h4 id="entidade-resultados-titulo" class="entidade-subtitulo" hidden></h4>
+                <ul id="entidade-resultados" class="entidade-opcoes" aria-labelledby="entidade-resultados-titulo"></ul>
+                <p id="entidade-status" class="equipe-status" role="status"></p>
+                <div class="acoes entidade-acoes">
+                    <button type="button" id="entidade-cadastrar" class="btn btn-secondary">+ Cadastrar nova entidade</button>
+                    {% if not entity_required %}
+                    <button type="button" class="btn btn-secondary" data-sem-entidade>Deixar sem entidade</button>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="entidade-cartao" {{ shown_in("escolhida", step) }}>
+                <div id="entidade-escolhida" class="entidade-cartao-dados" tabindex="-1" data-foco>
+                    <strong id="entidade-escolhida-nome">{{ entity.name if entity else "" }}</strong>
+                    <span id="entidade-escolhida-documento">{{ document_text(entity.document, entity.profile) if entity else "" }}</span>
+                </div>
+                <div class="acoes teste-entrada">
+                    <button type="button" id="entidade-trocar" class="btn btn-secondary">Trocar entidade</button>
+                    {% if not entity_required %}
+                    <button type="button" class="btn btn-secondary" data-sem-entidade>Deixar sem entidade</button>
+                    {% endif %}
+                </div>
+            </div>
+
+            {# Só na etapa "nova" os campos ficam habilitados e são enviados. #}
+            {% set locked = "" if step == "nova" else " disabled" %}
+            {% set required = " required" if step == "nova" else "" %}
+            <div id="entidade-campos" {{ shown_in("nova", step) }}>
+                <h3 class="entidade-titulo" tabindex="-1" data-foco>Nova entidade</h3>
+                <div class="form-grade entidade-grade">
+                    <fieldset class="teste-opcoes form-campo-largo">
+                        <legend>Perfil <span class="obrigatorio">*</span></legend>
+                        {% for profile in options.profiles %}
+                        <label class="teste-opcao">
+                            <input type="radio" name="entity_profile_code" value="{{ profile.CO_PERFIL }}"{{ required }}
+                                   {%- if entity_values.profile == profile.CO_PERFIL %} checked{% endif %}{{ locked }}>
+                            {{ profile.DE_PERFIL }}
+                        </label>
+                        {% endfor %}
+                    </fieldset>
+                    <div class="form-field">
+                        {# O JS troca o rótulo pelo documento do perfil: CPF, CNPJ ou passaporte. #}
+                        <label for="entidade-documento" id="entidade-documento-rotulo">Documento</label>
+                        <input id="entidade-documento" name="entity_document_code" class="form-control" type="text"
+                               maxlength="20" autocomplete="off" value="{{ entity_values.document }}"{{ locked }}>
+                    </div>
+                    <div class="form-field">
+                        <label for="entidade-nome">Nome / Razão social <span class="obrigatorio">*</span></label>
+                        <input id="entidade-nome" name="entity_name" class="form-control" type="text" autocomplete="off"
+                               maxlength="200"{{ required }} value="{{ entity_values.name }}"{{ locked }}>
+                    </div>
+                    {# O documento digitado já é de uma entidade: o JS oferece usá-la. #}
+                    <div id="entidade-existente" class="entidade-cartao form-campo-largo" role="status" hidden>
+                        <p>Este documento já é de <strong id="entidade-existente-nome"></strong>.</p>
+                        <div class="acoes">
+                            <button type="button" id="entidade-usar-existente" class="btn btn-primary">Usar esta entidade</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="acoes entidade-acoes teste-entrada">
+                    <button type="button" id="entidade-voltar" class="btn btn-secondary">Voltar à busca</button>
+                    {% if not entity_required %}
+                    <button type="button" class="btn btn-secondary" data-sem-entidade>Deixar sem entidade</button>
+                    {% endif %}
+                </div>
+            </div>
         </div>
 
-        <div id="entidade-escolhida" class="form-campo-largo teste-entidade-escolhida acoes"
-             {%- if not entity %} hidden{% endif %}>
-            <span>Usando a entidade já cadastrada <strong id="entidade-escolhida-nome">{{ entity.name if entity else '' }}</strong>.</span>
-            <button type="button" id="entidade-limpar" class="btn btn-secondary">Cadastrar outra entidade</button>
+        {% if has_responsibles %}
+        {# Pessoa física: ela mesma é a responsável (o servidor usa nome e CPF da entidade) e #}
+        {# este bloco substitui o de responsáveis. Já vinculada ao evento, os campos vêm com o #}
+        {# contato gravado, que pode ser corrigido. #}
+        <div id="entidade-contato" class="entidade-parte" hidden>
+            <h3 class="entidade-titulo">Contato</h3>
+            <p class="equipe-status">A própria pessoa é a responsável pela entidade no evento.</p>
+            <p id="entidade-contato-vinculado" class="equipe-status" hidden></p>
+            <div class="form-grade entidade-grade">
+                <div class="form-field">
+                    <label for="entidade-telefone">Telefone</label>
+                    <input id="entidade-telefone" name="own_phone_code" class="form-control" type="tel"
+                           maxlength="30" value="{{ form.own_phone_code }}">
+                </div>
+                <div class="form-field">
+                    <label for="entidade-email">E-mail</label>
+                    <input id="entidade-email" name="own_email" class="form-control" type="email"
+                           maxlength="254" value="{{ form.own_email }}">
+                </div>
+            </div>
         </div>
 
-        {# Com entidade escolhida, os campos ficam desabilitados e não são enviados. #}
-        {% set locked = " disabled" if entity else "" %}
-        <div id="entidade-campos" class="form-grade form-campo-largo teste-entidade-campos">
-            <fieldset class="teste-opcoes form-campo-largo">
-                <legend>Perfil{% if entity_required %} <span class="obrigatorio">*</span>{% endif %}</legend>
-                {% for profile in options.profiles %}
-                <label class="teste-opcao">
-                    <input type="radio" name="entity_profile_code" value="{{ profile.CO_PERFIL }}"{{ required }}
-                           {%- if entity_values.profile == profile.CO_PERFIL %} checked{% endif %}{{ locked }}>
-                    {{ profile.DE_PERFIL }}
-                </label>
+        {# Responsáveis: quem representa a entidade neste evento (TB_RESPONSAVEL_VINCULO). Valem #}
+        {# para todos os registros da entidade no evento. Pessoa cadastrada leva o ID, e nome e #}
+        {# contato corrigidos atualizam o cadastro dela. #}
+        <div id="responsaveis" class="entidade-parte" data-etapa="lista" data-url="{{ url_for('lookup_responsibles') }}"
+             {%- if step not in ("escolhida", "nova") %} hidden{% endif %}>
+            <h3 class="entidade-titulo">Responsáveis pela entidade no evento <span class="obrigatorio">*</span>
+                <span id="responsaveis-contagem" class="teste-contagem"></span></h3>
+            <ul id="responsaveis-lista" class="entidade-pessoas">
+                {# Após erro, os vinculados voltam com o que o fiscal corrigiu (form); os #}
+                {# demais vinculados vêm do banco. #}
+                {% set linked_ids = responsibles | map(attribute="id") | map("string") | list %}
+                {% for person in responsibles if (person.id | string) not in form.responsible_ids %}
+                {{ responsible_item(person.id, person.name, person.document, person.foreign, person.email, person.phone, true) }}
                 {% endfor %}
-            </fieldset>
-            <div class="form-field form-campo-largo">
-                <label for="entidade-nome">Nome / Razão social{% if entity_required %} <span class="obrigatorio">*</span>{% endif %}</label>
-                <input id="entidade-nome" name="entity_name" class="form-control" type="text"
-                       maxlength="200"{{ required }} value="{{ entity_values.name }}"{{ locked }}>
-            </div>
-            <div class="form-field form-campo-largo">
-                {# O JS do formulário troca o rótulo pelo documento do perfil: CPF, CNPJ ou passaporte. #}
-                <label for="entidade-documento" id="entidade-documento-rotulo">Documento</label>
-                <input id="entidade-documento" name="entity_document_code" class="form-control" type="text"
-                       maxlength="20" value="{{ entity_values.document }}"{{ locked }}>
-            </div>
-        </div>
-
-        {# Pessoa física: ela mesma é a responsável (o servidor usa nome e CPF da #}
-        {# entidade), e o painel de responsáveis some. Fica fora de #entidade-campos #}
-        {# para continuar editável com a entidade escolhida na busca. O JS do #}
-        {# formulário mostra o bloco só para PF; já vinculada ao evento, preenche os #}
-        {# campos com o contato gravado, que pode ser corrigido. #}
-        <div id="entidade-contato" class="teste-grade form-campo-largo" hidden>
-            <p class="form-campo-largo equipe-status">A própria pessoa é a responsável pela entidade no evento.</p>
-            <p id="entidade-contato-vinculado" class="form-campo-largo equipe-status" hidden></p>
-            <div class="form-field">
-                <label for="entidade-email">E-mail</label>
-                <input id="entidade-email" name="own_email" class="form-control" type="email"
-                       maxlength="254" value="{{ form.own_email }}">
-            </div>
-            <div class="form-field">
-                <label for="entidade-telefone">Telefone</label>
-                <input id="entidade-telefone" name="own_phone_code" class="form-control" type="tel"
-                       maxlength="30" value="{{ form.own_phone_code }}">
-            </div>
-        </div>
-    </div>
-</fieldset>
-
-{# Responsáveis: quem representa a entidade neste evento (TB_RESPONSAVEL_VINCULO). Valem #}
-{# para todos os registros da entidade no evento. Some para pessoa física (ver acima). #}
-{# Cada linha (macro responsible_row) leva os inputs hidden responsible_*; pessoa #}
-{# cadastrada leva o ID, e nome e contato corrigidos atualizam o cadastro dela. #}
-<fieldset id="responsaveis" class="wf-panel teste-responsaveis"{{ disabled }}
-          data-url="{{ url_for('lookup_responsibles') }}" data-evento="{{ event.ID_EVENTO if event else '' }}">
-    <legend>Responsáveis pela entidade no evento{% if entity_required %} <span class="obrigatorio">*</span>{% endif %}
-        <span id="responsaveis-contagem" class="teste-contagem"></span></legend>
-    {# Busca de pessoa já cadastrada (qualquer evento); depois, duas linhas de #}
-    {# campos, metade cada: nome e documento; e-mail e telefone. Os campos também #}
-    {# servem para corrigir uma linha da tabela (botão ✎). #}
-    <div class="teste-grade teste-entrada">
-        <div class="form-field form-campo-largo equipe-busca">
-            <label for="responsavel-busca">Buscar pessoa cadastrada</label>
-            <input id="responsavel-busca" class="form-control" type="search" autocomplete="off"
-                   placeholder="Nome, CPF ou passaporte para reaproveitar"
-                   data-url="{{ url_for('search_responsibles') }}" aria-controls="responsavel-resultados">
-            <ul id="responsavel-resultados" class="equipe-lista teste-resultados"
-                aria-label="Pessoas encontradas"></ul>
+                {% for name in form.responsible_names %}
+                {% set index = loop.index0 %}
+                {% set person_id = form.responsible_ids[index] if index < form.responsible_ids | length else '' %}
+                {% set document = form.responsible_document_codes[index] if index < form.responsible_document_codes | length else '' %}
+                {% set foreign = form.responsible_is_foreign[index] if index < form.responsible_is_foreign | length else '0' %}
+                {% set phone = form.responsible_phone_codes[index] if index < form.responsible_phone_codes | length else '' %}
+                {% set email = form.responsible_emails[index] if index < form.responsible_emails | length else '' %}
+                {{ responsible_item(person_id, name, document, foreign == "1", email, phone, person_id in linked_ids) }}
+                {% endfor %}
+            </ul>
             <p id="responsavel-status" class="equipe-status" role="status"></p>
-        </div>
-        <div class="form-field">
-            <label for="responsavel-nome">Nome</label>
-            <input id="responsavel-nome" class="form-control" type="text" maxlength="200" autocomplete="off">
-        </div>
-        <div class="form-field">
-            {# A caixa fica na linha do rótulo, para o campo alinhar com o nome. #}
-            {# Sem name: o JS do formulário grava a escolha em responsible_is_foreign. #}
-            <div class="teste-rotulo-opcao">
-                <label for="responsavel-documento">CPF/Passaporte</label>
-                <label class="teste-opcao">
-                    <input id="responsavel-estrangeiro" type="checkbox">
-                    Passaporte
-                </label>
-            </div>
-            <input id="responsavel-documento" class="form-control" type="text" maxlength="20"
-                   autocomplete="off" placeholder="CPF, só números">
-        </div>
-        <div class="form-field">
-            <label for="responsavel-email">E-mail</label>
-            <input id="responsavel-email" class="form-control" type="email" maxlength="254">
-        </div>
-        <div class="form-field">
-            <label for="responsavel-telefone">Telefone</label>
-            <input id="responsavel-telefone" class="form-control" type="tel" maxlength="30">
-        </div>
-        <div class="form-campo-largo teste-linha-direita acoes">
             <p id="responsavel-erro" class="teste-erro" role="alert"></p>
-            <button type="button" id="responsavel-cancelar" class="btn btn-secondary" hidden>Cancelar alteração</button>
-            <button type="button" id="responsavel-adicionar" class="btn btn-secondary">Adicionar responsável</button>
-        </div>
-    </div>
 
-    <table class="teste-emissoes">
-        <thead>
-            <tr>
-                <th scope="col">Nome</th>
-                <th scope="col">CPF/Passaporte</th>
-                <th scope="col">E-mail</th>
-                <th scope="col">Telefone</th>
-                <th scope="col"><span class="sr-only">Ações</span></th>
-            </tr>
-        </thead>
-        <tbody id="responsaveis-lista">
-            <tr class="teste-emissoes-vazio"><td colspan="5">Nenhum responsável informado.</td></tr>
-            {# Após erro, os vinculados voltam com o que o fiscal corrigiu (form); os #}
-            {# demais vinculados vêm do banco. #}
-            {% set linked_ids = responsibles | map(attribute="id") | map("string") | list %}
-            {% for person in responsibles if (person.id | string) not in form.responsible_ids %}
-            {{ responsible_row(person.id, person.name, person.document, person.foreign, person.email, person.phone, true) }}
-            {% endfor %}
-            {% for name in form.responsible_names %}
-            {% set index = loop.index0 %}
-            {% set person_id = form.responsible_ids[index] if index < form.responsible_ids | length else '' %}
-            {% set document = form.responsible_document_codes[index] if index < form.responsible_document_codes | length else '' %}
-            {% set foreign = form.responsible_is_foreign[index] if index < form.responsible_is_foreign | length else '0' %}
-            {% set phone = form.responsible_phone_codes[index] if index < form.responsible_phone_codes | length else '' %}
-            {% set email = form.responsible_emails[index] if index < form.responsible_emails | length else '' %}
-            {{ responsible_row(person_id, name, document, foreign == "1", email, phone, person_id in linked_ids) }}
-            {% endfor %}
-        </tbody>
-    </table>
+            <div class="acoes entidade-acoes teste-entrada" {{ shown_in("lista", "lista") }}>
+                <button type="button" id="responsavel-novo" class="btn btn-secondary">+ Adicionar responsável</button>
+            </div>
+
+            {# Reaproveitar uma pessoa já cadastrada, de qualquer evento. #}
+            <div class="entidade-caixa teste-entrada" {{ shown_in("busca", "lista") }}>
+                <div class="form-field">
+                    <label for="responsavel-busca">Buscar pessoa cadastrada</label>
+                    <input id="responsavel-busca" class="form-control" type="search" autocomplete="off"
+                           placeholder="Nome, CPF ou passaporte" data-url="{{ url_for('search_responsibles') }}"
+                           aria-controls="responsavel-resultados">
+                </div>
+                <ul id="responsavel-resultados" class="entidade-opcoes" aria-label="Pessoas encontradas"></ul>
+                <div class="acoes entidade-acoes">
+                    <button type="button" id="responsavel-cadastrar" class="btn btn-secondary">+ Cadastrar pessoa nova</button>
+                    <button type="button" id="responsavel-fechar" class="btn btn-secondary" hidden>Cancelar</button>
+                </div>
+            </div>
+
+            {# Pessoa nova, ou a correção de um cartão (✎). Sem name: o JS leva os valores ao cartão. #}
+            <div class="entidade-caixa teste-entrada" {{ shown_in("dados", "lista") }}>
+                <div class="form-grade entidade-grade">
+                    <div class="form-field">
+                        <label for="responsavel-nome">Nome <span class="obrigatorio">*</span></label>
+                        <input id="responsavel-nome" class="form-control" type="text" maxlength="200" autocomplete="off">
+                    </div>
+                    <div class="form-field">
+                        {# A caixa fica na linha do rótulo, para o campo alinhar com o nome. #}
+                        <div class="teste-rotulo-opcao">
+                            <label for="responsavel-documento">CPF/Passaporte <span class="obrigatorio">*</span></label>
+                            <label class="teste-opcao">
+                                <input id="responsavel-estrangeiro" type="checkbox">
+                                Passaporte
+                            </label>
+                        </div>
+                        <input id="responsavel-documento" class="form-control" type="text" maxlength="20"
+                               inputmode="numeric" autocomplete="off" placeholder="CPF, só números">
+                    </div>
+                    <div class="form-field">
+                        <label for="responsavel-telefone">Telefone</label>
+                        <input id="responsavel-telefone" class="form-control" type="tel" maxlength="30">
+                    </div>
+                    <div class="form-field">
+                        <label for="responsavel-email">E-mail</label>
+                        <input id="responsavel-email" class="form-control" type="email" maxlength="254">
+                    </div>
+                </div>
+                <div class="acoes entidade-acoes">
+                    <button type="button" id="responsavel-adicionar" class="btn btn-primary">Adicionar</button>
+                    <button type="button" id="responsavel-cancelar" class="btn btn-secondary">Cancelar</button>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
 </fieldset>

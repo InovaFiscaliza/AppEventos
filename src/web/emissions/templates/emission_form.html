@@ -2,12 +2,12 @@
 {# emissions/emission_query_detail.html. Mesmo contrato de tagging/tagging_form.html: quem #}
 {# inclui define mode ("cadastro" ou "consulta"), form_action e read_only, além de form, #}
 {# opened_at, error, event, team, options, chosen_fiscais, entity e responsibles (estes dois, #}
-{# dos painéis de common/entity_fields.html). Os nomes dos campos são os de EmissionFormData #}
+{# do painel de common/entity_fields.html). Os nomes dos campos são os de EmissionFormData #}
 {# (src/modules/emissions/models.py). Anexos: attachment_rules (limites), attachments #}
 {# (gravados, só na consulta, com emission_id) e lost_uploads (arquivos escolhidos antes de #}
 {# um erro, que o navegador não devolve). Fiscais, entidade, responsáveis, frequências e #}
 {# anexos funcionam com common/static/js/record-form-<n>.js; o município pelo ponto, com #}
-{# emissions/static/js/emission-form-<n>.js. #}
+{# common/static/js/municipality-<n>.js. #}
 {% set disabled = " disabled" if read_only else "" %}
 {# data-registro: artigo e nome do registro nas mensagens do JS comum. #}
 <form id="formulario-emissao" method="post" action="{{ form_action }}" enctype="multipart/form-data"
@@ -21,8 +21,8 @@
     {# com o local, fiscais com os detalhes, entidade com os responsáveis. Sem espaço, #}
     {# empilham na mesma ordem. #}
     <div class="teste-linha">
-        {# A descrição cresce até a altura do painel de local (emissao-identificacao). #}
-        <fieldset class="wf-panel emissao-identificacao"{{ disabled }}>
+        {# A descrição cresce até a altura do painel de local (registro-identificacao). #}
+        <fieldset class="wf-panel registro-identificacao"{{ disabled }}>
             <legend>Identificação</legend>
             <div class="form-grade">
                 {# DH_EMISSAO: quando a emissão foi observada, não quando foi cadastrada. Num #}
@@ -41,7 +41,7 @@
                     <input type="hidden" name="opened_at" value="{{ opened_at.isoformat() }}">
                 </div>
                 {# TX_OBSERVACAO. #}
-                <div class="form-field form-campo-largo emissao-descricao-campo">
+                <div class="form-field form-campo-largo registro-descricao-campo">
                     <label for="emissao-descricao">Descrição</label>
                     <textarea id="emissao-descricao" name="notes" class="form-control" rows="5"
                               placeholder="O que foi observado">{{ form.notes }}</textarea>
@@ -186,11 +186,11 @@
                         </select>
                     </div>
                 </div>
-                {# CO_UTE: autorização de Uso Temporário do Espectro, quando houver. #}
+                {# ID_UTE: autorização apresentada para a emissão, quando houver. #}
                 <div class="form-field">
-                    <label for="emissao-ute">UTE</label>
-                    <input id="emissao-ute" name="ute_code" class="form-control" type="text"
-                           maxlength="30" placeholder="Ex.: 1234-AB" value="{{ form.ute_code }}">
+                    {% with field_id = "emissao-ute", empty_text = "Nenhuma" %}
+                    {% include "utes/ute_field.html" %}
+                    {% endwith %}
                 </div>
                 {# CO_SITUACAO: TB_SITUACAO (Pendente, Relatada). #}
                 <div class="form-field">
@@ -211,7 +211,7 @@
         </fieldset>
     </div>
 
-    {# Entidade (ID_ENTIDADE) e responsáveis: os painéis da etiquetagem, aqui opcionais. A #}
+    {# Entidade (ID_ENTIDADE) e responsáveis: o painel da etiquetagem, aqui opcional. A #}
     {# entidade é quem emite, quando se sabe, mesmo sem teste de etiquetagem. #}
     <div class="teste-linha">
         {% set entity_required = false %}
@@ -355,5 +355,5 @@
     {% endif %}
 </form>
 {% include "layout/map_picker.html" %}
-<script src="{{ url_for('common_static', path='js/record-form-2.js') }}" defer></script>
-<script src="{{ url_for('emissions_static', path='js/emission-form-1.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/record-form-4.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/municipality-1.js') }}" defer></script>

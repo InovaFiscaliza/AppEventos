@@ -20,6 +20,7 @@ import uvicorn
 from conftest import IDENTITY
 from PIL import Image
 from playwright.sync_api import Browser, Page, expect
+from test_ute import ute_row
 
 from src.main import app
 from src.modules.common.models import EmittedFrequency, Entity, Responsible
@@ -31,20 +32,32 @@ from src.modules.events.models import EventGroup
 from src.modules.fiscais.fiscal_directory import FiscalDirectory
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.fiscais.models import Fiscal
+from src.modules.issues.issue_handler import IssueHandler
+from src.modules.issues.models import IssueFiscal
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
 from src.modules.tagging.models import LabelBatch, TaggingFiscal, TaggingLabel
 from src.modules.tagging.tagging_handler import TaggingHandler
+from src.modules.tickets.ticket_handler import TicketHandler
+from src.modules.utes.models import UteFrequency
+from src.modules.utes.ute_handler import UteHandler
 from src.utils.efiscaliza_api import InspectionAction
 from src.web.events import router as events_router
 
 FISCAL_ID = 42
+TICKET_TEAM = [
+    {"ID_FISCAL": 7, "NO_FISCAL": "Daniel"},
+    {"ID_FISCAL": FISCAL_ID, "NO_FISCAL": "Eric"},
+]
 # Linhas devolvidas por cada método list_* do TaggingHandler.
 TAGGING_OPTIONS = {
     "list_profiles": [
         {"CO_PERFIL": "PJ", "DE_PERFIL": "Pessoa Jurídica"},
         {"CO_PERFIL": "PF", "DE_PERFIL": "Pessoa Física"},
     ],
-    "list_licenses": [{"CO_LICENCA": "OUTORGADO", "DE_LICENCA": "Outorgado"}],
+    "list_licenses": [
+        {"CO_LICENCA": "OUTORGADO", "DE_LICENCA": "Outorgado"},
+        {"CO_LICENCA": "UTE", "DE_LICENCA": "UTE"},
+    ],
     "list_permissions": [
         {"CO_PERMISSAO": "TODOS", "DE_PERMISSAO": "Permitido em todos"},
         {"CO_PERMISSAO": "NAO_PERMITIDO", "DE_PERMISSAO": "Não permitido"},
@@ -111,6 +124,7 @@ def page(browser: Browser, server_url: str) -> Iterator[Page]:
     # CDN (Leaflet) e afins ficam de fora: o teste não depende da rede.
     context.route(re.compile(r"^(?!http://127\.0\.0\.1:)"), lambda route: route.abort())
     tab = context.new_page()
+    tab.set_default_timeout(5000)
     errors: list = []
     tab.on("pageerror", errors.append)
     yield tab
@@ -140,6 +154,7 @@ def tagging(monkeypatch: pytest.MonkeyPatch, sign_in) -> list:
         "list_team",
         lambda self, event_id: [{"ID_FISCAL": FISCAL_ID, "NO_FISCAL": "Eric"}],
     )
+    monkeypatch.setattr(UteHandler, "list_utes", lambda *_: [ute_row()])
     for method, rows in TAGGING_OPTIONS.items():
         monkeypatch.setattr(TaggingHandler, method, lambda self, rows=rows: rows)
     monkeypatch.setattr(
@@ -156,6 +171,10 @@ def tagging(monkeypatch: pytest.MonkeyPatch, sign_in) -> list:
     monkeypatch.setattr(
         TaggingHandler, "get_entity_by_document", lambda self, profile, document: None
     )
+    monkeypatch.setattr(
+        TaggingHandler, "list_event_entities", lambda self, event_id: []
+    )
+    monkeypatch.setattr(TaggingHandler, "find_entities", lambda self, term: [])
     records: list = []
 
     def insert(self, test):
@@ -179,10 +198,14 @@ def test_tagging_form_sends_complete_test(page: Page, tagging: list) -> None:
     page.goto("/cadastro/teste-e-etiquetagem")
 
     page.fill("#teste-local", "Cabine 01")
+    # O nome buscado sem resultado já vem preenchido no cadastro da entidade nova.
+    page.fill("#entidade-busca", "Rádio Teste Ltda")
+    page.get_by_role("button", name="Cadastrar nova entidade").click()
+    expect(page.locator("#entidade-nome")).to_have_value("Rádio Teste Ltda")
     page.get_by_label("Pessoa Jurídica").check()
-    page.fill("#entidade-nome", "Rádio Teste Ltda")
     page.fill("#entidade-documento", "11.222.333/0001-81")
 
+    page.get_by_role("button", name="Cadastrar pessoa nova").click()
     page.fill("#responsavel-nome", "João da Silva")
     page.fill("#responsavel-documento", "529.982.247-25")
     page.fill("#responsavel-email", "joao@example.test")
@@ -191,7 +214,10 @@ def test_tagging_form_sends_complete_test(page: Page, tagging: list) -> None:
 
     page.select_option("#tipo-equipamento", "RADIO")
     page.fill("#quantidade-equipamento", "2")
-    page.get_by_label("Outorgado").check()
+    # O campo da UTE só existe para a licença UTE.
+    expect(page.locator("#licenca-ute")).to_be_hidden()
+    page.locator('input[name="license_code"][value="UTE"]').check()
+    page.select_option("#licenca-ute", "9")
     page.get_by_label("Sim", exact=True).check()
     page.fill("#homologacao-numero", "01234-20-01234")
     page.get_by_label("Permitido em todos").check()
@@ -227,9 +253,10 @@ def test_tagging_form_sends_complete_test(page: Page, tagging: list) -> None:
         test.is_equipment_approved,
         test.approval_number,
         test.license_code,
+        test.ute_id,
         test.permission_code,
         test.notes,
-    ) == ("RADIO", 2, True, "01234-20-01234", "OUTORGADO", "TODOS", "Rádio reserva")
+    ) == ("RADIO", 2, True, "01234-20-01234", "UTE", 9, "TODOS", "Rádio reserva")
     assert test.labels == (TaggingLabel("00001", 1), TaggingLabel("00002", 1))
     assert test.frequencies == (
         EmittedFrequency(Decimal("433.9251234"), Decimal("12.5"), 1),
@@ -295,6 +322,11 @@ def emission(monkeypatch: pytest.MonkeyPatch, sign_in) -> list:
     # A busca de entidades e de responsáveis usa as rotas da etiquetagem.
     monkeypatch.setattr(TaggingHandler, "find_entities", lambda self, term: [GLOBO])
     monkeypatch.setattr(
+        TaggingHandler,
+        "list_event_entities",
+        lambda self, event_id: [{**GLOBO, "QT_RESPONSAVEIS": 1}],
+    )
+    monkeypatch.setattr(
         TaggingHandler, "list_responsibles", lambda self, event_id, entity_id: []
     )
     monkeypatch.setattr(
@@ -314,9 +346,10 @@ def emission(monkeypatch: pytest.MonkeyPatch, sign_in) -> list:
             "state": "RJ",
         },
     )
+    monkeypatch.setattr(UteHandler, "list_utes", lambda *_: [])
     records: list = []
 
-    def insert(self, emission):
+    def insert(self, emission, author_id):
         records.append(emission)
         return 7, None if emission.entity is None else 3
 
@@ -387,7 +420,9 @@ def test_emission_form_uses_found_entity(page: Page, emission: list) -> None:
     page.goto("/cadastro/emissao-suspeita")
 
     fill_emission(page)
+    page.get_by_role("button", name="Identificar entidade").click()
     page.fill("#entidade-busca", "Globo")
+    expect(page.locator("#entidade-resultados-titulo")).to_have_text("Encontradas")
     page.get_by_role("button", name="Usar Globo Comunicação").click()
     expect(page.locator("#entidade-escolhida")).to_contain_text("Globo Comunicação")
 
@@ -397,8 +432,13 @@ def test_emission_form_uses_found_entity(page: Page, emission: list) -> None:
     )
     assert emission == []
 
+    # Dados digitados e não incluídos não se perdem em silêncio.
+    page.get_by_role("button", name="Cadastrar pessoa nova").click()
     page.fill("#responsavel-nome", "João da Silva")
     page.fill("#responsavel-documento", "529.982.247-25")
+    page.get_by_role("button", name="Salvar emissão").click()
+    expect(page.locator("#responsavel-erro")).to_contain_text('Toque em "Adicionar"')
+    assert emission == []
     page.click("#responsavel-adicionar")
     page.get_by_role("button", name="Salvar emissão").click()
     expect(page.get_by_text("Emissão cadastrada")).to_be_visible()
@@ -406,6 +446,75 @@ def test_emission_form_uses_found_entity(page: Page, emission: list) -> None:
     (saved,) = emission
     assert saved.entity.id == 3
     assert saved.responsibles == (Responsible("João da Silva", "52998224725"),)
+
+
+CARLOS = {
+    "ID_RESPONSAVEL": 10,
+    "NO_RESPONSAVEL": "Carlos",
+    "CO_DOCUMENTO": "52998224725",
+    "IC_ESTRANGEIRO": 0,
+    "CO_TELEFONE": "21 99999-0000",
+    "ED_EMAIL": None,
+}
+
+
+def test_event_entity_is_reused_with_one_tap(
+    page: Page, emission: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No celular, um toque na entidade do evento traz também os responsáveis dela."""
+    for handler in (TaggingHandler, EmissionHandler):
+        monkeypatch.setattr(handler, "list_responsibles", lambda *_: [CARLOS])
+    monkeypatch.setattr(EmissionHandler, "get_responsible", lambda *_: CARLOS)
+    page.set_viewport_size({"width": 360, "height": 740})
+    choose_work_event(page, 5)
+    page.goto("/cadastro/emissao-suspeita")
+
+    fill_emission(page)
+    page.get_by_role("button", name="Identificar entidade").click()
+    page.get_by_role("button", name="Usar Globo Comunicação").click()
+    expect(page.locator("#responsaveis-lista")).to_contain_text("Carlos")
+    panel = page.locator("#entidade-painel")
+    assert panel.evaluate("panel => panel.scrollWidth <= panel.clientWidth")
+    page.get_by_role("button", name="Salvar emissão").click()
+    expect(page.get_by_text("Emissão cadastrada")).to_be_visible()
+
+    (saved,) = emission
+    assert saved.entity.id == 3
+    assert [person.id for person in saved.responsibles] == [10]
+
+
+def test_entity_can_be_left_out_again(page: Page, emission: list) -> None:
+    """Desistir da entidade recolhe o painel e a emissão vai sem ela."""
+    choose_work_event(page, 5)
+    page.goto("/cadastro/emissao-suspeita")
+
+    fill_emission(page)
+    page.get_by_role("button", name="Identificar entidade").click()
+    page.get_by_role("button", name="Usar Globo Comunicação").click()
+    page.get_by_role("button", name="Deixar sem entidade").click()
+    expect(page.get_by_text("Entidade não identificada")).to_be_visible()
+    page.get_by_role("button", name="Salvar emissão").click()
+    expect(page.get_by_text("Emissão cadastrada")).to_be_visible()
+
+    assert emission[0].entity is None and emission[0].responsibles == ()
+
+
+def test_known_document_offers_the_entity(page: Page, emission: list) -> None:
+    """O CNPJ já cadastrado oferece a entidade, sem esperar a recusa ao salvar."""
+    choose_work_event(page, 5)
+    page.goto("/cadastro/emissao-suspeita")
+
+    page.get_by_role("button", name="Identificar entidade").click()
+    page.get_by_role("button", name="Cadastrar nova entidade").click()
+    page.get_by_label("Pessoa Jurídica").check()
+    page.fill("#entidade-documento", "27.865.757/0001-02")
+    page.locator("#entidade-documento").press("Tab")
+    page.get_by_role("button", name="Usar esta entidade").click()
+
+    expect(page.locator("#entidade-escolhida")).to_contain_text(
+        "CNPJ 27.865.757/0001-02"
+    )
+    expect(page.locator("#entidade-id")).to_have_value("3")
 
 
 def test_chosen_attachments_show_preview(page: Page, emission: list) -> None:
@@ -437,6 +546,80 @@ def test_chosen_attachments_show_preview(page: Page, emission: list) -> None:
     expect(image).to_have_attribute("src", re.compile("^blob:"))
     assert image.evaluate("img => img.decode().then(() => img.naturalWidth)") == 300
     expect(items.nth(1).locator(".anexo-miniatura")).to_have_text("PDF")
+
+
+# --- Incidente ---
+
+
+def test_issue_form_sends_issue(
+    page: Page, emission: list, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """O incidente leva o município do ponto, a entidade do evento, a emissão e o anexo.
+
+    Usa a equipe, os municípios e a entidade do fixture da emissão, que as telas
+    têm em comum.
+    """
+    records: list = []
+    monkeypatch.setattr("src.infra.file_store.ATTACHMENTS_DIR", tmp_path)
+    options = {
+        "list_types": [{"CO_TIPO_INCIDENTE": "BSR", "DE_TIPO_INCIDENTE": "Bloqueador"}],
+        "list_statuses": EMISSION_OPTIONS["list_statuses"],
+        "list_profiles": EMISSION_OPTIONS["list_profiles"],
+        "list_application_types": EMISSION_OPTIONS["list_application_types"],
+    }
+    for method, rows in options.items():
+        monkeypatch.setattr(IssueHandler, method, lambda self, rows=rows: rows)
+    for method in ("list_municipalities", "get_entity"):
+        monkeypatch.setattr(IssueHandler, method, getattr(EmissionHandler, method))
+    monkeypatch.setattr(
+        IssueHandler,
+        "insert_issue",
+        lambda self, issue, author_id: records.append(issue) or 7,
+    )
+    # A busca usa as rotas da etiquetagem; a gravação, o handler do incidente.
+    monkeypatch.setattr(TaggingHandler, "list_responsibles", lambda *_: [CARLOS])
+    monkeypatch.setattr(IssueHandler, "list_responsibles", lambda *_: [CARLOS])
+    monkeypatch.setattr(IssueHandler, "get_responsible", lambda *_: CARLOS)
+    choose_work_event(page, 5)
+    page.goto("/cadastro/incidente")
+
+    page.get_by_label("Descrição").fill("Bloqueador perto do palco")
+    page.get_by_label("Latitude").fill("-22.912167")
+    page.get_by_label("Longitude").fill("-43.230182")
+    page.get_by_label("Longitude").press("Tab")
+    expect(page.locator("#incidente-municipio")).to_have_value("3304557")
+    page.get_by_label("Local/Referência").fill("Portão 3")
+    page.click("#fiscal-nome")
+    page.get_by_role("button", name="Adicionar Daniel").click()
+    page.get_by_label("Tipo de incidente").select_option("BSR")
+    page.get_by_label("Situação").select_option("PENDENTE")
+
+    page.get_by_role("button", name="Identificar entidade").click()
+    page.get_by_role("button", name="Usar Globo Comunicação").click()
+    expect(page.locator("#responsaveis-lista")).to_contain_text("Carlos")
+
+    page.fill("#emissao-frequencia", "433.92")
+    page.fill("#emissao-largura", "12,5")
+    page.select_option("#emissao-tipo-aplicacao", "1")
+    page.click("#emissao-adicionar")
+    expect(page.locator("#emissoes-contagem")).to_have_text("1 frequência")
+    page.set_input_files(
+        "#anexos-arquivos",
+        [{"name": "laudo.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.7 x"}],
+    )
+    page.get_by_role("button", name="Salvar incidente").click()
+    expect(page.get_by_text("Incidente cadastrado")).to_be_visible()
+
+    (issue,) = records
+    assert (issue.type_code, issue.status_code) == ("BSR", "PENDENTE")
+    assert (issue.municipality_ibge_code, issue.location) == (3304557, "Portão 3")
+    assert issue.fiscais == (IssueFiscal(7), IssueFiscal(FISCAL_ID))
+    assert issue.entity.id == 3
+    assert [person.id for person in issue.responsibles] == [10]
+    assert issue.frequencies == (
+        EmittedFrequency(Decimal("433.92"), Decimal("12.5"), 1),
+    )
+    assert [item.file_name for item in issue.attachments] == ["laudo.pdf"]
 
 
 # --- Cadastro de evento ---
@@ -771,3 +954,132 @@ def test_fiscal_roles_dialog_shows_checkboxes(
 
     page.locator("#fiscal-perfis").get_by_text("Administrador", exact=True).click()
     expect(admin).to_be_checked()
+
+
+# --- UTE ---
+
+
+@pytest.fixture
+def utes(monkeypatch: pytest.MonkeyPatch, sign_in) -> list:
+    """Fiscal no evento 5, com o cadastro de UTE sem banco; devolve o gravado."""
+    event = {"ID_EVENTO": 5, "NO_EVENTO": "Carnaval", "ID_GRUPO_EVENTO": None}
+    place = {"CO_MUNICIPIO_IBGE": 3304557, "NO_MUNICIPIO": "Rio", "SG_UF": "RJ"}
+    records: list = []
+    monkeypatch.setattr(EventHandler, "get_event", lambda *_: event)
+    monkeypatch.setattr(
+        UteHandler, "list_profiles", lambda _: TAGGING_OPTIONS["list_profiles"]
+    )
+    monkeypatch.setattr(UteHandler, "list_municipalities", lambda *_: [place])
+    monkeypatch.setattr(UteHandler, "list_state_municipalities", lambda *_: [place])
+    monkeypatch.setattr(UteHandler, "get_entity_by_document", lambda *_: None)
+    monkeypatch.setattr(UteHandler, "get_entity", lambda *_: GLOBO)
+    monkeypatch.setattr(TaggingHandler, "find_entities", lambda *_: [GLOBO])
+    monkeypatch.setattr(TaggingHandler, "list_event_entities", lambda *_: [])
+    monkeypatch.setattr(UteHandler, "list_utes", lambda *_: [])
+    monkeypatch.setattr(
+        UteHandler, "insert_ute", lambda _, ute, author_id: records.append(ute) or 9
+    )
+    sign_in("fiscal", {5: False}, [event], FISCAL_ID)
+    return records
+
+
+def add_frequency(page: Page, frequency: str, bandwidth: str) -> None:
+    """Inclui uma frequência na estação aberta."""
+    page.get_by_label("Frequência (MHz)").fill(frequency)
+    page.get_by_label("Largura de banda (kHz)").fill(bandwidth)
+    page.get_by_role("button", name="Adicionar frequência").click()
+
+
+def test_ute_form_adds_and_removes_stations(page: Page, utes: list) -> None:
+    """A estação e a frequência adicionadas são gravadas; as removidas, não."""
+    choose_work_event(page, 5)
+    page.goto("/cadastro/ute")
+
+    page.locator("#entidade-cadastrar").click()
+    page.get_by_label("Pessoa Jurídica").check()
+    page.locator("#entidade-documento").fill("46.077.354/0001-35")
+    page.locator("#entidade-nome").fill("Vtx Digital")
+    page.locator("#ute-inicio").fill("2026-01-28")
+    page.locator("#ute-fim").fill("2026-02-25")
+    page.get_by_role("button", name="Adicionar estação").click()
+    page.get_by_role("button", name="Adicionar estação").click()
+    page.get_by_role("button", name="Remover estação 1").click()
+    page.get_by_role("button", name="Remover estação 2").click()
+    # Sobrou a terceira, com o número sugerido.
+    expect(page.get_by_label("Número da estação")).to_have_value("3")
+    page.get_by_label("Local/Referência").fill("Sambódromo")
+    page.get_by_label("Município").select_option("Rio/RJ")
+    page.get_by_role("button", name="Gravar UTE").click()
+    expect(page.locator("[data-estacao-erro]")).to_contain_text("ao menos uma")
+    add_frequency(page, "467.15", "12,5")
+    add_frequency(page, "999", "12,5")
+    add_frequency(page, "457.15", "12,5")
+    page.get_by_role("button", name="Remover frequência 999 MHz").click()
+    page.get_by_role("button", name="Gravar UTE").click()
+    page.wait_for_url("**/consulta/ute/9")
+
+    ((station,),) = [ute.stations for ute in utes]
+    assert (station.number, station.municipality_ibge_code) == (3, 3304557)
+    assert station.frequencies == (
+        UteFrequency(Decimal("467.15"), Decimal("12.5")),
+        UteFrequency(Decimal("457.15"), Decimal("12.5")),
+    )
+
+
+def test_ute_form_offers_the_registered_entity(page: Page, utes: list) -> None:
+    """O documento já cadastrado barra o envio até a pessoa usar a entidade."""
+    choose_work_event(page, 5)
+    page.goto("/cadastro/ute")
+
+    page.locator("#entidade-cadastrar").click()
+    page.get_by_label("Pessoa Jurídica").check()
+    page.locator("#entidade-documento").fill(GLOBO["CO_DOCUMENTO"])
+    page.locator("#entidade-nome").fill("Outro nome")
+    page.locator("#ute-inicio").fill("2026-01-28")
+    page.locator("#ute-fim").fill("2026-02-25")
+    add_frequency(page, "467.15", "12,5")
+    expect(page.locator("#entidade-existente")).to_be_visible()
+    page.get_by_role("button", name="Gravar UTE").click()
+    page.get_by_role("button", name="Usar esta entidade").click()
+    page.get_by_role("button", name="Gravar UTE").click()
+    page.wait_for_url("**/consulta/ute/9")
+
+    assert [ute.entity.id for ute in utes] == [GLOBO["ID_ENTIDADE"]]
+
+
+# --- Tickets ---
+
+
+def test_ticket_form_shows_checked_fiscal(
+    page: Page, monkeypatch: pytest.MonkeyPatch, sign_in
+) -> None:
+    """As caixas do ticket aparecem marcadas ou não, apesar do tema, e são enviadas."""
+    opened: list = []
+    domains = {"priorities": {"MEDIA": "Média"}, "record_statuses": {}}
+    domains |= {"identifications": {}, "issue_types": {}}
+    records = {"emissions": [], "issues": []}
+    monkeypatch.setattr(EventHandler, "list_team", lambda *_: TICKET_TEAM)
+    monkeypatch.setattr(TicketHandler, "list_domains", lambda _: domains)
+    monkeypatch.setattr(TicketHandler, "list_records", lambda *_: records)
+    monkeypatch.setattr(TicketHandler, "get_ticket", lambda *_: None)
+    monkeypatch.setattr(
+        TicketHandler,
+        "open_ticket",
+        lambda _, ticket, author_id, automatic: opened.append(ticket) or 1,
+    )
+    sign_in(
+        "fiscal", {5: False}, [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}], FISCAL_ID
+    )
+    choose_work_event(page, 5)
+    page.goto("/tickets/novo")
+
+    expect(page.get_by_label("Eric")).to_be_checked()
+    daniel = page.get_by_label("Daniel")
+    expect(daniel).not_to_be_checked()
+    assert daniel.evaluate("box => getComputedStyle(box).appearance") == "auto"
+
+    daniel.check()
+    page.get_by_label("Descrição").fill("Ruído no palco")
+    page.get_by_role("button", name="Abrir ticket").click()
+    page.wait_for_url("**/tickets/1")
+    assert [item.fiscal_id for item in opened[0].fiscais] == [7, FISCAL_ID]

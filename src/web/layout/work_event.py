@@ -43,3 +43,17 @@ def work_event_context(events: list[DbRow] | None, event_id: int | None) -> dict
         (event for event in events if event["ID_EVENTO"] == event_id), None
     )
     return {"work_event": work_event, "work_events": events}
+
+
+def can_coordinate(request: Request, event_id: int) -> bool:
+    """Indica se o usuário decide pelo evento, como encerrar tickets.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal.
+        event_id (int): Evento de trabalho.
+
+    Returns:
+        bool: True para o coordenador do evento ou no modo elevado.
+    """
+    permissions = UserSession().fetch_permissions(request)
+    return permissions is not None and permissions.can_edit(event_id)

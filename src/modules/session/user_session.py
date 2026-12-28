@@ -29,6 +29,8 @@ class UserSession:
     def sync(self, request: Request) -> None:
         """Vincula a sessão ao fiscal identificado no cabeçalho da requisição.
 
+        Só grava na sessão quando a identidade ou o perfil mudam.
+
         Args:
             request (Request): Requisição encaminhada pelo NGINX.
 
@@ -56,11 +58,18 @@ class UserSession:
             request.session.get("fiscal_id") != fiscal_id
         ):
             request.session.clear()
-        request.session["identity"] = profile["email"]
-        request.session["fiscal_id"] = fiscal_id
-        request.session["anatel_profile"] = {
-            field: profile[field] for field in ("name", "job_title", "department")
+        current = {
+            "identity": profile["email"],
+            "fiscal_id": fiscal_id,
+            "anatel_profile": {
+                field: profile[field] for field in ("name", "job_title", "department")
+            },
         }
+        # Gravar na sessão reenvia o cookie inteiro. Sem mudança, uma consulta em
+        # segundo plano (prévia, busca) que terminasse depois de um cadastro
+        # devolveria o cookie antigo e apagaria o aviso de sucesso.
+        if any(request.session.get(key) != value for key, value in current.items()):
+            request.session.update(current)
 
     def fetch_permissions(self, request: Request) -> EventPermissions | None:
         """Coleta: consulta a autorização do fiscal da sessão, uma vez por requisição.

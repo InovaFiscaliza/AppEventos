@@ -1,7 +1,7 @@
 {# Formulário de teste e etiquetagem, compartilhado por tagging/tagging_reg.html e #}
 {# tagging/tagging_query_detail.html. Quem inclui define mode ("cadastro" ou "consulta"), #}
 {# form_action e read_only, além de form, opened_at, error, event, team, options, #}
-{# chosen_fiscais, entity e responsibles (estes dois, dos painéis de common/entity_fields.html). #}
+{# chosen_fiscais, entity e responsibles (estes dois, do painel de common/entity_fields.html). #}
 {# Somente leitura desabilita todos os painéis. #}
 {# Anexos: attachment_rules (limites), attachments (gravados, só na consulta) e #}
 {# lost_uploads (arquivos escolhidos antes de um erro, que o navegador não devolve). #}
@@ -98,7 +98,7 @@
     </div>
 
     <div class="teste-linha">
-        {# Entidade e responsáveis: painéis comuns (common/entity_fields.html). #}
+        {# Entidade e responsáveis: painel comum (common/entity_fields.html). #}
         {% include "common/entity_fields.html" %}
     </div>
 
@@ -164,6 +164,14 @@
                     Não
                 </label>
             </fieldset>
+
+            {# ID_UTE: só com a licença UTE. Sem o ato cadastrado, o teste é gravado e a UTE #}
+            {# é indicada depois; o JS mostra o campo quando a licença muda. #}
+            <div id="licenca-ute-campo" class="form-field form-campo-largo"{% if form.license_code != "UTE" %} hidden{% endif %}>
+                {% with field_id = "licenca-ute", empty_text = "Não informada (ato ainda não cadastrado)" %}
+                {% include "utes/ute_field.html" %}
+                {% endwith %}
+            </div>
 
             {# Permissão na coluna da esquerda, lado a lado com o número de homologação. #}
             {# A permissão define em quais lotes do evento as etiquetas são procuradas. #}
@@ -404,7 +412,7 @@
     </fieldset>
 
     {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
-    {# Salvar grava e abre o próximo teste com a mesma entidade; "Cadastrar outra entidade" a troca. #}
+    {# Salvar grava e abre o próximo teste com a mesma entidade; "Trocar entidade" a muda. #}
     {% if mode == "cadastro" %}
     <div class="acoes-pagina acoes">
         <a class="btn btn-secondary" href="{{ url_for('registration') }}">Cancelar</a>
@@ -413,5 +421,5 @@
     {% endif %}
 </form>
 {# O comum (fiscais, entidade, responsáveis, emissões e anexos) antes do próprio do teste. #}
-<script src="{{ url_for('common_static', path='js/record-form-2.js') }}" defer></script>
-<script src="{{ url_for('tagging_static', path='js/tagging-form-15.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/record-form-4.js') }}" defer></script>
+<script src="{{ url_for('tagging_static', path='js/tagging-form-16.js') }}" defer></script>

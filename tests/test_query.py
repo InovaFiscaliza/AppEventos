@@ -696,15 +696,18 @@ def test_event_list_failure(login, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "detalhe interno" not in response.text
 
 
-def test_record_page_asks_for_work_event(login) -> None:
+def test_record_page_asks_for_work_event(
+    login, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Incidente, emissão e teste pedem o evento e voltam à página após a escolha."""
+    # O conteúdo do formulário é testado em test_issue.py.
+    monkeypatch.setattr("src.web.issues.router.issue_form_data", lambda *_: None)
     client = login("team")
 
     page = client.get("/cadastro/incidente").text
     picker = HtmlPage(page, within="evento-trabalho")
     assert "Em qual evento você vai registrar?" in page
     assert picker.options["event_id"]["5"] == "Evento <5>"
-    assert "ainda está em preparação" not in page
 
     response = client.post(
         "/contexto",
@@ -714,7 +717,6 @@ def test_record_page_asks_for_work_event(login) -> None:
     assert response.headers["location"] == "http://testserver/cadastro/incidente"
     page = HtmlPage(client.get("/cadastro/incidente").text)
     assert "Registrando no evento Evento <5>" in page.text
-    assert "ainda está em preparação" in page.text
 
 
 def test_outsider_cannot_choose_work_event(login) -> None:

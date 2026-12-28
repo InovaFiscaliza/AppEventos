@@ -19,6 +19,8 @@ from src.web.fiscais import router as fiscais
 from src.web.issues import router as issues
 from src.web.layout import router as layout
 from src.web.tagging import router as tagging
+from src.web.tickets import router as tickets
+from src.web.utes import router as utes
 
 APP_DIR = Path(__file__).resolve().parent
 
@@ -41,6 +43,8 @@ app.include_router(events.router)
 app.include_router(tagging.router)
 app.include_router(emissions.router)
 app.include_router(issues.router)
+app.include_router(utes.router)
+app.include_router(tickets.router)
 app.include_router(fiscais.router)
 
 

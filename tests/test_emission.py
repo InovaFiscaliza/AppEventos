@@ -3,7 +3,7 @@
 import re
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 from unittest.mock import Mock
@@ -16,11 +16,19 @@ from PIL import Image
 from psycopg import OperationalError
 
 from src.infra.file_store import FileStore
-from src.modules.common.models import EmittedFrequency, Entity, Responsible
+from src.modules.common.models import (
+    EmittedFrequency,
+    Entity,
+    Responsible,
+    Ticket,
+    TicketEmission,
+    TicketFiscal,
+)
 from src.modules.emissions.emission_attachments import EmissionAttachments
 from src.modules.emissions.emission_handler import EmissionHandler
 from src.modules.emissions.models import Emission, EmissionFiscal
 from src.modules.events.event_handler import EventHandler
+from src.modules.utes.ute_handler import UteHandler
 
 # Emissão do evento 5 sem entidade, com uma frequência e um fiscal.
 EMISSION = Emission(
@@ -44,6 +52,7 @@ def db(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
     """Substitui a transação, as gravações e a entidade; devolve os mocks."""
     mocks = {
         "_insert_row": Mock(return_value={"ID_EMISSAO_SUSPEITA": 7}),
+        "open_ticket": Mock(),
         "_insert_batch": Mock(),
         "save_entity": Mock(return_value=3),
         "link_responsibles": Mock(),
@@ -66,7 +75,7 @@ def batch_rows(db: dict[str, Mock], table: str) -> list[dict]:
 
 def test_insert_without_entity_leaves_it_empty(db: dict[str, Mock]) -> None:
     """Sem entidade, nada se grava nela e as filhas levam o ID da emissão."""
-    assert EmissionHandler().insert_emission(EMISSION) == (7, None)
+    assert EmissionHandler().insert_emission(EMISSION, 42) == (7, None)
 
     table, columns = db["_insert_row"].call_args.args
     assert table == "TB_EMISSAO_SUSPEITA"
@@ -89,10 +98,21 @@ def test_insert_with_entity_links_responsibles(db: dict[str, Mock]) -> None:
         responsibles=(PERSON,),
     )
 
-    assert EmissionHandler().insert_emission(emission) == (7, 3)
+    assert EmissionHandler().insert_emission(emission, 42) == (7, 3)
 
     assert db["_insert_row"].call_args.args[1]["ID_ENTIDADE"] == 3
     db["link_responsibles"].assert_called_once_with(5, 3, (PERSON,))
+
+
+def test_insert_opens_ticket_for_the_emission(db: dict[str, Mock]) -> None:
+    """A emissão nova abre um ticket com os fiscais dela, em nome de quem cadastra."""
+    EmissionHandler().insert_emission(EMISSION, 9)
+
+    db["open_ticket"].assert_called_once_with(
+        Ticket(5, fiscais=(TicketFiscal(42),), emissions=(TicketEmission(7),)),
+        9,
+        automatic=True,
+    )
 
 
 def test_list_keeps_emissions_without_entity(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -169,6 +189,26 @@ MUNICIPALITIES = [
     {"CO_MUNICIPIO_IBGE": 3304557, "NO_MUNICIPIO": "Rio de Janeiro", "SG_UF": "RJ"},
 ]
 
+UTE = {
+    "ID_UTE": 9,
+    "NO_ENTIDADE": "Vtx Digital",
+    "NU_ATO": 665,
+    "DT_ATO": date(2026, 1, 17),
+    "DT_INICIO": date(2026, 6, 1),
+    "DT_FIM": date(2026, 6, 1),
+    "ESTACOES": [
+        {
+            "NU_ESTACAO": 1,
+            "DE_LOCAL": "Palco",
+            "CO_MUNICIPIO_IBGE": 3303302,
+            "MUNICIPIO": "Niterói/RJ",
+            "FREQUENCIAS": [
+                {"VR_FREQUENCIA_MHZ": Decimal("433.925"), "VR_BW_KHZ": Decimal("12.5")}
+            ],
+        }
+    ],
+}
+
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, sign_in) -> TestClient:
@@ -208,6 +248,8 @@ def client(monkeypatch: pytest.MonkeyPatch, sign_in) -> TestClient:
     monkeypatch.setattr(
         EmissionHandler, "get_entity_by_document", lambda self, profile, document: None
     )
+    # Uma UTE do evento, para a escolha e a comparação com a emissão.
+    monkeypatch.setattr(UteHandler, "list_utes", lambda *_: [UTE])
     events = [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}]
     return sign_in("fiscal", {5: False}, events, FISCAL_ID)
 
@@ -242,9 +284,12 @@ def test_form_shows_options_and_optional_entity(client: TestClient) -> None:
         "is_interferer",
         "status_code",
     } <= page.required
-    optional = {"notes", "entity_profile_code", "entity_name", "ute_code"}
+    optional = {"notes", "entity_profile_code", "entity_name", "ute_id"}
     assert not optional & page.required
-    assert "Responsáveis pela entidade no evento" in page.text
+    # Sem entidade, o painel fica recolhido até o fiscal querer identificá-la.
+    assert "Entidade não identificada" in page.text
+    assert "Quem é a entidade?" not in page.text
+    assert "entity_name" in page.hidden_fields
     assert page.options["municipality_ibge_code"]["3303302"] == "Niterói/RJ"
     assert page.options["identification_code"]["RUIDO"] == "Ruído"
     assert page.options["status_code"]["PENDENTE"] == "Pendente"
@@ -257,9 +302,9 @@ def test_form_shows_options_and_optional_entity(client: TestClient) -> None:
     # ponto, abre na UF do evento.
     assert 'data-mapa-latitude="emissao-latitude"' in html
     assert 'data-mapa-uf="RJ"' in html
-    # O JS comum vem antes do JS da emissão, que consulta o município pelo ponto.
-    assert any(src.endswith("/js/map-picker-2.js") for src in page.scripts)
-    assert html.index("/js/record-form-2.js") < html.index("/js/emission-form-1.js")
+    # O JS comum vem antes do que consulta o município pelo ponto.
+    assert any(src.endswith("/js/map-picker-3.js") for src in page.scripts)
+    assert html.index("/js/record-form-4.js") < html.index("/js/municipality-1.js")
     assert 'data-registro="a emissão"' in html
 
 
@@ -291,7 +336,7 @@ VALID_FORM = {
     "fiscal_ids": ["42"],
     "identification_code": "RUIDO",
     "is_interferer": "1",
-    "ute_code": "",
+    "ute_id": "",
     "status_code": "PENDENTE",
     "notes": "  ",
     "entity_profile_code": "PJ",
@@ -306,7 +351,7 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> list:
     """Substitui a gravação do EmissionHandler e guarda as emissões recebidas."""
     records: list = []
 
-    def insert(self, emission):
+    def insert(self, emission, author_id):
         records.append(emission)
         return 7, None if emission.entity is None else 3
 
@@ -331,7 +376,7 @@ def test_save_emission_without_entity(client: TestClient, saved: list) -> None:
     # Seis casas, como em NUMERIC(9, 6).
     assert emission.latitude == Decimal("-22.912167")
     assert emission.is_interferer is True
-    assert (emission.ute_code, emission.notes) == (None, None)
+    assert (emission.ute_id, emission.notes) == (None, None)
     assert emission.frequencies == (
         EmittedFrequency(Decimal("433.92"), Decimal("12.5"), 1),
     )
@@ -394,7 +439,7 @@ def test_save_emission_with_entity_and_responsible(
         ({"fiscal_ids": ["99"]}, "Só fiscais da equipe do evento podem participar."),
         ({"identification_code": "OUTRO"}, "Escolha a identificação da emissão."),
         ({"is_interferer": ""}, "Informe se a emissão é interferente."),
-        ({"ute_code": "U" * 31}, "O código da UTE deve ter até 30 caracteres."),
+        ({"ute_id": "10"}, "A UTE escolhida não vale neste evento"),
         ({"status_code": ""}, "Escolha a situação da emissão."),
         (
             {"responsible_names": ["João"], "responsible_ids": [""]},
@@ -443,7 +488,7 @@ STORED_EMISSION = {
     "VR_LONGITUDE": Decimal("-43.230182"),
     "CO_IDENTIFICACAO": "RUIDO",
     "IC_INTERFERENTE": 1,
-    "CO_UTE": None,
+    "ID_UTE": 9,
     "CO_SITUACAO": "PENDENTE",
     "TX_OBSERVACAO": "Sinal forte <perto do palco>",
     "DH_CRIACAO": datetime(2026, 6, 1, 18, 0, tzinfo=UTC),
@@ -507,6 +552,35 @@ def test_query_lists_emissions_of_work_event(client: TestClient, stored: list) -
     assert "Portão 3 · Rio de Janeiro/RJ" in shown.text
     assert "Pendente" in shown.text and "Relatada" in shown.text
     assert "01/06/2026 14:30" in shown.text
+
+
+def test_detail_shows_authorizations_that_touch_the_emission(
+    client: TestClient, stored: list
+) -> None:
+    """Na leitura, a emissão mostra as UTEs da frequência dela e o que diverge."""
+    select_event(client)
+    page = HtmlPage(client.get(f"{QUERY_URL}/7").text)
+
+    assert "Vtx Digital" in page.text and "433,925" in page.text
+    # O dia da emissão, no horário de Brasília, é o único autorizado.
+    assert "Fora do período" not in page.text
+    assert "Outro município" in page.text
+    assert page.link_targets["Ato 665/2026"] == "/consulta/ute/9"
+    assert "(indicada)" in page.text and "não autoriza" not in page.text
+
+
+def test_detail_does_not_open_without_the_utes(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, stored: list
+) -> None:
+    """Sem as UTEs o formulário não abre: a indicada sumiria ao salvar."""
+    monkeypatch.setattr(UteHandler, "list_utes", Mock(side_effect=OperationalError()))
+    select_event(client)
+    response = client.get(f"{QUERY_URL}/7")
+
+    assert response.status_code == 200
+    page = HtmlPage(response.text)
+    assert "Não foi possível carregar a emissão" in page.text
+    assert "ute_id" not in page.fields
 
 
 def test_query_needs_work_event(client: TestClient, stored: list) -> None:

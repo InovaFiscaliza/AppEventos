@@ -2,6 +2,7 @@
 
 import json
 import re
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from decimal import Decimal
 from urllib.parse import urljoin
@@ -10,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from html_page import HtmlPage
 from psycopg import OperationalError
+from test_ute import ute_row
 
 from src.infra.file_store import FileStore
 from src.modules.common import entity_registration
@@ -32,6 +34,7 @@ from src.modules.tagging.models import (
 )
 from src.modules.tagging.tagging_attachments import TaggingAttachments
 from src.modules.tagging.tagging_handler import TaggingHandler
+from src.modules.utes.ute_handler import UteHandler
 from src.web.layout.rendering import _templates
 from src.web.tagging.tagging_form import label_ranges
 
@@ -43,7 +46,10 @@ OPTIONS = {
         {"CO_PERFIL": "PJ", "DE_PERFIL": "Pessoa Jurídica"},
         {"CO_PERFIL": "PF", "DE_PERFIL": "Pessoa Física"},
     ],
-    "list_licenses": [{"CO_LICENCA": "OUTORGADO", "DE_LICENCA": "Outorgado"}],
+    "list_licenses": [
+        {"CO_LICENCA": "OUTORGADO", "DE_LICENCA": "Outorgado"},
+        {"CO_LICENCA": "UTE", "DE_LICENCA": "UTE"},
+    ],
     "list_permissions": [
         {"CO_PERMISSAO": "TODOS", "DE_PERMISSAO": "Permitido em todos"},
         {"CO_PERMISSAO": "NAO_PERMITIDO", "DE_PERMISSAO": "Não permitido"},
@@ -106,8 +112,9 @@ def client(monkeypatch: pytest.MonkeyPatch, sign_in) -> TestClient:
     monkeypatch.setattr(
         EventHandler,
         "get_event",
-        lambda self, event_id: {"ID_EVENTO": event_id},
+        lambda self, event_id: {"ID_EVENTO": event_id, "CO_MUNICIPIO_IBGE": 3304557},
     )
+    monkeypatch.setattr(UteHandler, "list_utes", lambda *_: [ute_row()])
     for method, rows in OPTIONS.items():
         monkeypatch.setattr(TaggingHandler, method, lambda self, rows=rows: rows)
     monkeypatch.setattr(
@@ -164,9 +171,10 @@ def test_form_shows_options(client: TestClient) -> None:
         "PJ": "Pessoa Jurídica",
         "PF": "Pessoa Física",
     }
-    assert page.options["license_code"] == {"OUTORGADO": "Outorgado"}
-    # Os contatos ficam no painel de responsáveis, não na entidade.
-    assert "Responsáveis pela entidade no evento" in page.text
+    assert page.options["license_code"] == {"OUTORGADO": "Outorgado", "UTE": "UTE"}
+    # Começa pelo reaproveitamento: os campos da entidade nova ficam ocultos.
+    assert "Quem é a entidade?" in page.text
+    assert {"entity_name", "entity_document_code"} <= page.hidden_fields
     assert "entity_contact" not in page.fields
     # O texto do banco é escapado no HTML.
     assert page.options["equipment_type_code"]["RADIO"] == "Rádio <portátil>"
@@ -343,6 +351,28 @@ def test_save_builds_record_and_keeps_entity(client: TestClient, saved: list) ->
     assert "Teste cadastrado" in page
 
 
+@pytest.mark.parametrize(
+    ("license_code", "ute_id", "expected"),
+    [("UTE", "9", 9), ("UTE", "", None), ("OUTORGADO", "9", None)],
+    ids=["informed", "pending", "other_license"],
+)
+def test_save_links_the_ute_only_to_its_license(
+    client: TestClient,
+    saved: list,
+    license_code: str,
+    ute_id: str,
+    expected: int | None,
+) -> None:
+    """A UTE é opcional e só acompanha a licença UTE."""
+    select_event(client)
+    client.post(
+        "/cadastro/teste-e-etiquetagem",
+        data={**VALID_FORM, "license_code": license_code, "ute_id": ute_id},
+    )
+
+    assert saved[0].columns(3)["ID_UTE"] == expected
+
+
 def test_save_reuses_chosen_entity(client: TestClient, saved: list) -> None:
     """Com entidade escolhida na busca, os campos de entidade nova são ignorados."""
     select_event(client)
@@ -393,6 +423,7 @@ def test_save_ignores_other_text_for_listed_type(
         ({"fiscal_ids": ["7", "99"]}, "Só fiscais da equipe"),
         ({"fiscal_ids": []}, "ao menos um fiscal"),
         ({"license_code": "INVENTADA"}, "Escolha a licença"),
+        ({"license_code": "UTE", "ute_id": "10"}, "não vale neste evento"),
         ({"approval_number": " "}, "Informe o número de homologação"),
         ({"equipment_type_code": "INVENTADO"}, "Escolha o tipo de equipamento"),
         ({"equipment_type_code": "OUTROS"}, "Informe qual é o tipo de equipamento"),
@@ -801,6 +832,52 @@ def test_lookup_entities(client: TestClient, monkeypatch: pytest.MonkeyPatch) ->
     assert result == [{"id": 3, "profile": "PJ", "name": "Globo", "document": "1"}]
 
 
+def test_lookup_event_entities(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sem texto e com o evento, a busca devolve as entidades já registradas nele."""
+    entity = {
+        "ID_ENTIDADE": 3,
+        "CO_PERFIL": "PJ",
+        "NO_ENTIDADE": "Globo",
+        "CO_DOCUMENTO": None,
+        "QT_RESPONSAVEIS": 2,
+    }
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_event_entities",
+        lambda self, event_id: [entity] if event_id == 5 else [],
+    )
+    url = "/cadastro/teste-e-etiquetagem/entidades"
+
+    assert client.get(f"{url}?event_id=5").json() == [
+        {"id": 3, "profile": "PJ", "name": "Globo", "document": "", "responsibles": 2}
+    ]
+    assert client.get(url).json() == []
+
+
+def test_event_entities_come_from_the_latest_links(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As entidades do evento vêm da vinculada por último à mais antiga."""
+    links = [
+        {"ID_ENTIDADE": 3, "QT_RESPONSAVEIS": 2, "ID_ULTIMO": 10},
+        {"ID_ENTIDADE": 8, "QT_RESPONSAVEIS": 1, "ID_ULTIMO": 25},
+    ]
+    monkeypatch.setattr(TaggingHandler, "_unit_of_work", lambda _: nullcontext())
+    monkeypatch.setattr(TaggingHandler, "_select_aggregate", lambda *_, **__: links)
+    monkeypatch.setattr(
+        TaggingHandler,
+        "_select_batch",
+        lambda *_, **__: [{"ID_ENTIDADE": 3}, {"ID_ENTIDADE": 8}],
+    )
+
+    assert TaggingHandler().list_event_entities(5) == [
+        {"ID_ENTIDADE": 8, "QT_RESPONSAVEIS": 1},
+        {"ID_ENTIDADE": 3, "QT_RESPONSAVEIS": 2},
+    ]
+
+
 def test_lookup_responsibles(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -875,6 +952,7 @@ STORED_TEST = {
     "ID_EVENTO": 5,
     "ID_ENTIDADE": 3,
     "CO_LICENCA": "OUTORGADO",
+    "ID_UTE": None,
     "CO_TIPO_EQUIPAMENTO": "RADIO",
     "CO_PERMISSAO": "TODOS",
     "DE_LOCAL": "Cabine 01",
@@ -931,6 +1009,41 @@ def test_query_lists_tests_of_work_event(client: TestClient, stored: list) -> No
     assert "/consulta/teste-e-etiquetagem/99" in shown.links
     assert "Globo" in shown.text and "Rádio <portátil> × 1" in shown.text
     assert "20/06/2026 19:30" in shown.text
+
+
+def test_query_marks_test_waiting_for_the_ute(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, stored: list
+) -> None:
+    """Só o teste com licença UTE e sem a autorização aparece como pendente."""
+    rows = [
+        {**STORED_TEST, "NO_ENTIDADE": name, "CO_LICENCA": license_code, "ID_UTE": ute}
+        for name, license_code, ute in (
+            ("Outorgada", "OUTORGADO", None),
+            ("Completa", "UTE", 9),
+            ("Pendente", "UTE", None),
+        )
+    ]
+    monkeypatch.setattr(TaggingHandler, "list_tests", lambda *_: rows)
+    select_event(client)
+
+    text = HtmlPage(client.get("/consulta/teste-e-etiquetagem").text).text
+
+    assert text.count("UTE não informada") == 1
+    assert "UTE não informada Pendente" in text
+
+
+def test_query_compares_test_with_the_ute(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, stored: list
+) -> None:
+    """O detalhe avisa que a UTE indicada não autoriza a frequência do teste."""
+    test = {**STORED_TEST, "CO_LICENCA": "UTE", "ID_UTE": 9}
+    monkeypatch.setattr(TaggingHandler, "get_test", lambda *_: test)
+    select_event(client)
+
+    page = HtmlPage(client.get("/consulta/teste-e-etiquetagem/99").text)
+
+    assert "Ato 665/2026 , a UTE indicada, não autoriza: 433,925 MHz" in page.text
+    assert page.link_targets["Abrir UTE"] == "/consulta/ute/9"
 
 
 def test_query_detail_is_read_only_then_editable(

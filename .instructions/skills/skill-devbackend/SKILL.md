@@ -9,16 +9,17 @@ Nomes e glossário estão no [AGENTS.md](../../../AGENTS.md); estilo, docstrings
 
 ## 1. Organização: `modules/` e o espelho em `web/`
 
-- **`src/modules/` por entidade do domínio** (`events`, `tagging`, `emissions`, `issues`, `fiscais`, `session`, `arts`). Cadastro e Consulta usam as mesmas regras, por isso a lógica não se divide por menu.
+- **`src/modules/` por entidade do domínio** (`events`, `tagging`, `emissions`, `issues`, `utes`, `tickets`, `fiscais`, `session`, `arts`). Cadastro e Consulta usam as mesmas regras, por isso a lógica não se divide por menu.
 - **`src/web/` espelha `src/modules/`**: cada módulo que tem tela ganha uma pasta com o mesmo nome, reunindo `router.py`, o `<funcionalidade>_form.py` (se houver), `templates/` e `static/`. O mesmo `router.py` traz as rotas de Cadastro e de Consulta do módulo:
   - `layout/`: o que é comum a todas as páginas, sem regra de nenhum módulo: página inicial, cabeçalho, seletor de evento, menu do usuário, avisos, os menus Cadastro e Consulta (`/cadastro`, `/consulta` e os layouts deles), `rendering.py` e o CSS comum aos formulários e às listas;
   - `events/`: evento e grupo de eventos, com os lotes e a arte das etiquetas, que aparecem nas telas deles;
   - `tagging/`: teste e etiquetagem;
   - `emissions/` e `issues/`: emissão suspeita e incidente;
+  - `utes/`: autorizações de Uso Temporário do Espectro;
   - `fiscais/`: menu Fiscais, diretório e perfis elevados, só nos modos Administrador e Desenvolvedor;
-  - `tickets/`: criado com o primeiro código.
+  - `tickets/`: menu Tickets, o tratamento das emissões suspeitas e dos incidentes.
 - Módulos sem tela própria (`session`, `arts`, `common`) não têm pasta em `web/`.
-- **`src/modules/common/`** guarda as tabelas gravadas por mais de um módulo, cada uma com sua classe em `models.py` e seu handler: entidade (`EntityHandler`), responsável (`ResponsibleHandler`), frequência emitida (`FrequencyHandler`) e a base dos anexos (`Attachment`). Também guarda o que vem junto com essas tabelas: os campos do formulário (`EntityFormData`), as regras (`EntityRegistration`, `AttachmentFiles`), a base das operações (`Registration`) e o erro base (`RegistrationError`). Não é pasta de utilitários: só entra uma tabela quando um segundo módulo passa a gravá-la.
+- **`src/modules/common/`** guarda as tabelas gravadas por mais de um módulo, cada uma com sua classe em `models.py` e seu handler: entidade (`EntityHandler`), responsável (`ResponsibleHandler`), frequência emitida (`FrequencyHandler`) e a base dos anexos (`Attachment`). Também guarda o que vem junto com essas tabelas: os campos do formulário (`EntityFormData`), as regras (`EntityRegistration`, `AttachmentFiles`), a base das operações (`Registration`) e o erro base (`RegistrationError`). O ticket também: a emissão e o incidente abrem um ao serem gravados (`TicketOpeningHandler`). O município (`MunicipalityHandler`), só lido, também fica ali: serve à emissão e ao incidente. Não é pasta de utilitários: só entra uma tabela quando um segundo módulo passa a gravá-la.
 
 As dependências seguem um único sentido: `web` → `modules` → `utils`/`infra`. Nada em `modules/` importa de `web/`.
 

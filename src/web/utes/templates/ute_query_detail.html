@@ -1,0 +1,110 @@
+{# Uma UTE do evento de trabalho, em leitura ou em edição. Recebe ute (ute_items); na #}
+{# leitura, records (ute_records), can_edit e can_delete; na edição, editing e o contexto do #}
+{# formulário (utes/ute_form.html). #}
+{% extends "layout/query_layout.html" %}
+
+{% block styles %}
+{{ super() }}
+<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-3.css') }}">
+{% endblock %}
+
+{% block query_content %}
+<div class="consulta-barra">
+    <a class="consulta-voltar" href="{{ url_for('query_ute') }}">Todas as UTEs de {{ work_event.NO_EVENTO }}</a>
+    <div class="consulta-ferramentas">
+        {% if editing %}
+        <span class="consulta-modo">Editando</span>
+        <a class="consulta-icone consulta-cancelar" href="{{ url_for('query_ute_detail', ute_id=ute.ID_UTE) }}"
+           aria-label="Cancelar edição" data-dica="Cancelar edição"></a>
+        <button type="submit" form="formulario-ute" class="consulta-icone consulta-salvar"
+                aria-label="Salvar alterações" data-dica="Salvar alterações"></button>
+        {% else %}
+        {% if can_edit %}
+        <a class="consulta-icone consulta-editar" href="{{ url_for('query_ute_detail', ute_id=ute.ID_UTE) }}?edit=1"
+           aria-label="Editar UTE" data-dica="Editar UTE"></a>
+        {% endif %}
+        {% if can_delete and records.total %}
+        <span class="consulta-icone consulta-excluir consulta-icone-bloqueado" tabindex="0" role="img"
+              aria-label="Não é possível excluir: a UTE está indicada em registros"
+              data-dica="Indicada em testes ou emissões: não pode ser excluída"></span>
+        {% elif can_delete %}
+        <button type="button" class="consulta-icone consulta-excluir" data-abre-dialogo="excluir-ute"
+                aria-label="Excluir UTE" data-dica="Excluir UTE"></button>
+        <dialog id="excluir-ute" class="wf-panel dialogo-confirmacao" aria-labelledby="excluir-ute-titulo">
+            <h2 id="excluir-ute-titulo" class="wf-panel-title">Excluir UTE</h2>
+            <p>A UTE e as frequências dela saem do sistema{% if ute.is_group %} em todos os eventos do grupo{% endif %}.
+                A entidade continua cadastrada. Esta ação não pode ser desfeita.</p>
+            <form method="post" action="{{ url_for('delete_query_ute', ute_id=ute.ID_UTE) }}" class="acoes-pagina acoes">
+                <button type="submit" formmethod="dialog" class="btn btn-secondary" autofocus>Cancelar</button>
+                <button type="submit" class="btn btn-primary">Excluir</button>
+            </form>
+        </dialog>
+        {% endif %}
+        {% endif %}
+    </div>
+</div>
+
+{% if editing %}
+{% if form_unavailable %}
+<p class="form-erro" role="alert">Não foi possível carregar o formulário. Tente novamente.</p>
+{% else %}
+{% with mode = "consulta", form_action = url_for("save_query_ute", ute_id=ute.ID_UTE) %}
+{% include "utes/ute_form.html" %}
+{% endwith %}
+{% endif %}
+{% else %}
+
+<section class="wf-panel ute-painel" aria-labelledby="ute-titulo">
+    <div class="consulta-lista-topo">
+        <h2 id="ute-titulo" class="consulta-titulo">{{ ute.NO_ENTIDADE }}</h2>
+        <span class="consulta-situacao consulta-{{ ute.status_class }}">{{ ute.status }}</span>
+    </div>
+    <dl class="ute-dados">
+        <div><dt>Ato</dt><dd>{% if ute.NU_ATO %}{{ ute.NU_ATO }}, de {{ ute.DT_ATO.strftime('%d/%m/%Y') }}{% else %}Não informado{% endif %}</dd></div>
+        <div><dt>Período</dt><dd>{{ ute.DT_INICIO.strftime('%d/%m/%Y') }} a {{ ute.DT_FIM.strftime('%d/%m/%Y') }}</dd></div>
+        <div><dt>Processo</dt><dd>{{ ute.CO_PROCESSO or "Não informado" }}</dd></div>
+        <div>
+            <dt>Documento SEI</dt>
+            <dd>
+                {% if ute.ED_ATO %}
+                <a href="{{ ute.ED_ATO }}" target="_blank" rel="noopener noreferrer">{{ ute.CO_DOCUMENTO_SEI or "Abrir ato" }}</a>
+                {% else %}{{ ute.CO_DOCUMENTO_SEI or "Não informado" }}{% endif %}
+            </dd>
+        </div>
+        <div><dt>Documento da entidade</dt><dd>{{ ute.CO_DOCUMENTO or "Não informado" }}</dd></div>
+        <div><dt>Vale para</dt><dd>{{ "Todos os eventos do grupo" if ute.is_group else "Só este evento" }}</dd></div>
+        <div><dt>Cadastrada em</dt><dd>{{ ute.created_at.strftime('%d/%m/%Y %H:%M') }}</dd></div>
+        {% if ute.TX_OBSERVACAO %}
+        <div class="ute-campo-largo"><dt>Observação</dt><dd class="ute-texto">{{ ute.TX_OBSERVACAO }}</dd></div>
+        {% endif %}
+        {% if records.total %}
+        <div class="ute-campo-largo">
+            <dt>Indicada em</dt>
+            <dd class="ute-registros">
+                {% for id in records.tests %}<a href="{{ url_for('query_tagging_detail', test_id=id) }}">Teste {{ id }}</a>{% endfor %}
+                {% for id in records.emissions %}<a href="{{ url_for('query_suspicious_emission_detail', emission_id=id) }}">Emissão {{ id }}</a>{% endfor %}
+                {% if records.others %}<span>{{ records.others }} em outros eventos do grupo</span>{% endif %}
+            </dd>
+        </div>
+        {% endif %}
+    </dl>
+</section>
+
+{% for station in ute.stations %}
+<section class="wf-panel ute-painel" aria-labelledby="ute-estacao-{{ station.NU_ESTACAO }}">
+    <h3 id="ute-estacao-{{ station.NU_ESTACAO }}" class="wf-panel-title">Estação {{ station.NU_ESTACAO }}</h3>
+    <p>
+        {{ [station.DE_LOCAL, station.MUNICIPIO] | select | join(" · ") or "Local não informado" }}
+        {% if station.VR_LATITUDE is not none %}<span class="ute-coordenadas">({{ station.VR_LATITUDE }}, {{ station.VR_LONGITUDE }})</span>{% endif %}
+    </p>
+    <ul class="ute-frequencias">
+        {% for item in station.frequencies %}
+        <li><strong>{{ item.mhz }} MHz</strong> {{ item.khz }} kHz</li>
+        {% endfor %}
+    </ul>
+</section>
+{% endfor %}
+
+{% endif %}
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% endblock %}

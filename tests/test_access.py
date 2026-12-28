@@ -41,6 +41,20 @@ ELEVATED_ONLY = [
 ]
 # Rotas também liberadas ao coordenador do evento 5.
 EDITORS_ONLY = [("POST", "/consulta/evento/5")]
+# Rotas que gravam no evento de trabalho: sem um escolhido, ninguém registra.
+WORK_EVENT_ONLY = [
+    ("POST", "/cadastro/incidente"),
+    ("POST", "/cadastro/ute"),
+    ("POST", "/cadastro/ute/leitura"),
+    ("POST", "/consulta/ute/9"),
+    ("POST", "/consulta/ute/9/excluir"),
+    ("POST", "/tickets/novo"),
+    ("POST", "/tickets/1"),
+    ("POST", "/tickets/1/relatar"),
+    ("POST", "/tickets/1/concluir"),
+    ("POST", "/tickets/1/encerrar"),
+    ("POST", "/tickets/1/devolver"),
+]
 # Rotas de leitura, abertas a qualquer usuário identificado.
 READ_ONLY = [
     ("GET", "/consulta/evento"),
@@ -106,6 +120,43 @@ def test_fiscal_is_refused(
     response = request(fiscal(sign_in, persona), event, method, path)
 
     assert response.status_code == 403
+
+
+@pytest.mark.parametrize("persona", FISCAIS)
+@pytest.mark.parametrize(("method", "path"), WORK_EVENT_ONLY)
+def test_record_needs_work_event(
+    sign_in, event: dict, persona: str, method: str, path: str
+) -> None:
+    """Sem evento de trabalho, nem quem é da equipe grava um registro."""
+    response = request(fiscal(sign_in, persona), event, method, path)
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("action", ["encerrar", "devolver"])
+def test_only_coordinator_judges_ticket(sign_in, event: dict, action: str) -> None:
+    """Quem é da equipe trata o ticket, mas não o encerra nem o devolve."""
+    client = sign_in("fiscal", {5: False}, [event])
+    client.post("/contexto", data={"event_id": 5}, follow_redirects=False)
+
+    response = client.post(f"/tickets/1/{action}", data={"content": "Motivo"})
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("path", "data"),
+    [("/cadastro/ute", {"scope": "grupo"}), ("/consulta/ute/9/excluir", {})],
+    ids=["group_ute", "delete_ute"],
+)
+def test_only_coordinator_decides_on_ute(
+    sign_in, event: dict, path: str, data: dict
+) -> None:
+    """A equipe cadastra UTE do evento, mas não a do grupo, e não exclui nenhuma."""
+    client = sign_in("fiscal", {5: False}, [event])
+    client.post("/contexto", data={"event_id": 5}, follow_redirects=False)
+
+    assert client.post(path, data=data).status_code == 403
 
 
 @pytest.mark.parametrize(("method", "path"), ELEVATED_ONLY + EDITORS_ONLY + READ_ONLY)

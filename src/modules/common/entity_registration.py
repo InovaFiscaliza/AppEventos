@@ -3,6 +3,7 @@
 import re
 
 from src.infra.db_handler import DbRow
+from src.modules.common.entity_handler import EntityHandler
 from src.modules.common.models import (
     MAX_DOCUMENT_LENGTH,
     MAX_EMAIL_LENGTH,
@@ -40,7 +41,7 @@ class EntityRegistration(Registration):
     """Aplica as regras da entidade e dos responsáveis de um registro.
 
     Serve a qualquer cadastro que grave entidade (teste e etiquetagem, emissão
-    suspeita): levanta o erro do módulo que a criou.
+    suspeita, incidente): levanta o erro do módulo que a criou.
 
     Args:
         error (type[RegistrationError]): Exceção do módulo, como TaggingError.
@@ -121,11 +122,63 @@ class EntityRegistration(Registration):
             )
         return None, ()
 
+    def validate_alone(
+        self, data: EntityFormData, profiles: list[DbRow], handler: EntityHandler
+    ) -> Entity:
+        """Confere a entidade de um registro sem responsáveis, como a UTE.
+
+        Vale o mesmo que em validate: a escolhida na busca é reaproveitada, e a
+        nova não pode repetir o documento de outra. Aqui o CPF ou o CNPJ é
+        obrigatório, porque é só por ele que a entidade será reconhecida depois.
+
+        Args:
+            data (EntityFormData): Valores recebidos; os responsáveis são ignorados.
+            profiles (list[DbRow]): Perfis válidos (EntityHandler.list_profiles).
+            handler (EntityHandler): Handler para ler entidades.
+
+        Returns:
+            Entity: A cadastrada, com `id`, ou a nova, sem `id`.
+
+        Raises:
+            RegistrationError: Na primeira regra violada, com o tipo de `error`.
+        """
+        entity = self._validate_entity(data, profiles, handler)
+        needs_document = entity.id is None and entity.profile_code in _DOCUMENT_FORMATS
+        if needs_document and not entity.document_code:
+            kind, _ = _DOCUMENT_FORMATS[entity.profile_code]
+            raise self.error(f"Informe o {kind} da entidade.")
+        return entity
+
+    def find_registered(
+        self, data: EntityFormData, handler: EntityHandler
+    ) -> DbRow | None:
+        """Procura a entidade já cadastrada com o perfil e o documento recebidos.
+
+        Args:
+            data (EntityFormData): Perfil e documento, talvez incompletos.
+            handler (EntityHandler): Handler para procurar a entidade.
+
+        Returns:
+            DbRow | None: Linha de TB_ENTIDADE; None se não houver ou se o
+                documento não identificar ninguém (vazio, inválido ou estrangeiro).
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        profile = data.entity_profile_code
+        if profile not in _DOCUMENT_FORMATS:
+            return None
+        try:
+            document = self._validate_document(data.entity_document_code, profile)
+        except self.error:
+            return None
+        return handler.get_entity_by_document(profile, document) if document else None
+
     def _validate_entity(
         self,
         data: EntityFormData,
         profiles: list[DbRow],
-        handler: ResponsibleHandler,
+        handler: EntityHandler,
     ) -> Entity:
         """Confere a entidade escolhida na busca ou os dados da nova.
 
@@ -137,7 +190,7 @@ class EntityRegistration(Registration):
         Args:
             data (EntityFormData): Valores recebidos.
             profiles (list[DbRow]): Perfis válidos (EntityHandler.list_profiles).
-            handler (ResponsibleHandler): Handler para ler entidades.
+            handler (EntityHandler): Handler para ler entidades.
 
         Returns:
             Entity: A escolhida, com `id` e os dados do banco, ou a nova, sem `id`.

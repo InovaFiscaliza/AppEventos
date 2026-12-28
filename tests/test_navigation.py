@@ -14,12 +14,14 @@ REGISTRATION = {
     "Teste e etiquetagem": "/cadastro/teste-e-etiquetagem",
     "Emissão suspeita": "/cadastro/emissao-suspeita",
     "Incidente": "/cadastro/incidente",
+    "UTE": "/cadastro/ute",
 }
 QUERY = {
     "Evento": "/consulta/evento",
     "Teste e etiquetagem": "/consulta/teste-e-etiquetagem",
     "Emissão suspeita": "/consulta/emissao-suspeita",
     "Incidente": "/consulta/incidente",
+    "UTE": "/consulta/ute",
 }
 
 
@@ -111,6 +113,7 @@ def test_event_option_asks_event_or_group(
         ("/cadastro/incidente", "Cadastro"),
         ("/consulta", "Consulta"),
         ("/consulta/incidente", "Consulta"),
+        ("/tickets", "Tickets"),
         ("/fiscais", "Fiscais"),
     ],
 )

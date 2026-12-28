@@ -19,7 +19,6 @@ from src.modules.emissions.emission_attachments import EmissionAttachments
 from src.modules.emissions.emission_handler import EmissionHandler
 from src.modules.emissions.models import (
     MAX_LOCATION_LENGTH,
-    MAX_UTE_LENGTH,
     Emission,
     EmissionError,
     EmissionFiscal,
@@ -56,8 +55,10 @@ class EmissionRegistration(Registration):
         team: Collection[int],
         options: Mapping[str, list[DbRow]],
         uploads: Sequence[AttachmentUpload] = (),
+        *,
+        author_id: int,
     ) -> tuple[int, int | None]:
-        """Valida e grava uma emissão nova com frequências, fiscais e entidade.
+        """Valida e grava uma emissão nova, que já abre um ticket para tratá-la.
 
         Os anexos são gravados na pasta antes do banco; se o banco falhar, os
         arquivos são apagados.
@@ -69,6 +70,7 @@ class EmissionRegistration(Registration):
             options (Mapping[str, list[DbRow]]): Listas do formulário, lidas
                 pelo EmissionHandler.
             uploads (Sequence[AttachmentUpload]): Fotos, vídeos e documentos.
+            author_id (int): Fiscal que cadastra.
 
         Returns:
             tuple[int, int | None]: ID_EMISSAO_SUSPEITA gravado e ID_ENTIDADE
@@ -84,7 +86,7 @@ class EmissionRegistration(Registration):
             stored = attachments.store_files(files)
             try:
                 return handler.insert_emission(
-                    replace(emission, attachments=tuple(stored))
+                    replace(emission, attachments=tuple(stored)), author_id
                 )
             except BaseException:
                 attachments.discard(stored)
@@ -155,8 +157,8 @@ class EmissionRegistration(Registration):
             None.
 
         Raises:
-            EmissionError: Se a emissão não existir mais, estiver num ticket ou
-                o banco falhar.
+            EmissionError: Se a emissão não existir mais, estiver num ticket já
+                tratado ou o banco falhar.
         """
         with self._translate_db_error(), closing(EmissionHandler()) as handler:
             references = [
@@ -201,7 +203,10 @@ class EmissionRegistration(Registration):
         """
         emitted_at = self._parse_emitted_at(data.emitted_at)
         municipality_code = self._validate_municipality(
-            data.municipality_ibge_code, options["municipalities"], handler
+            data.municipality_ibge_code,
+            options["municipalities"],
+            handler,
+            "Escolha o município da emissão.",
         )
         location = self._required(
             data.location,
@@ -219,7 +224,7 @@ class EmissionRegistration(Registration):
         interferer = self._choice(
             data.is_interferer, {"0", "1"}, "Informe se a emissão é interferente."
         )
-        ute_code = self._optional(data.ute_code, "O código da UTE", MAX_UTE_LENGTH)
+        ute_id = self._validate_ute(data.ute_id, options["utes"])
         status = self._choice(
             data.status_code,
             self._values(options["statuses"], "CO_SITUACAO"),
@@ -247,7 +252,7 @@ class EmissionRegistration(Registration):
             is_interferer=interferer == "1",
             status_code=status,
             entity=entity,
-            ute_code=ute_code,
+            ute_id=ute_id,
             notes=data.notes.strip() or None,
             created_at=self._parse_opened_at(data.opened_at),
             id=emission_id,
@@ -255,36 +260,6 @@ class EmissionRegistration(Registration):
             frequencies=frequencies,
             fiscais=tuple(EmissionFiscal(fiscal) for fiscal in fiscal_ids),
         )
-
-    @staticmethod
-    def _validate_municipality(
-        value: str, municipalities: list[DbRow], handler: EmissionHandler
-    ) -> int:
-        """Exige um município da UF do evento ou o identificado pelo ponto.
-
-        A lista do formulário traz a UF do evento; o ponto marcado perto da
-        divisa pode acrescentar um município de outra UF, que só precisa estar
-        cadastrado.
-
-        Args:
-            value (str): CO_MUNICIPIO_IBGE recebido.
-            municipalities (list[DbRow]): Municípios da UF do evento.
-            handler (EmissionHandler): Handler para ler um município de outra UF.
-
-        Returns:
-            int: CO_MUNICIPIO_IBGE.
-
-        Raises:
-            EmissionError: Se faltar ou não estiver cadastrado.
-        """
-        message = "Escolha o município da emissão."
-        if not value.isdigit() or len(value) > 7:
-            raise EmissionError(message)
-        code = int(value)
-        listed = {row["CO_MUNICIPIO_IBGE"] for row in municipalities}
-        if code not in listed and handler.get_municipality(code) is None:
-            raise EmissionError(message)
-        return code
 
     @staticmethod
     def _parse_emitted_at(value: str) -> datetime:
@@ -335,7 +310,7 @@ class EmissionRegistration(Registration):
         except ForeignKeyViolation as error:
             raise EmissionError(
                 "Um dos valores escolhidos não existe mais, ou a emissão está "
-                "ligada a um ticket. Recarregue a página e tente novamente."
+                "ligada a um ticket em tratamento. Recarregue a página e tente novamente."
             ) from error
         except Error as error:
             raise EmissionError(

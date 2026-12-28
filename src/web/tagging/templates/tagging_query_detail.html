@@ -2,6 +2,13 @@
 {# Recebe test_id, read_only e os dados do formulário compartilhado (tagging/tagging_form.html). #}
 {% extends "layout/query_layout.html" %}
 
+{% block styles %}
+{{ super() }}
+{% if ute_comparison is defined %}
+<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-3.css') }}">
+{% endif %}
+{% endblock %}
+
 {% block query_content %}
 {% set mode = "consulta" %}
 {% set form_action = url_for("save_query_tagging", test_id=test_id) %}
@@ -25,6 +32,10 @@
 <p class="form-erro" role="alert">Não foi possível carregar o teste. Tente novamente.</p>
 {% else %}
 {% include "tagging/tagging_form.html" %}
+{# Só na leitura e com a licença UTE. #}
+{% if ute_comparison is defined %}
+{% include "utes/ute_comparison.html" %}
+{% endif %}
 {% endif %}
 {% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
 {% endblock %}

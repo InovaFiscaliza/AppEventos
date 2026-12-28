@@ -28,7 +28,7 @@
     const scrollZoomCheckbox = document.getElementById("zoom-scroll-mapa");
     const cancelMapButton = document.getElementById("cancelar-mapa");
     const confirmMapButton = document.getElementById("confirmar-mapa");
-    const openButtons = document.querySelectorAll("[data-mapa-latitude][data-mapa-longitude]");
+    const OPEN_BUTTON = "[data-mapa-latitude][data-mapa-longitude]";
 
     // =========================================================================
     // 2. Mapa
@@ -184,10 +184,14 @@
     // 4. Inicialização
     // =========================================================================
 
-    for (const button of openButtons) {
+    for (const button of document.querySelectorAll(OPEN_BUTTON)) {
         button.disabled = !window.L;
-        button.addEventListener("click", () => openMapSelection(button));
     }
+    // No documento: vale também para botões incluídos depois (estações da UTE).
+    document.addEventListener("click", (event) => {
+        const button = event.target.closest(OPEN_BUTTON);
+        if (button && window.L) openMapSelection(button);
+    });
     expandMapButton.addEventListener("click", toggleMapSize);
     scrollZoomCheckbox.addEventListener("change", applyScrollZoom);
     cancelMapButton.addEventListener("click", () => mapDialog.close());

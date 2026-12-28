@@ -84,7 +84,7 @@ def test_template_static_files_are_served(client: TestClient) -> None:
     assert [urlsplit(url).path for url in page.stylesheets] == [
         "/static/layout/css/tema_anatel.css",
         "/static/layout/css/tema_desempenho.css",
-        "/static/layout/css/layout.css",
+        "/static/layout/css/layout-9.css",
     ]
     assert len(page.scripts) == 1
 
@@ -122,6 +122,19 @@ def test_index_rejects_post(client: TestClient) -> None:
 
     assert response.status_code == 405
     assert "GET" in response.headers["allow"]
+
+
+def test_background_request_keeps_the_session_cookie(sign_in) -> None:
+    """Uma consulta que termina depois de um cadastro não apaga o aviso dele.
+
+    Sem mudança na sessão, a resposta não devolve o cookie que recebeu.
+    """
+    client = sign_in("admin")
+    assert "set-cookie" in client.get("/").headers
+
+    response = client.post("/cadastro/etiquetas/previa", data={})
+
+    assert "set-cookie" not in response.headers
 
 
 @pytest.mark.parametrize("role", ["admin", "developer"])

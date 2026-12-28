@@ -1,0 +1,33 @@
+{# Tabela das frequências autorizadas que tocam a procurada. Recebe authorizations #}
+{# (authorized_items) e show_searched, que mostra a frequência medida em cada linha. #}
+<div class="ute-tabela-rolagem">
+    <table class="ute-tabela">
+        <thead>
+            <tr>
+                {% if show_searched %}<th scope="col">Medida (MHz)</th>{% endif %}
+                <th scope="col">Autorizada (MHz)</th>
+                <th scope="col">Largura (kHz)</th>
+                <th scope="col">Entidade</th>
+                <th scope="col">Local</th>
+                <th scope="col">Período</th>
+                <th scope="col">UTE</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in authorizations %}
+            <tr>
+                {% if show_searched %}<td>{{ item.searched }}</td>{% endif %}
+                <td>{{ item.mhz }}</td>
+                <td>{{ item.khz }}</td>
+                <td>{{ item.entity }}</td>
+                <td>{{ item.place or "Não informado" }}</td>
+                <td>
+                    {{ item.start.strftime('%d/%m/%Y') }} a {{ item.end.strftime('%d/%m/%Y') }}
+                    {% for remark in item.remarks %}<strong class="ute-ressalva">{{ remark }}</strong>{% endfor %}
+                </td>
+                <td><a href="{{ url_for('query_ute_detail', ute_id=item.ute_id) }}">{{ item.title }}</a>{% if item.is_indicated %} <strong>(indicada)</strong>{% endif %}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

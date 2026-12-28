@@ -1,4 +1,5 @@
-{# Lotes de etiquetas do evento ou do grupo dele, incluído em event_query_detail.html. #}
+{# Lotes de etiquetas que valem no evento, incluído em event_query_detail.html. Os de sede #}
+{# ainda sem evento só vêm no modo de edição, para quem pode ligá-los a este. #}
 {# Variáveis: label_batches (LabelBatch, ou None se o banco falhou), label_models (os #}
 {# mesmos, por modelo), event_id, in_group, read_only, can_manage_batches e, quando o #}
 {# cadastro é recusado, batch_form e batch_error. A leitura só mostra os lotes; no modo #}
@@ -11,12 +12,12 @@
 {% set permission_labels = {"UM_LOCAL": "Permitido em um local", "TODOS": "Permitido em todos", "NAO_PERMITIDO": "Não permitido"} %}
 <section id="lotes-evento" class="wf-panel consulta-lotes" aria-labelledby="lotes-evento-titulo">
     {% set own_batches = (label_batches or []) | selectattr("event_id", "equalto", event_id) | list %}
-    <h2 id="lotes-evento-titulo" class="consulta-titulo">Lotes de etiquetas{% if grouped %} do grupo{% endif %}</h2>
+    <h2 id="lotes-evento-titulo" class="consulta-titulo">Lotes de etiquetas</h2>
 
     {% if label_batches is none %}
     <p class="form-erro" role="alert">Não foi possível carregar os lotes de etiquetas.</p>
     {% elif not label_batches %}
-    <p>Nenhum lote cadastrado. Sem lote, não é possível registrar etiquetas nos testes.</p>
+    <p>Nenhum lote vale neste evento. Sem lote, não é possível registrar etiquetas nos testes.</p>
     {% else %}
     {% if manages %}
     {# A lixeira geral fica na linha da dica, à direita, alinhada às dos modelos. #}

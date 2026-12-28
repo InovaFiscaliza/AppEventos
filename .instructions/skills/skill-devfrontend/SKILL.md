@@ -13,14 +13,15 @@ Nomes e idioma (ids, classes CSS e `data-*` em português; `name` dos campos e v
 
 | Pasta | Templates (nome usado no código) | Estáticos (`url_for`) |
 |---|---|---|
-| `layout/` | `layout/base.html`, `index`, `header`, `side_menu`, `user_menu`, `event_select`, `notice_dialog`, `work_event_picker`, `registration_layout.html` (menu Cadastro) e `query_layout.html` (menu Consulta) | `layout_static`: temas, `layout.css`, `forms-<n>.css`, `query.css`, `app.js`, fontes e imagens |
+| `layout/` | `layout/base.html`, `index`, `header`, `side_menu`, `user_menu`, `event_select`, `notice_dialog`, `work_event_picker`, `registration_layout.html` (menu Cadastro) e `query_layout.html` (menu Consulta) | `layout_static`: temas, `layout-<n>.css`, `forms-<n>.css`, `query.css`, `app.js`, fontes e imagens |
 | `events/` | `events/event_form.html`, `event_reg.html`, `event_query.html`, `event_query_detail.html`, `event_group_*`, `event_card.html` e as etiquetas (`label_svg`, `label_fields`, `label_preview`, `label_art`) | `events_static`: `event-form-<n>.js`, `label-fields-<n>.js`, `event-group-batches-<n>.js` |
 | `tagging/` | `tagging/tagging_form.html`, `tagging_reg.html`, `tagging_query.html`, `tagging_query_detail.html` | `tagging_static`: `tagging-form-<n>.js`, depois do `record-form-<n>.js` |
-| `common/` | `common/entity_fields.html`: painéis de entidade e responsáveis, incluídos pelos formulários que gravam uma entidade (`entity_required` false a deixa opcional) | `common_static`: `record-form-<n>.js`, partes comuns dos formulários de registro no evento (fiscais, entidade, responsáveis, frequências e anexos), carregado antes do JS do módulo |
-| `emissions/` | `emissions/emission_form.html`, `emission_reg.html`, `emission_query.html`, `emission_query_detail.html` | `emissions_static`: `emission-form-<n>.js` |
-| `issues/` | `<modulo>/<tipo>_reg.html` e `<tipo>_query.html`, em construção | criam `static/` com o primeiro CSS ou JS próprio |
+| `common/` | `common/entity_fields.html`: painel de entidade e responsáveis, uma etapa por vez, incluído pelos formulários que gravam uma entidade (`entity_required` false a deixa opcional; `has_responsibles` false tira os responsáveis, como na UTE) | `common_static`: `record-form-<n>.js`, partes comuns dos formulários de registro no evento (fiscais, entidade, responsáveis, frequências e anexos; ignora as que o formulário não tiver), carregado antes do JS do módulo, e `municipality-<n>.js`, município pelo ponto (emissão e incidente) |
+| `emissions/` | `emissions/emission_form.html`, `emission_reg.html`, `emission_query.html`, `emission_query_detail.html` | sem JS próprio: usa os de `common/` |
+| `issues/` | `issues/issue_form.html`, `issue_reg.html` e `issue_query.html` (consulta em construção) | sem JS próprio: usa os de `common/` |
 | `fiscais/` | `fiscais/fiscais.html` (diretório de fiscais) | `fiscais_static`: `fiscais-<n>.css` e `fiscais.js` |
-| `tickets/` | Criada com a primeira tela, com a mesma estrutura dos módulos. | |
+| `utes/` | `utes/ute_form.html`, incluído por `ute_reg.html`; `ute_query.html`, `ute_query_detail.html` `ute_field.html`, o campo UTE do teste e da emissão; `ute_comparison.html`, a comparação mostrada na consulta dos dois; e `ute_authorized.html`, a tabela de frequências autorizadas | `utes_static`: `utes-<n>.css` e `ute-form-<n>.js` (estações) |
+| `tickets/` | `tickets/ticket_layout.html` (moldura do menu), `ticket_list.html`, `ticket_detail.html` e `ticket_form.html`, incluído por `ticket_new.html` e `ticket_edit.html` | `tickets_static`: `tickets-<n>.css`; sem JS próprio |
 
 Em cada módulo, a tela do Cadastro é `<tipo>_reg.html`, a da Consulta é `<tipo>_query.html` (lista) e `<tipo>_query_detail.html` (detalhe), e o formulário usado pelas duas é `<funcionalidade>_form.html`. Um componente usado por vários módulos vai para `layout/` se pertencer à moldura (diálogos, seletores, avisos); senão, fica no módulo dono do dado e os demais o incluem pelo nome (`events/label_svg.html`).
 
@@ -34,17 +35,17 @@ Em cada módulo, a tela do Cadastro é `<tipo>_reg.html`, a da Consulta é `<tip
 
 ## 3. CSS
 
-Ordem de carga: os temas e `layout.css` vêm de `layout/base.html`. Depois, o `{% block styles %}` dos layouts dos menus acrescenta `forms-<n>.css` e, na Consulta, `query.css`.
+Ordem de carga: os temas e `layout-<n>.css` vêm de `layout/base.html`. Depois, o `{% block styles %}` dos layouts dos menus acrescenta `forms-<n>.css` e, na Consulta, `query.css`.
 
 | Arquivo | Conteúdo | Alterar? |
 |---|---|---|
-| `tema_anatel.css`, `tema_desempenho.css` | Tema institucional exportado do OutSystems (tokens `--color-*`). | Não. Sobrescreva no `layout.css`. |
-| `layout/static/css/layout.css` | Tudo o que é compartilhado entre as páginas, em seções numeradas: fontes, tokens (`--wf-*`, `--azul`), página, cabeçalho, menus, ícones (`icone-*`), moldura dos menus Cadastro e Consulta (`modulo-*`), evento de trabalho, painéis, campos, botões (`.acoes`), diálogos, aviso (`aviso-*`) e utilitários (`.sr-only`). | Sim |
+| `tema_anatel.css`, `tema_desempenho.css` | Tema institucional exportado do OutSystems (tokens `--color-*`). | Não. Sobrescreva no `layout-<n>.css`. |
+| `layout/static/css/layout-<n>.css` | Tudo o que é compartilhado entre as páginas, em seções numeradas: fontes, tokens (`--wf-*`, `--azul`), página, cabeçalho, menus, ícones (`icone-*`), moldura dos menus Cadastro e Consulta (`modulo-*`), evento de trabalho, painéis, campos, botões (`.acoes`), diálogos, aviso (`aviso-*`) e utilitários (`.sr-only`). | Sim |
 | `layout/static/css/forms-<n>.css` | Formulários do Cadastro e da Consulta. Comum aos formulários: `form-*`, `equipe-*`, `fiscal-*`; só de um: `evento-*` ou `teste-*`. | Sim |
 | `layout/static/css/query.css` | O que só existe na Consulta: listas, selos, filtros e botões de ícone (`consulta-*`). | Sim |
 
 - O nome da classe diz a quem ela pertence. Um componente usado por mais de um menu (Cadastro e Consulta) ou por mais de um formulário leva um nome neutro (`modulo-opcao`, `acoes`, `equipe-lista`), nunca o de um deles (`cadastro-*`, `evento-*`).
-- O compartilhado entre páginas vai para o `layout.css`; o dos formulários, para `forms-<n>.css`; o das listas da Consulta, para `query.css`. Um módulo só cria um CSS próprio (`<modulo>/static/css/`) para o que nenhum outro usa. Um seletor não aparece em dois arquivos.
+- O compartilhado entre páginas vai para o `layout-<n>.css`; o dos formulários, para `forms-<n>.css`; o das listas da Consulta, para `query.css`. Um módulo só cria um CSS próprio (`<modulo>/static/css/`) para o que nenhum outro usa. Um seletor não aparece em dois arquivos.
 - Quando um componente passa a ser usado em outro módulo, mova a regra para o CSS comum e renomeie a classe; não reaproveite a classe de outro módulo.
 - Agrupe as regras por componente, na ordem em que ele aparece na tela. Coloque as `@media` logo após as regras do componente.
 - Abra cada funcionalidade com `/* ===== Nome ===== */`. Explique em uma linha as regras que só existem para vencer o tema.
@@ -59,13 +60,13 @@ Ordem de carga: os temas e `layout.css` vêm de `layout/base.html`. Depois, o `{
 
 ## 5. Cache
 
-Os links para CSS e JS levam versão (`layout.css?v=1`). Ao alterar um estático, incremente a versão no template que o carrega. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos dos formulários levam a versão no nome (`forms-2.css`, `tagging-form-14.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
+Ao alterar um CSS ou JS, o navegador precisa recebê-lo com outro endereço. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos que mudam levam a versão no nome (`layout-9.css`, `forms-7.css`, `tagging-form-14.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
 
 ## 6. Identidade visual
 
 A aplicação segue o tema institucional da Anatel, herdado do OutSystems/RF.Fusion, e é usada em campo, no celular.
 
-- **Cores:** use apenas tokens. Para texto e superfícies, `--wf-text`, `--wf-text-soft`, `--wf-border`, `--wf-surface` e `--wf-surface-soft`. Para destaque, `--wf-accent` e `--wf-accent-dark`. Para estados, `--color-success`, `--color-warning` e `--color-error`. Para o azul institucional, `--color-primary` (botões) e `--azul` (texto e marca, em `layout.css`).
+- **Cores:** use apenas tokens. Para texto e superfícies, `--wf-text`, `--wf-text-soft`, `--wf-border`, `--wf-surface` e `--wf-surface-soft`. Para destaque, `--wf-accent` e `--wf-accent-dark`. Para estados, `--color-success`, `--color-warning` e `--color-error`. Para o azul institucional, `--color-primary` (botões) e `--azul` (texto e marca, em `layout-<n>.css`).
 - **Tipografia:** Rawline nos pesos 400 (dados), 600 e 700 (títulos e rótulos).
 - **Ícones:** FontAwesome. Um estado é sempre comunicado com cor, ícone e texto juntos.
 - **Espaçamento:** `--wf-content-gutter` e `--wf-content-block-space`.

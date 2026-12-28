@@ -20,6 +20,7 @@ from src.modules.tagging.models import (
     MAX_LOCATION_LENGTH,
     MAX_OTHER_EQUIPMENT_LENGTH,
     OTHER_EQUIPMENT_TYPE,
+    UTE_LICENSE,
     TaggingError,
     TaggingFiscal,
     TaggingFormData,
@@ -227,6 +228,12 @@ class TaggingRegistration(Registration):
             self._values(options["licenses"], "CO_LICENCA"),
             "Escolha a licença.",
         )
+        # Com outra licença, a UTE escolhida antes de trocá-la é descartada.
+        ute_id = (
+            self._validate_ute(data.ute_id, options["utes"])
+            if license_code == UTE_LICENSE
+            else None
+        )
         permission = self._choice(
             data.permission_code,
             self._values(options["permissions"], "CO_PERMISSAO"),
@@ -250,6 +257,7 @@ class TaggingRegistration(Registration):
             equipment_quantity=quantity,
             is_equipment_approved=approved == "1",
             license_code=license_code,
+            ute_id=ute_id,
             permission_code=permission,
             notes=data.notes.strip() or None,
             approval_number=approval_number,

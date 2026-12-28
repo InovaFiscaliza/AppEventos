@@ -7,7 +7,7 @@
 -- fiscais por emissão/incidente e frequências na conclusão do teste.
 -- Os alertas de frequência e registros de auditoria são gerados pela aplicação.
 -- Decisões provisórias para pendências do documento:
---   * As frequências do teste e da emissão suspeita ficam juntas em TB_FREQ_EMITIDA,
+--   * As frequências do teste, da emissão suspeita e do incidente ficam em TB_FREQ_EMITIDA,
 --     com a largura de banda digitada em VR_BW_KHZ (sem tabela de larguras). MHz e kHz
 --     são NUMERIC sem limite de casas decimais.
 --   * Anexos guardam somente metadados e referência; forma de armazenamento a definir.
@@ -897,6 +897,7 @@ CREATE TABLE IF NOT EXISTS "TB_TESTE_ETIQUETAGEM" (
     "DE_LOCAL"                   VARCHAR(200) NOT NULL,
     "IC_EQUIPAMENTO_HOMOLOGADO"  SMALLINT     NOT NULL CONSTRAINT "DF_TB_TESTE_ETIQUETAGEM_IC_EQUIPAMENTO_HOMOLOGADO_01" DEFAULT 0,
     "QT_EQUIPAMENTO"             INTEGER      NOT NULL CONSTRAINT "DF_TB_TESTE_ETIQUETAGEM_QT_EQUIPAMENTO_01" DEFAULT 1,
+    "ID_UTE"                     INTEGER,
     "TX_OBSERVACAO"              JSONB,
     "DH_CRIACAO"                 TIMESTAMPTZ  NOT NULL CONSTRAINT "DF_TB_TESTE_ETIQUETAGEM_DH_CRIACAO_01" DEFAULT now(),
     CONSTRAINT "PK_TB_TESTE_ETIQUETAGEM" PRIMARY KEY ("ID_TESTE_ETIQUETAGEM"),
@@ -1046,7 +1047,7 @@ CREATE TABLE IF NOT EXISTS "TB_EMISSAO_SUSPEITA" (
     "ID_ENTIDADE"           INTEGER,
     "CO_IDENTIFICACAO"      VARCHAR(20)   NOT NULL,
     "IC_INTERFERENTE"       SMALLINT      NOT NULL,
-    "CO_UTE"                VARCHAR(30),
+    "ID_UTE"                INTEGER,
     "CO_SITUACAO"           VARCHAR(20)   NOT NULL,
     "TX_OBSERVACAO"         TEXT,
     "DH_CRIACAO"            TIMESTAMPTZ   NOT NULL CONSTRAINT "DF_TB_EMISSAO_SUSPEITA_DH_CRIACAO_01" DEFAULT now(),
@@ -1064,7 +1065,6 @@ CREATE TABLE IF NOT EXISTS "TB_EMISSAO_SUSPEITA" (
     CONSTRAINT "CC_TB_EMISSAO_SUSPEITA_VR_LATITUDE_01" CHECK ("VR_LATITUDE" BETWEEN -90 AND 90),
     CONSTRAINT "CC_TB_EMISSAO_SUSPEITA_VR_LONGITUDE_01" CHECK ("VR_LONGITUDE" BETWEEN -180 AND 180),
     CONSTRAINT "CC_TB_EMISSAO_SUSPEITA_IC_INTERFERENTE_01" CHECK ("IC_INTERFERENTE" IN (0, 1)),
-    CONSTRAINT "CC_TB_EMISSAO_SUSPEITA_CO_UTE_01" CHECK (btrim("CO_UTE") <> ''),
     CONSTRAINT "CC_TB_EMISSAO_SUSPEITA_TX_OBSERVACAO_01" CHECK (btrim("TX_OBSERVACAO") <> '')
 );
 CREATE INDEX IF NOT EXISTS "IX_TB_EMISSAO_SUSPEITA_01" ON "TB_EMISSAO_SUSPEITA" ("ID_EVENTO");
@@ -1127,17 +1127,61 @@ CREATE INDEX IF NOT EXISTS "IX_TB_TICKET_EMISSAO_SUSPEITA_03"
     ON "TB_TICKET_EMISSAO_SUSPEITA" ("ID_TICKET", "ID_EVENTO");
 
 -- =====================================================================
--- Frequências emitidas (teste de etiquetagem ou emissão suspeita)
+-- Local e entidade do incidente
 -- =====================================================================
 
--- Cada frequência pertence a um só registro: um teste de etiquetagem ou uma
--- emissão suspeita. ID_EVENTO, com as FKs compostas, garante que ela está no
+-- TB_INCIDENTE é criada antes de TB_ENTIDADE; por isso estas colunas e as FKs
+-- entram aqui, tanto num banco novo quanto num existente. A entidade é opcional,
+-- como na emissão suspeita. Um incidente anterior à coluna recebe o município do
+-- evento.
+DO $local_incidente$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = '"TB_INCIDENTE"'::regclass
+          AND attname = 'CO_MUNICIPIO_IBGE'
+          AND NOT attisdropped
+    ) THEN
+        ALTER TABLE "TB_INCIDENTE" ADD COLUMN "CO_MUNICIPIO_IBGE" INTEGER;
+        UPDATE "TB_INCIDENTE" AS incidente
+        SET "CO_MUNICIPIO_IBGE" = evento."CO_MUNICIPIO_IBGE"
+        FROM "TB_EVENTO" AS evento
+        WHERE evento."ID_EVENTO" = incidente."ID_EVENTO";
+        ALTER TABLE "TB_INCIDENTE"
+            ALTER COLUMN "CO_MUNICIPIO_IBGE" SET NOT NULL,
+            ADD CONSTRAINT "FK_TB_INCIDENTE_TB_MUNICIPIO" FOREIGN KEY ("CO_MUNICIPIO_IBGE")
+                REFERENCES "TB_MUNICIPIO" ("CO_MUNICIPIO_IBGE");
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = '"TB_INCIDENTE"'::regclass
+          AND attname = 'ID_ENTIDADE'
+          AND NOT attisdropped
+    ) THEN
+        ALTER TABLE "TB_INCIDENTE"
+            ADD COLUMN "ID_ENTIDADE" INTEGER,
+            ADD CONSTRAINT "FK_TB_INCIDENTE_TB_ENTIDADE" FOREIGN KEY ("ID_ENTIDADE")
+                REFERENCES "TB_ENTIDADE" ("ID_ENTIDADE");
+    END IF;
+END
+$local_incidente$;
+CREATE INDEX IF NOT EXISTS "IX_TB_INCIDENTE_05" ON "TB_INCIDENTE" ("CO_MUNICIPIO_IBGE");
+CREATE INDEX IF NOT EXISTS "IX_TB_INCIDENTE_06" ON "TB_INCIDENTE" ("ID_ENTIDADE");
+
+-- =====================================================================
+-- Frequências emitidas (teste de etiquetagem, emissão suspeita ou incidente)
+-- =====================================================================
+
+-- Cada frequência pertence a um só registro: um teste de etiquetagem, uma
+-- emissão suspeita ou um incidente. ID_EVENTO, com as FKs compostas, garante que ela está no
 -- mesmo evento do registro e permite comparar as frequências do evento.
 CREATE TABLE IF NOT EXISTS "TB_FREQ_EMITIDA" (
     "ID_FREQ_EMITIDA"       INTEGER GENERATED BY DEFAULT AS IDENTITY,
     "ID_EVENTO"             INTEGER     NOT NULL,
     "ID_TESTE_ETIQUETAGEM"  INTEGER,
     "ID_EMISSAO_SUSPEITA"   INTEGER,
+    "ID_INCIDENTE"          INTEGER,
     "VR_FREQUENCIA_MHZ"     NUMERIC     NOT NULL,
     "VR_BW_KHZ"             NUMERIC     NOT NULL,
     "ID_TIPO_APLICACAO"     INTEGER     NOT NULL,
@@ -1147,12 +1191,14 @@ CREATE TABLE IF NOT EXISTS "TB_FREQ_EMITIDA" (
         REFERENCES "TB_TESTE_ETIQUETAGEM" ("ID_TESTE_ETIQUETAGEM", "ID_EVENTO"),
     CONSTRAINT "FK_TB_FREQ_EMITIDA_TB_EMISSAO_SUSPEITA" FOREIGN KEY ("ID_EMISSAO_SUSPEITA", "ID_EVENTO")
         REFERENCES "TB_EMISSAO_SUSPEITA" ("ID_EMISSAO_SUSPEITA", "ID_EVENTO"),
+    CONSTRAINT "FK_TB_FREQ_EMITIDA_TB_INCIDENTE" FOREIGN KEY ("ID_INCIDENTE", "ID_EVENTO")
+        REFERENCES "TB_INCIDENTE" ("ID_INCIDENTE", "ID_EVENTO"),
     CONSTRAINT "FK_TB_FREQ_EMITIDA_TB_TIPO_APLICACAO" FOREIGN KEY ("ID_TIPO_APLICACAO")
         REFERENCES "TB_TIPO_APLICACAO" ("ID_TIPO_APLICACAO"),
     CONSTRAINT "CC_TB_FREQ_EMITIDA_VR_FREQUENCIA_MHZ_01" CHECK ("VR_FREQUENCIA_MHZ" > 0),
     CONSTRAINT "CC_TB_FREQ_EMITIDA_VR_BW_KHZ_01" CHECK ("VR_BW_KHZ" > 0),
     CONSTRAINT "CC_TB_FREQ_EMITIDA_ORIGEM_01"
-        CHECK (num_nonnulls("ID_TESTE_ETIQUETAGEM", "ID_EMISSAO_SUSPEITA") = 1)
+        CHECK (num_nonnulls("ID_TESTE_ETIQUETAGEM", "ID_EMISSAO_SUSPEITA", "ID_INCIDENTE") = 1)
 );
 
 -- Em um banco anterior, a largura de banda volta a ser digitada em VR_BW_KHZ:
@@ -1289,6 +1335,27 @@ BEGIN
 END
 $frequencia_origem$;
 
+-- Em um banco anterior, a frequência não podia pertencer a um incidente.
+DO $frequencia_incidente$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = '"TB_FREQ_EMITIDA"'::regclass
+          AND attname = 'ID_INCIDENTE'
+          AND NOT attisdropped
+    ) THEN
+        ALTER TABLE "TB_FREQ_EMITIDA"
+            ADD COLUMN "ID_INCIDENTE" INTEGER,
+            DROP CONSTRAINT "CC_TB_FREQ_EMITIDA_ORIGEM_01",
+            ADD CONSTRAINT "FK_TB_FREQ_EMITIDA_TB_INCIDENTE"
+                FOREIGN KEY ("ID_INCIDENTE", "ID_EVENTO")
+                REFERENCES "TB_INCIDENTE" ("ID_INCIDENTE", "ID_EVENTO"),
+            ADD CONSTRAINT "CC_TB_FREQ_EMITIDA_ORIGEM_01"
+                CHECK (num_nonnulls("ID_TESTE_ETIQUETAGEM", "ID_EMISSAO_SUSPEITA", "ID_INCIDENTE") = 1);
+    END IF;
+END
+$frequencia_incidente$;
+
 -- Frequência e largura sem limite de casas decimais (antes NUMERIC(12, 3)).
 ALTER TABLE "TB_FREQ_EMITIDA"
     ALTER COLUMN "VR_FREQUENCIA_MHZ" TYPE NUMERIC,
@@ -1308,7 +1375,9 @@ CREATE INDEX IF NOT EXISTS "IX_TB_FREQ_EMITIDA_04"
     ON "TB_FREQ_EMITIDA" ("VR_FREQUENCIA_MHZ");
 CREATE INDEX IF NOT EXISTS "IX_TB_FREQ_EMITIDA_05"
     ON "TB_FREQ_EMITIDA" ("ID_EMISSAO_SUSPEITA", "ID_EVENTO");
--- Apoia a comparação das frequências de testes e emissões dentro do evento.
+CREATE INDEX IF NOT EXISTS "IX_TB_FREQ_EMITIDA_07"
+    ON "TB_FREQ_EMITIDA" ("ID_INCIDENTE", "ID_EVENTO");
+-- Apoia a comparação das frequências dos registros dentro do evento.
 CREATE INDEX IF NOT EXISTS "IX_TB_FREQ_EMITIDA_06"
     ON "TB_FREQ_EMITIDA" ("ID_EVENTO", "VR_FREQUENCIA_MHZ");
 
@@ -1536,6 +1605,135 @@ CREATE INDEX IF NOT EXISTS "IX_TB_TESTE_ETIQUETAGEM_ANEXO_01"
     ON "TB_TESTE_ETIQUETAGEM_ANEXO" ("ID_TESTE_ETIQUETAGEM");
 
 -- =====================================================================
+-- Uso Temporário do Espectro (UTE)
+-- =====================================================================
+
+-- Autorização da Anatel para uma entidade transmitir por um período, publicada
+-- num ato do SEI. Vale para um evento ou, no máximo, para um grupo de eventos.
+-- As frequências autorizadas ficam em TB_UTE_FREQUENCIA, separadas das medidas
+-- em campo (TB_FREQ_EMITIDA): autorizar e medir são fatos diferentes, e a
+-- comparação entre eles é feita na consulta.
+CREATE TABLE IF NOT EXISTS "TB_UTE" (
+    "ID_UTE"            INTEGER GENERATED BY DEFAULT AS IDENTITY,
+    "ID_EVENTO"         INTEGER,
+    "ID_GRUPO_EVENTO"   INTEGER,
+    "ID_ENTIDADE"       INTEGER     NOT NULL,
+    "NU_ATO"            INTEGER,
+    "DT_ATO"            DATE,
+    "CO_PROCESSO"       VARCHAR(30),
+    "CO_DOCUMENTO_SEI"  VARCHAR(20),
+    "ED_ATO"            TEXT,
+    "DT_INICIO"         DATE        NOT NULL,
+    "DT_FIM"            DATE        NOT NULL,
+    "TX_OBSERVACAO"     TEXT,
+    "ID_FISCAL"         INTEGER     NOT NULL,
+    "DH_CRIACAO"        TIMESTAMPTZ NOT NULL CONSTRAINT "DF_TB_UTE_DH_CRIACAO_01" DEFAULT now(),
+    CONSTRAINT "PK_TB_UTE" PRIMARY KEY ("ID_UTE"),
+    CONSTRAINT "FK_TB_UTE_TB_EVENTO" FOREIGN KEY ("ID_EVENTO")
+        REFERENCES "TB_EVENTO" ("ID_EVENTO"),
+    CONSTRAINT "FK_TB_UTE_TB_GRUPO_EVENTO" FOREIGN KEY ("ID_GRUPO_EVENTO")
+        REFERENCES "TB_GRUPO_EVENTO" ("ID_GRUPO_EVENTO"),
+    CONSTRAINT "FK_TB_UTE_TB_ENTIDADE" FOREIGN KEY ("ID_ENTIDADE")
+        REFERENCES "TB_ENTIDADE" ("ID_ENTIDADE"),
+    CONSTRAINT "FK_TB_UTE_TB_FISCAL" FOREIGN KEY ("ID_FISCAL")
+        REFERENCES "TB_FISCAL" ("ID_FISCAL"),
+    CONSTRAINT "CC_TB_UTE_DONO_01" CHECK (num_nonnulls("ID_EVENTO", "ID_GRUPO_EVENTO") = 1),
+    -- O número do ato recomeça a cada ano: só identifica junto com a data.
+    CONSTRAINT "CC_TB_UTE_NU_ATO_01" CHECK (
+        "NU_ATO" > 0 AND num_nonnulls("NU_ATO", "DT_ATO") IN (0, 2)
+    ),
+    CONSTRAINT "CC_TB_UTE_CO_PROCESSO_01" CHECK (btrim("CO_PROCESSO") <> ''),
+    CONSTRAINT "CC_TB_UTE_CO_DOCUMENTO_SEI_01" CHECK (btrim("CO_DOCUMENTO_SEI") <> ''),
+    CONSTRAINT "CC_TB_UTE_ED_ATO_01" CHECK ("ED_ATO" LIKE 'https://%'),
+    CONSTRAINT "CC_TB_UTE_DT_FIM_01" CHECK ("DT_FIM" >= "DT_INICIO"),
+    CONSTRAINT "CC_TB_UTE_TX_OBSERVACAO_01" CHECK (btrim("TX_OBSERVACAO") <> '')
+);
+-- O mesmo ato não é cadastrado duas vezes: se vale para vários eventos, é do grupo.
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_TB_UTE_01" ON "TB_UTE" ("NU_ATO", "DT_ATO");
+CREATE INDEX IF NOT EXISTS "IX_TB_UTE_02" ON "TB_UTE" ("ID_EVENTO");
+CREATE INDEX IF NOT EXISTS "IX_TB_UTE_03" ON "TB_UTE" ("ID_GRUPO_EVENTO");
+CREATE INDEX IF NOT EXISTS "IX_TB_UTE_04" ON "TB_UTE" ("ID_ENTIDADE");
+
+-- Estação do ato, com o número que ela tem nele. O local é opcional porque nem
+-- todo ato informa.
+CREATE TABLE IF NOT EXISTS "TB_UTE_ESTACAO" (
+    "ID_UTE_ESTACAO"     INTEGER GENERATED BY DEFAULT AS IDENTITY,
+    "ID_UTE"             INTEGER NOT NULL,
+    "NU_ESTACAO"         INTEGER NOT NULL,
+    "DE_LOCAL"           VARCHAR(300),
+    "CO_MUNICIPIO_IBGE"  INTEGER,
+    "VR_LATITUDE"        NUMERIC(9, 6),
+    "VR_LONGITUDE"       NUMERIC(9, 6),
+    CONSTRAINT "PK_TB_UTE_ESTACAO" PRIMARY KEY ("ID_UTE_ESTACAO"),
+    CONSTRAINT "FK_TB_UTE_ESTACAO_TB_UTE" FOREIGN KEY ("ID_UTE")
+        REFERENCES "TB_UTE" ("ID_UTE"),
+    CONSTRAINT "FK_TB_UTE_ESTACAO_TB_MUNICIPIO" FOREIGN KEY ("CO_MUNICIPIO_IBGE")
+        REFERENCES "TB_MUNICIPIO" ("CO_MUNICIPIO_IBGE"),
+    CONSTRAINT "CC_TB_UTE_ESTACAO_NU_ESTACAO_01" CHECK ("NU_ESTACAO" > 0),
+    CONSTRAINT "CC_TB_UTE_ESTACAO_DE_LOCAL_01" CHECK (btrim("DE_LOCAL") <> ''),
+    CONSTRAINT "CC_TB_UTE_ESTACAO_VR_LATITUDE_01" CHECK ("VR_LATITUDE" BETWEEN -90 AND 90),
+    CONSTRAINT "CC_TB_UTE_ESTACAO_VR_LONGITUDE_01" CHECK ("VR_LONGITUDE" BETWEEN -180 AND 180),
+    CONSTRAINT "CC_TB_UTE_ESTACAO_COORDENADAS_01"
+        CHECK (num_nonnulls("VR_LATITUDE", "VR_LONGITUDE") IN (0, 2))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_TB_UTE_ESTACAO_01"
+    ON "TB_UTE_ESTACAO" ("ID_UTE", "NU_ESTACAO");
+CREATE INDEX IF NOT EXISTS "IX_TB_UTE_ESTACAO_02" ON "TB_UTE_ESTACAO" ("CO_MUNICIPIO_IBGE");
+
+-- Frequência autorizada a uma estação.
+CREATE TABLE IF NOT EXISTS "TB_UTE_FREQUENCIA" (
+    "ID_UTE_FREQUENCIA"  INTEGER GENERATED BY DEFAULT AS IDENTITY,
+    "ID_UTE_ESTACAO"     INTEGER NOT NULL,
+    "VR_FREQUENCIA_MHZ"  NUMERIC NOT NULL,
+    "VR_BW_KHZ"          NUMERIC NOT NULL,
+    CONSTRAINT "PK_TB_UTE_FREQUENCIA" PRIMARY KEY ("ID_UTE_FREQUENCIA"),
+    CONSTRAINT "FK_TB_UTE_FREQUENCIA_TB_UTE_ESTACAO" FOREIGN KEY ("ID_UTE_ESTACAO")
+        REFERENCES "TB_UTE_ESTACAO" ("ID_UTE_ESTACAO"),
+    CONSTRAINT "CC_TB_UTE_FREQUENCIA_VR_FREQUENCIA_MHZ_01" CHECK ("VR_FREQUENCIA_MHZ" > 0),
+    CONSTRAINT "CC_TB_UTE_FREQUENCIA_VR_BW_KHZ_01" CHECK ("VR_BW_KHZ" > 0)
+);
+-- A mesma frequência e largura não se repete na estação.
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_TB_UTE_FREQUENCIA_01"
+    ON "TB_UTE_FREQUENCIA" ("ID_UTE_ESTACAO", "VR_FREQUENCIA_MHZ", "VR_BW_KHZ");
+
+-- UTE indicada no teste e na emissão. As colunas e as chaves entram aqui porque
+-- TB_UTE é criada depois das duas tabelas e porque o banco pode ser anterior a elas.
+ALTER TABLE "TB_TESTE_ETIQUETAGEM" ADD COLUMN IF NOT EXISTS "ID_UTE" INTEGER;
+ALTER TABLE "TB_TESTE_ETIQUETAGEM"
+    DROP CONSTRAINT IF EXISTS "FK_TB_TESTE_ETIQUETAGEM_TB_UTE",
+    DROP CONSTRAINT IF EXISTS "CC_TB_TESTE_ETIQUETAGEM_ID_UTE_01",
+    ADD CONSTRAINT "FK_TB_TESTE_ETIQUETAGEM_TB_UTE" FOREIGN KEY ("ID_UTE") REFERENCES "TB_UTE" ("ID_UTE"),
+    ADD CONSTRAINT "CC_TB_TESTE_ETIQUETAGEM_ID_UTE_01" CHECK ("ID_UTE" IS NULL OR "CO_LICENCA" = 'UTE');
+CREATE INDEX IF NOT EXISTS "IX_TB_TESTE_ETIQUETAGEM_07" ON "TB_TESTE_ETIQUETAGEM" ("ID_UTE");
+
+ALTER TABLE "TB_EMISSAO_SUSPEITA" ADD COLUMN IF NOT EXISTS "ID_UTE" INTEGER;
+ALTER TABLE "TB_EMISSAO_SUSPEITA"
+    DROP CONSTRAINT IF EXISTS "FK_TB_EMISSAO_SUSPEITA_TB_UTE",
+    ADD CONSTRAINT "FK_TB_EMISSAO_SUSPEITA_TB_UTE" FOREIGN KEY ("ID_UTE") REFERENCES "TB_UTE" ("ID_UTE");
+CREATE INDEX IF NOT EXISTS "IX_TB_EMISSAO_SUSPEITA_08" ON "TB_EMISSAO_SUSPEITA" ("ID_UTE");
+
+-- CO_UTE era texto livre e deu lugar a ID_UTE. Só sai se estiver vazia: um valor
+-- digitado precisa antes ser ligado, por uma pessoa, à UTE correspondente.
+DO $co_ute$
+DECLARE
+    has_values BOOLEAN;
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'TB_EMISSAO_SUSPEITA' AND column_name = 'CO_UTE'
+    ) THEN
+        EXECUTE 'SELECT EXISTS (SELECT 1 FROM "TB_EMISSAO_SUSPEITA" WHERE "CO_UTE" IS NOT NULL)'
+            INTO has_values;
+        IF has_values THEN
+            RAISE EXCEPTION 'TB_EMISSAO_SUSPEITA.CO_UTE tem valores: ligue-os a TB_UTE antes de remover a coluna.';
+        END IF;
+        ALTER TABLE "TB_EMISSAO_SUSPEITA" DROP COLUMN "CO_UTE";
+    END IF;
+END
+$co_ute$;
+
+-- =====================================================================
 -- Documentação das tabelas
 -- =====================================================================
 
@@ -1573,7 +1771,7 @@ COMMENT ON TABLE "TB_EMISSAO_SUSPEITA" IS
 COMMENT ON TABLE "TB_EMISSAO_SUSPEITA_FISCAL" IS 'Fiscais participantes de cada emissão suspeita.';
 COMMENT ON TABLE "TB_EMISSAO_SUSPEITA_ANEXO" IS 'Metadados e referência dos anexos de emissões suspeitas.';
 COMMENT ON TABLE "TB_FREQ_EMITIDA" IS
-    'Frequências emitidas por um teste de etiquetagem ou por uma emissão suspeita (um dos dois).';
+    'Frequências emitidas por um teste de etiquetagem, uma emissão suspeita ou um incidente (só um deles).';
 COMMENT ON TABLE "TB_INCIDENTE" IS 'Incidentes de fiscalização (BSR/Jammer, ERB Fake).';
 COMMENT ON TABLE "TB_INCIDENTE_FISCAL" IS 'Fiscais participantes de cada incidente.';
 COMMENT ON TABLE "TB_INCIDENTE_ANEXO" IS 'Metadados e referência dos anexos de incidentes.';
@@ -1645,17 +1843,35 @@ COMMENT ON COLUMN "TB_FREQ_EMITIDA"."ID_TIPO_APLICACAO" IS
 COMMENT ON COLUMN "TB_TICKET_EMISSAO_SUSPEITA"."ID_EVENTO" IS
     'Chave primária - TB_EVENTO. Evento comum ao ticket e à emissão suspeita.';
 COMMENT ON COLUMN "TB_FREQ_EMITIDA"."ID_EVENTO" IS
-    'Chave primária - TB_EVENTO. Evento comum à frequência e ao teste ou à emissão suspeita.';
+    'Chave primária - TB_EVENTO. Evento comum à frequência e ao teste, à emissão suspeita ou ao incidente.';
+COMMENT ON TABLE "TB_UTE" IS
+    'Autorizações de Uso Temporário do Espectro (atos do SEI) de um evento ou de um grupo de eventos.';
+COMMENT ON TABLE "TB_UTE_ESTACAO" IS 'Estações de uma UTE, com o número que têm no ato.';
+COMMENT ON TABLE "TB_UTE_FREQUENCIA" IS
+    'Frequências autorizadas por UTE a cada estação. As medidas em campo ficam em TB_FREQ_EMITIDA.';
+COMMENT ON COLUMN "TB_UTE"."ID_FISCAL" IS
+    'Chave primária - TB_FISCAL. Fiscal que conferiu e gravou a UTE.';
+COMMENT ON COLUMN "TB_UTE"."ED_ATO" IS 'Endereço público do ato no SEI.';
 COMMENT ON COLUMN "TB_EMISSAO_SUSPEITA"."DE_LOCAL_REGIAO" IS
     'Local ou ponto de referência da emissão (ex.: Portão 3, setor norte).';
 COMMENT ON COLUMN "TB_EMISSAO_SUSPEITA"."ID_ENTIDADE" IS
     'Chave primária - TB_ENTIDADE. Entidade dona da emissão, quando identificada (opcional).';
 COMMENT ON COLUMN "TB_EMISSAO_SUSPEITA"."IC_INTERFERENTE" IS
     'A emissão causa interferência (0 - Não; 1 - Sim).';
-COMMENT ON COLUMN "TB_EMISSAO_SUSPEITA"."CO_UTE" IS
-    'Código da autorização de Uso Temporário do Espectro, quando houver (ex.: 1234-AB).';
+COMMENT ON COLUMN "TB_EMISSAO_SUSPEITA"."ID_UTE" IS
+    'Chave estrangeira - TB_UTE. Autorização apresentada para a emissão, quando houver.';
+COMMENT ON COLUMN "TB_TESTE_ETIQUETAGEM"."ID_UTE" IS
+    'Chave estrangeira - TB_UTE. Só com CO_LICENCA UTE; nula enquanto o ato não é cadastrado.';
 COMMENT ON COLUMN "TB_EMISSAO_SUSPEITA"."TX_OBSERVACAO" IS
     'Descrição livre da emissão suspeita.';
+COMMENT ON COLUMN "TB_INCIDENTE"."CO_MUNICIPIO_IBGE" IS
+    'Chave primária - TB_MUNICIPIO. Município em que o incidente ocorreu.';
+COMMENT ON COLUMN "TB_INCIDENTE"."ID_ENTIDADE" IS
+    'Chave primária - TB_ENTIDADE. Entidade envolvida no incidente, quando identificada (opcional).';
+COMMENT ON COLUMN "TL_TICKET"."CO_RESPONSAVEL" IS
+    'ID_FISCAL de quem fez a operação, em texto; nulo quando foi o sistema.';
+COMMENT ON COLUMN "TL_TICKET"."TX_CONTEUDO" IS
+    'Texto da operação: relato, providência da conclusão ou motivo da devolução.';
 COMMENT ON COLUMN "TB_TICKET_INCIDENTE"."ID_EVENTO" IS
     'Chave primária - TB_EVENTO. Evento comum ao ticket e ao incidente.';
 COMMENT ON COLUMN "TB_TESTE_ETIQUETAGEM_ANEXO"."NO_PATH" IS
@@ -1720,6 +1936,28 @@ INSERT INTO "TB_TIPO_INCIDENTE" ("CO_TIPO_INCIDENTE", "DE_TIPO_INCIDENTE") VALUE
     ('BSR', 'Bloqueador de sinal (BSR/Jammer)'),
     ('ERB_FAKE', 'ERB Fake')
 ON CONFLICT ("CO_TIPO_INCIDENTE") DO NOTHING;
+
+INSERT INTO "TB_SITUACAO_TICKET" ("CO_SITUACAO", "DE_SITUACAO") VALUES
+    ('PENDENTE', 'Pendente'),
+    ('CONCLUIDA_FISCAL', 'Concluída Pelo Fiscal'),
+    ('CONCLUIDA_COORD', 'Concluída Pelo Coordenador')
+ON CONFLICT ("CO_SITUACAO") DO NOTHING;
+
+INSERT INTO "TB_PRIORIDADE_TICKET" ("CO_PRIORIDADE", "DE_PRIORIDADE") VALUES
+    ('BAIXA', 'Baixa'),
+    ('MEDIA', 'Média'),
+    ('ALTA', 'Alta')
+ON CONFLICT ("CO_PRIORIDADE") DO NOTHING;
+
+INSERT INTO "TB_OPERACAO_TICKET" ("CO_OPERACAO", "DE_OPERACAO") VALUES
+    ('ABERTURA_AUTOMATICA', 'Abertura automática'),
+    ('ABERTURA', 'Abertura'),
+    ('EDICAO', 'Edição'),
+    ('RELATO', 'Relato'),
+    ('CONCLUSAO_FISCAL', 'Conclusão pelo fiscal'),
+    ('CONCLUSAO_COORD', 'Conclusão pelo coordenador'),
+    ('DEVOLUCAO', 'Devolução ao fiscal')
+ON CONFLICT ("CO_OPERACAO") DO NOTHING;
 
 INSERT INTO "TB_PERFIL_ENTIDADE" ("CO_PERFIL", "DE_PERFIL") VALUES
     ('PF', 'Pessoa Física'),

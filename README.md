@@ -45,13 +45,13 @@ src/
 │   │   ├── header.py       # Contexto do cabeçalho de todas as páginas
 │   │   ├── work_event.py   # Contexto do evento de trabalho
 │   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, notice_dialog, work_event_picker, registration_layout e query_layout (menus)
-│   │   └── static/         # Temas, layout.css, forms-5.css (formulários), query.css (listas da Consulta), app.js, fontes e imagens
-│   ├── common/             # Sem rota: o que o teste e a emissão compartilham
-│   │   ├── record_form.py  # Entidade, responsáveis, anexos e números no formato da tela
+│   │   └── static/         # Temas, layout-9.css, forms-7.css (formulários), query.css (listas da Consulta), app.js, fontes e imagens
+│   ├── common/             # Sem rota: o que o teste, a emissão, o incidente e a UTE compartilham
+│   │   ├── record_form.py  # Entidade, responsáveis, município, anexos e números no formato da tela
 │   │   ├── attachment_uploads.py # Arquivos de anexo enviados com o formulário
 │   │   ├── attachment_responses.py # Entrega do arquivo do anexo e da miniatura
 │   │   ├── templates/      # entity_fields.html: painéis de entidade e responsáveis
-│   │   └── static/         # record-form-2.js: fiscais, entidade, responsáveis, frequências e anexos
+│   │   └── static/         # record-form-4.js: fiscais, entidade, responsáveis, frequências e anexos; municipality-1.js: município pelo ponto (Ibama)
 │   ├── events/             # Evento e grupo de eventos (modules/events), com os lotes e a arte das etiquetas
 │   │   ├── router.py       # Cadastro e consulta de evento e de grupo, lotes, arte e buscas (município, ação)
 │   │   ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
@@ -62,13 +62,25 @@ src/
 │   │   ├── router.py       # Cadastro e consulta do teste, buscas e anexos
 │   │   ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
 │   │   ├── templates/      # tagging_form, tagging_reg, tagging_query, tagging_query_detail
-│   │   └── static/         # tagging-form-15.js: etiquetas, homologação e tipo "Outros"
+│   │   └── static/         # tagging-form-16.js: etiquetas, homologação, tipo "Outros" e UTE
 │   ├── emissions/          # Emissão suspeita (modules/emissions)
 │   │   ├── router.py       # Cadastro e consulta da emissão e anexos
 │   │   ├── emission_form.py # Dados do formulário, cartões da consulta e conversão da emissão gravada
-│   │   ├── templates/      # emission_form, emission_reg, emission_query, emission_query_detail
-│   │   └── static/         # emission-form-1.js: município pelo ponto (Ibama)
-│   ├── issues/             # Incidente (modules/issues): router.py e templates, em construção
+│   │   └── templates/      # emission_form, emission_reg, emission_query, emission_query_detail
+│   ├── issues/             # Incidente (modules/issues); a consulta está em construção
+│   │   ├── router.py       # Cadastro do incidente
+│   │   ├── issue_form.py   # Dados do formulário
+│   │   └── templates/      # issue_form, issue_reg, issue_query
+│   ├── tickets/            # Menu Tickets (modules/tickets)
+│   │   ├── router.py       # Lista, abertura, edição e tratamento
+│   │   ├── ticket_form.py  # Dados do formulário, cartões da lista e histórico
+│   │   ├── templates/      # ticket_layout, ticket_list, ticket_new, ticket_edit, ticket_form, ticket_detail
+│   │   └── static/css/     # tickets-1.css
+│   ├── utes/               # UTE (modules/utes)
+│   │   ├── router.py       # Leitura do ato, cadastro, consulta, edição e exclusão
+│   │   ├── ute_views.py    # Dados do formulário e da consulta; comparação com o teste e a emissão
+│   │   ├── templates/      # ute_reg, ute_form, ute_query, ute_query_detail, ute_authorized, ute_comparison (teste e emissão) e ute_field (campo UTE do teste e da emissão)
+│   │   └── static/         # css/utes-3.css e js/ute-form-2.js
 │   └── fiscais/            # Menu Fiscais (só nos modos Administrador e Desenvolvedor)
 │       ├── router.py       # Diretório de fiscais e troca dos perfis elevados
 │       ├── templates/      # fiscais.html
@@ -82,13 +94,19 @@ src/
 │   │   ├── attachment_files.py     # Regras dos anexos: tipos, limites, arquivos na pasta e miniaturas
 │   │   ├── entity_handler.py       # Entidades e perfis (TB_ENTIDADE)
 │   │   ├── responsible_handler.py  # Responsáveis e vínculos com a entidade no evento
-│   │   └── frequency_handler.py    # Frequências emitidas e tipos de aplicação
+│   │   ├── frequency_handler.py    # Frequências emitidas e tipos de aplicação
+│   │   ├── municipality_handler.py # Municípios para o local da emissão e do incidente
+│   │   └── ticket_opening_handler.py # Abertura do ticket, na transação da emissão ou do incidente
 │   ├── emissions/                  # Emissão suspeita; a entidade é opcional (emissor não identificado)
 │   │   ├── models.py               # Formulário, Emission (TB_EMISSAO_SUSPEITA), fiscal, anexo e erro
 │   │   ├── emission_handler.py     # Listas do formulário e gravação da emissão; herda os handlers de common
 │   │   ├── emission_registration.py # Regras da emissão: validação, cadastro, edição e exclusão
 │   │   └── emission_attachments.py # Pasta e mensagens dos anexos da emissão
-│   ├── issues/                     # Incidente, em construção
+│   ├── issues/                     # Incidente; entidade e frequências opcionais; só o cadastro, por enquanto
+│   │   ├── models.py               # Formulário, Issue (TB_INCIDENTE), fiscal, anexo e erro
+│   │   ├── issue_handler.py        # Listas do formulário e gravação do incidente; herda os handlers de common
+│   │   ├── issue_registration.py   # Regras do incidente: validação e cadastro
+│   │   └── issue_attachments.py    # Pasta e mensagens dos anexos do incidente
 │   ├── events/
 │   │   ├── models.py               # Formulário, Event (TB_EVENTO), EventGroup, EventSummary, erro e permissões
 │   │   ├── event_access.py         # Perfis disponíveis e eventos autorizados
@@ -106,6 +124,17 @@ src/
 │   │   └── user_profile.py         # Identidade lida dos cabeçalhos X-User-*
 │   ├── session/
 │   │   └── user_session.py         # Sessão HTTP, cookies e permissões do fiscal
+│   ├── tickets/
+│   │   ├── models.py               # Formulário e erro; as tabelas do ticket ficam em common/models.py
+│   │   ├── ticket_handler.py       # Leitura, edição, mudança de situação e histórico
+│   │   ├── ticket_registration.py  # Regras da abertura manual e da edição
+│   │   └── ticket_workflow.py      # Regras do tratamento: relato, conclusão, encerramento e devolução
+│   ├── utes/
+│   │   ├── models.py               # Formulário, Ute (TB_UTE), estação, frequência e erro
+│   │   ├── act_reader.py           # Lê o ato do SEI e propõe os valores do formulário
+│   │   ├── ute_handler.py          # Leitura, gravação e exclusão
+│   │   ├── ute_registration.py     # Regras do cadastro
+│   │   └── ute_matching.py         # Frequências autorizadas que tocam uma medida
 │   └── tagging/
 │       ├── models.py               # Formulário, erro, TaggingTest e suas tabelas filhas, lotes
 │       ├── label_batch_handler.py  # Acesso ao banco dos lotes de etiquetas
@@ -123,7 +152,8 @@ src/
 │       └── tagging_registration.py # Regras do teste: validação, cadastro, edição e exclusão
 ├── utils/
 │   ├── efiscaliza_api.py      # Consulta ações e seleções do eFiscaliza
-│   └── municipalities_api.py  # Consulta a malha municipal do Ibama
+│   ├── municipalities_api.py  # Consulta a malha municipal do Ibama
+│   └── sei_api.py             # Baixa os atos públicos do SEI
 └── infra/
     ├── db_handler.py       # Única porta para o PostgreSQL: conexões, transações e CRUD parametrizado
     ├── events_db.py        # DbHandler configurado para o esquema SC_EVENTOS
@@ -141,12 +171,14 @@ A ação de fiscalização é obrigatória no cadastro de evento, e cada ação 
 
 Todo usuário identificado consulta todos os eventos. As demais permissões dependem do vínculo com cada evento em `TB_EVENTO_FISCAL` e do modo em uso:
 
-| Quem | Consulta | Registra incidentes, emissões e testes | Edita o evento | Exclui o evento |
+| Quem | Consulta | Registra incidentes, emissões e testes; abre e trata tickets | Edita o evento | Exclui o evento |
 | --- | --- | --- | --- | --- |
 | Fiscal fora da equipe | sim | não | não | não |
 | Fiscal da equipe | sim | sim | não | não |
 | Coordenador do evento (`IC_COORDENACAO = 1`) | sim | sim | sim | não |
 | Modo Administrador ou Desenvolvedor | sim | sim, em qualquer evento | sim, em qualquer evento | sim, em qualquer evento |
+
+Só o coordenador do evento e os modos Administrador e Desenvolvedor encerram ou devolvem um ticket concluído pelo fiscal.
 
 Os modos Administrador e Desenvolvedor existem para quem tem o papel ativo em `TB_FISCAL_ROLE` e precisam ser ativados no menu do nome do usuário. Fora deles, o usuário trabalha como Fiscal.
 
