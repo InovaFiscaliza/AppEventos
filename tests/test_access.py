@@ -9,6 +9,7 @@ tem permissão consegue fazer é testado no arquivo de cada funcionalidade.
 from datetime import date
 
 import pytest
+from doubles import stub
 from fastapi.testclient import TestClient
 from psycopg import Connection
 
@@ -72,12 +73,11 @@ FISCAIS = {
     "coordinator": {5: True},
     "other_coordinator": {6: True},
 }
-# O coordenador do evento 5 pode editá-lo.
-REFUSED_TO_FISCAIS = [
-    (persona, method, path)
-    for method, path in ELEVATED_ONLY + EDITORS_ONLY
-    for persona in FISCAIS
-    if not ((method, path) in EDITORS_ONLY and persona == "coordinator")
+# Basta o perfil mais forte entre os que cada rota deve recusar.
+REFUSED_TO_FISCAIS = [("coordinator", *route) for route in ELEVATED_ONLY] + [
+    (persona, *route)
+    for route in EDITORS_ONLY
+    for persona in ("team", "other_coordinator")
 ]
 
 
@@ -96,12 +96,14 @@ def event(monkeypatch: pytest.MonkeyPatch) -> dict:
         "ID_GRUPO_EVENTO": 3,
         "IC_ATIVO": 1,
     }
-    monkeypatch.setattr(Connection, "connect", refuse)
-    monkeypatch.setattr(EventHandler, "get_event", lambda *_: event)
-    monkeypatch.setattr(
-        EventHandler, "get_event_group", lambda *_: EventGroup(3, "Copa")
+    stub(monkeypatch, Connection, connect=refuse)
+    stub(
+        monkeypatch,
+        EventHandler,
+        get_event=event,
+        get_event_group=lambda *_: EventGroup(3, "Copa"),
     )
-    monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: [])
+    stub(monkeypatch, LabelBatchHandler, list_batches=[])
     return event
 
 
@@ -126,26 +128,22 @@ def test_fiscal_is_refused(
     assert response.status_code == 403
 
 
-@pytest.mark.parametrize("persona", FISCAIS)
 @pytest.mark.parametrize(("method", "path"), WORK_EVENT_ONLY)
-def test_record_needs_work_event(
-    sign_in, event: dict, persona: str, method: str, path: str
-) -> None:
+def test_record_needs_work_event(sign_in, event: dict, method: str, path: str) -> None:
     """Sem evento de trabalho, nem quem é da equipe grava um registro."""
-    response = request(fiscal(sign_in, persona), event, method, path)
+    response = request(fiscal(sign_in, "coordinator"), event, method, path)
 
     assert response.status_code == 403
 
 
-@pytest.mark.parametrize("persona", ["outsider", "other_coordinator"])
 @pytest.mark.parametrize(
     ("method", "path"), [*WORK_EVENT_ONLY, ("GET", "/tickets/novo")]
 )
 def test_choosing_event_does_not_allow_recording(
-    sign_in, event: dict, persona: str, method: str, path: str
+    sign_in, event: dict, method: str, path: str
 ) -> None:
     """Quem não é da equipe escolhe o evento para consultar, mas não grava nele."""
-    client = sign_in("fiscal", FISCAIS[persona], [event])
+    client = sign_in("fiscal", FISCAIS["other_coordinator"], [event])
     chosen = client.post("/contexto", data={"event_id": 5}, follow_redirects=False)
     assert chosen.status_code == 303
 

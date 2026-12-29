@@ -8,7 +8,6 @@ from starlette.routing import Match, NoMatchFound
 from src.modules.events.event_access import EventAccess
 from src.modules.events.models import DEFAULT_ROLE
 from src.modules.session.user_session import UserSession
-from src.web.events.event_overview import event_overview
 from src.web.layout.rendering import render_page
 from src.web.layout.work_event import (
     home_events,
@@ -25,32 +24,31 @@ router = APIRouter(dependencies=[Depends(UserSession().sync)])
 
 @router.get("/", response_class=HTMLResponse, name="index")
 def index(request: Request) -> HTMLResponse:
-    """Exibe a escolha do evento ou, com um escolhido, os dados dele.
+    """Exibe a escolha do evento, mesmo com um já escolhido.
 
-    A escolha e o seletor do cabeçalho gravam o mesmo evento da sessão. O aviso
-    do último cadastro é retirado da sessão para aparecer uma única vez.
+    Cada evento abre a própria página (event_page). Assim o Voltar do navegador
+    retorna à escolha. O aviso do último cadastro é retirado da sessão para
+    aparecer uma única vez.
 
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
 
     Returns:
-        HTMLResponse: Eventos ativos para escolher, ou a página do escolhido.
+        HTMLResponse: Eventos ativos para escolher.
     """
     notice = request.session.pop("notice", None)
     # None: o banco falhou, e o cabeçalho já informa events_unavailable à página.
-    chosen = query_event_context(request)
-    context = {"notice": notice}
-    if chosen["work_event"]:
-        context["overview"] = event_overview(chosen["work_event"]["ID_EVENTO"])
-    else:
-        context.update(home_events(chosen["work_events"]))
+    events = query_event_context(request)["work_events"]
+    context = {"notice": notice, **home_events(events)}
     return render_page(request, "layout/index.html", context)
 
 
 # --- Cabeçalho: evento escolhido e modo ---
 
-# Páginas de eventos: escolher um evento a partir delas abre a página inicial dele.
+# Páginas de eventos: escolher um evento a partir delas abre a página dele.
 _EVENT_PAGES = {
+    "index",
+    "event_page",
     "query_event_list",
     "query_event_detail",
     "save_query_event",
@@ -160,7 +158,7 @@ def select_context(
     else:
         request.session.pop("event_id", None)
     if role is None and next_route in _EVENT_PAGES:
-        next_route = "index"
+        next_route = "index" if event_id is None else "event_page"
     if test_id is not None and request.session.get("event_id") is not None:
         # O detalhe confere se o teste é mesmo do evento escolhido.
         url = request.url_for("query_tagging_detail", test_id=test_id)

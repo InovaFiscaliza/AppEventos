@@ -2,7 +2,6 @@
 
 import re
 from collections.abc import Mapping
-from typing import cast
 
 from src.infra.db_handler import DbRow
 from src.infra.events_db import EventsDb
@@ -40,11 +39,7 @@ class EntityHandler(EventsDb):
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
-        return self._select_batch(
-            "TB_PERFIL_ENTIDADE",
-            columns=("CO_PERFIL", "DE_PERFIL"),
-            order_by=(("DE_PERFIL", "ASC"),),
-        )
+        return self._list_domain("TB_PERFIL_ENTIDADE", "PERFIL")
 
     # --- Entidades ---
 
@@ -119,12 +114,7 @@ class EntityHandler(EventsDb):
         """
         if entity.id is not None:
             return entity.id
-        row = self._insert_row(
-            Entity.TABLE, entity.columns(), returning=("ID_ENTIDADE",)
-        )
-        if row is None:
-            raise RuntimeError("A inserção da entidade não retornou seu identificador.")
-        return cast(int, row["ID_ENTIDADE"])
+        return self._insert_returning(Entity.TABLE, entity.columns(), "ID_ENTIDADE")
 
     # --- Auxiliares de busca ---
 

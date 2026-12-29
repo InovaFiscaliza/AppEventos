@@ -38,7 +38,7 @@ class FrequencyRegistration(Registration):
             bandwidths_khz (list[str]): Larguras de banda em kHz.
             application_type_ids (list[str]): Tipos de aplicação escolhidos.
             application_types (list[DbRow]): Tipos válidos
-                (FrequencyHandler.list_application_types).
+                (RecordHandler.list_application_types).
 
         Returns:
             tuple[EmittedFrequency, ...]: Frequências sem repetição de

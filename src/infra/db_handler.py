@@ -8,7 +8,6 @@ tabelas e operações do domínio; nenhuma outra camada monta SQL.
 import logging
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
-from hashlib import sha256
 from typing import LiteralString, cast
 
 import psycopg
@@ -299,137 +298,6 @@ class DbHandler:
             if owns_transaction:
                 self.commit()
 
-    @contextmanager
-    def _savepoint(self) -> Generator[None]:
-        """Isola gravações opcionais para que sua falha não invalide a transação.
-
-        Dentro de uma transação do chamador, o bloco roda sob um savepoint e participa
-        do commit dele. Sem transação, _unit_of_work abre uma curta. A falha desfaz só
-        o bloco e é propagada.
-
-        Args:
-            None.
-
-        Returns:
-            Generator[None]: Contexto do bloco isolado.
-
-        Raises:
-            Exception: Qualquer falha levantada dentro do bloco.
-        """
-        with self._unit_of_work():
-            with self._cursor("savepoint") as cursor:
-                if cursor.connection.info.transaction_status == TransactionStatus.IDLE:
-                    # Inicia a transação no servidor para que transaction() crie
-                    # um savepoint, em vez de confirmar ao sair.
-                    cursor.execute(sql.SQL("SELECT 1"))
-            with self.connect().transaction():
-                yield
-
-    def _setting_read(self, name: str) -> str:
-        """Lê um parâmetro de execução do PostgreSQL na sessão atual.
-
-        Args:
-            name (str): Nome do parâmetro, vinculado como valor.
-
-        Returns:
-            str: Valor atual, em texto.
-
-        Raises:
-            psycopg.Error: Se o parâmetro não existir ou a leitura falhar.
-        """
-        rows = self._select_raw(sql.SQL("SELECT current_setting(%s) AS value"), (name,))
-        return cast(str, rows[0]["value"])
-
-    def _setting_write(self, name: str, value: str, *, local: bool = False) -> None:
-        """Altera um parâmetro de execução para a sessão ou a transação.
-
-        Args:
-            name (str): Nome do parâmetro, vinculado como valor.
-            value (str): Novo valor, em texto.
-            local (bool): Limita a mudança à transação atual.
-
-        Returns:
-            None.
-
-        Raises:
-            psycopg.Error: Se o parâmetro ou o valor for recusado.
-        """
-        self._select_raw(sql.SQL("SELECT set_config(%s, %s, %s)"), (name, value, local))
-
-    @contextmanager
-    def _local_setting(self, name: str, value: str) -> Generator[None]:
-        """Aplica um parâmetro local a um bloco e restaura o anterior ao final.
-
-        Um parâmetro local dura até o fim da transação; por isso, quem compartilha a
-        transação externa recebe de volta o valor anterior após o bloco. Se o bloco
-        falhar, a transação aborta e o rollback já descarta o valor, sem restauração.
-
-        Args:
-            name (str): Nome do parâmetro.
-            value (str): Valor usado dentro do bloco.
-
-        Returns:
-            Generator[None]: Contexto do bloco.
-
-        Raises:
-            RuntimeError: Se não houver transação explícita.
-            psycopg.Error: Se ler ou alterar o parâmetro falhar.
-        """
-        if not self.in_transaction:
-            raise RuntimeError("Parâmetros locais exigem uma transação explícita.")
-        previous = self._setting_read(name)
-        self._setting_write(name, value, local=True)
-        yield
-        self._setting_write(name, previous, local=True)
-
-    @staticmethod
-    def _advisory_key(name: str) -> int:
-        """Calcula a chave de 64 bits do advisory lock de um nome estável.
-
-        Args:
-            name (str): Identidade do bloqueio.
-
-        Returns:
-            int: Primeiros oito bytes do SHA-256, como inteiro com sinal big-endian.
-        """
-        return int.from_bytes(sha256(name.encode()).digest()[:8], "big", signed=True)
-
-    def _advisory_lock_try(self, name: str) -> bool:
-        """Tenta obter um advisory lock de sessão sem esperar.
-
-        Args:
-            name (str): Identidade compartilhada pelas sessões concorrentes.
-
-        Returns:
-            bool: True se esta sessão obteve o bloqueio.
-
-        Raises:
-            psycopg.Error: Se a chamada falhar.
-        """
-        rows = self._select_raw(
-            sql.SQL("SELECT pg_try_advisory_lock(%s) AS acquired"),
-            (self._advisory_key(name),),
-        )
-        return bool(rows[0]["acquired"])
-
-    def _advisory_unlock(self, name: str) -> bool:
-        """Libera um advisory lock de sessão desta sessão.
-
-        Args:
-            name (str): Identidade usada ao obter o bloqueio.
-
-        Returns:
-            bool: False se esta sessão não tinha o bloqueio.
-
-        Raises:
-            psycopg.Error: Se a chamada falhar.
-        """
-        rows = self._select_raw(
-            sql.SQL("SELECT pg_advisory_unlock(%s) AS released"),
-            (self._advisory_key(name),),
-        )
-        return bool(rows[0]["released"])
-
     # --- Operações de persistência para os handlers ---
 
     def _select_row(
@@ -593,48 +461,6 @@ class DbHandler:
             query, params, table_prefixes=tuple(tables) if prefix_tables else ()
         )
 
-    def _select_nearest_point(
-        self,
-        table: str,
-        *,
-        point_column: str,
-        identity_column: str,
-        longitude: float,
-        latitude: float,
-    ) -> tuple[object, float] | None:
-        """Lê o ponto PostGIS mais próximo, pela distância esférica em metros.
-
-        Args:
-            table (str): Nome da tabela, resolvido pelo esquema do handler.
-            point_column (str): Coluna de geometria ponto, não nula, em graus decimais.
-            identity_column (str): Coluna única que identifica o ponto e desempata.
-            longitude (float): Longitude consultada, em graus decimais.
-            latitude (float): Latitude consultada, em graus decimais.
-
-        Returns:
-            tuple[object, float] | None: Identidade e distância em metros, ou None se a
-                tabela estiver vazia. O ponto consultado usa o SRID do ponto gravado.
-
-        Raises:
-            ValueError: Se os nomes de coluna estiverem vazios ou repetidos.
-            psycopg.Error: Se o cálculo espacial ou a consulta falhar.
-        """
-        self._validate_columns((point_column, identity_column))
-        query = sql.SQL(
-            'SELECT {identity} AS "IDENTITY", '
-            "public.ST_DistanceSphere({point}, public.ST_SetSRID("
-            'public.ST_MakePoint(%s, %s), public.ST_SRID({point}))) AS "DISTANCE" '
-            'FROM {table} ORDER BY "DISTANCE" ASC, {identity} ASC LIMIT %s'
-        ).format(
-            identity=sql.Identifier(identity_column),
-            point=sql.Identifier(point_column),
-            table=self._table_identifier(table),
-        )
-        rows = self._select_raw(query=query, params=(longitude, latitude, 1))
-        if not rows:
-            return None
-        return rows[0]["IDENTITY"], cast(float, rows[0]["DISTANCE"])
-
     def _select_aggregate(
         self,
         table: str,
@@ -763,6 +589,28 @@ class DbHandler:
         with self._cursor("insert") as cursor:
             cursor.execute(query, tuple(data[name] for name in columns))
             return cursor.fetchone() if returning else None
+
+    def _insert_returning(
+        self, table: str, data: Mapping[str, object], key: str
+    ) -> int:
+        """Grava um registro e devolve a chave gerada pelo banco.
+
+        Args:
+            table (str): Tabela de destino.
+            data (Mapping[str, object]): Colunas e valores.
+            key (str): Coluna da chave, como `ID_ENTIDADE`.
+
+        Returns:
+            int: Chave do registro gravado.
+
+        Raises:
+            psycopg.Error: Se o PostgreSQL rejeitar a gravação.
+            RuntimeError: Se o insert não devolver a chave.
+        """
+        row = self._insert_row(table, data, returning=(key,))
+        if row is None:
+            raise RuntimeError(f"A inserção em {table} não retornou {key}.")
+        return cast(int, row[key])
 
     def _insert_batch(
         self,
@@ -973,25 +821,6 @@ class DbHandler:
         target = self._table_identifier(table)
         filters, params = self._build_where_clause(where)
         return self._execute(sql.SQL("DELETE FROM {}").format(target) + filters, params)
-
-    def _delete_all(self, table: str) -> int:
-        """Apaga todas as linhas de uma tabela, como etapa explícita de recarga.
-
-        Fica separado de _delete_batch para que um filtro vazio nunca vire uma exclusão
-        total por engano. Usa DELETE, e não TRUNCATE, para não bloquear leitores
-        concorrentes e permitir o rollback da transação do chamador.
-
-        Args:
-            table (str): Nome da tabela, sem esquema.
-
-        Returns:
-            int: Linhas apagadas.
-
-        Raises:
-            psycopg.Error: Se a exclusão ou a sessão falhar.
-        """
-        target = self._table_identifier(table)
-        return self._execute(sql.SQL("DELETE FROM {}").format(target))
 
     def _upsert_row(
         self,

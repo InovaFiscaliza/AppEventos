@@ -40,39 +40,47 @@ src/
 ├── config.py               # Configuração compartilhada da aplicação
 ├── web/                    # Interface: a moldura comum e uma pasta por módulo de src/modules
 │   ├── layout/             # Comum a todas as páginas
-│   │   ├── router.py       # Página inicial, cabeçalho (evento escolhido e modo) e menus Cadastro e Consulta
+│   │   ├── router.py       # Escolha do evento (Início), cabeçalho (evento escolhido e modo) e menus Cadastro e Consulta
 │   │   ├── rendering.py    # render_page: única saída HTML; templates nomeados pela pasta
 │   │   ├── header.py       # Contexto do cabeçalho de todas as páginas
 │   │   ├── work_event.py   # Evento escolhido: consulta (qualquer um) e registro (equipe); eventos da página inicial
 │   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, event_options, notice_dialog, work_event_picker, registration_layout e query_layout (menus)
-│   │   └── static/         # Temas, layout-12.css, forms-11.css (formulários), query.css (listas da Consulta), app.js, fontes e imagens
-│   ├── common/             # Sem rota: o que o teste, a emissão, o incidente e a UTE compartilham
+│   │   └── static/         # Temas, layout-13.css, forms-12.css (formulários), query.css (listas da Consulta), app.js, fontes e imagens
+│   ├── common/             # O que o teste, a emissão, o incidente e a UTE compartilham
+│   │   ├── router.py       # Buscas de entidades e responsáveis
+│   │   ├── record_pages.py # Telas de cadastro e de consulta dos três registros; cada módulo preenche o que muda
 │   │   ├── record_form.py  # Entidade, responsáveis, município, anexos e números no formato da tela
+│   │   ├── access.py       # Quem é o usuário da sessão e o que ele pode
+│   │   ├── notices.py      # notify: aviso mostrado na página seguinte
+│   │   ├── parameters.py   # Ids recebidos no caminho e na consulta
 │   │   ├── attachment_uploads.py # Arquivos de anexo enviados com o formulário
 │   │   ├── attachment_responses.py # Entrega do arquivo do anexo e da miniatura
-│   │   ├── templates/      # entity_fields.html: painéis de entidade e responsáveis
+│   │   ├── templates/      # record_form, record_reg, record_query e record_query_detail (telas dos três registros), os painéis delas (fiscais, frequências, local, situação e anexos) e entity_fields
 │   │   └── static/         # record-form-6.js: fiscais, entidade, responsáveis, frequências e anexos; municipality-3.js: município pelo ponto (Ibama)
 │   ├── events/             # Evento e grupo de eventos (modules/events), com os lotes e a arte das etiquetas
-│   │   ├── router.py       # Cadastro e consulta de evento e de grupo, lotes, arte e buscas (município, ação)
+│   │   ├── router.py       # Página do evento (/eventos/<id>), cadastro, consulta e buscas (município, ação)
+│   │   ├── group_router.py # Cadastro e consulta de grupo de eventos
+│   │   ├── label_router.py # Lotes e arte das etiquetas, na página do evento e na do grupo
+│   │   ├── event_detail.py # Acesso, leitura e contexto comuns aos três roteadores
 │   │   ├── event_overview.py # Dados da página de um evento e resumo do grupo
 │   │   ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
 │   │   ├── label_images.py # Arquivos de etiqueta enviados com os formulários
-│   │   ├── templates/      # event_form, event_reg, event_query, event_group_* (event_group_overview é a página do grupo; event_group_query_detail, a edição), event_card, event_overview (página inicial do evento), event_delete_dialog, label_svg (desenho da etiqueta), label_fields, label_preview, label_art
-│   │   └── static/         # event-form-8.js, label-fields-7.js, event-group-batches-2.js, event-overview-1.js (mapa) e event-overview-3.css
+│   │   ├── templates/      # event_form, event_reg, event_query, event_group_* (event_group_overview é a página do grupo; event_group_query_detail, a edição), event_card, event_overview (página do evento), event_delete_dialog, label_svg (desenho da etiqueta), label_fields, label_preview, label_art
+│   │   └── static/         # event-form-8.js, label-fields-7.js, event-group-batches-2.js, event-overview-1.js (mapa) e event-overview-4.css
 │   ├── tagging/            # Teste e etiquetagem (modules/tagging)
 │   │   ├── router.py       # Cadastro e consulta do teste, buscas e anexos
-│   │   ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
+│   │   ├── tagging_pages.py # O que as telas do teste têm de próprio
 │   │   ├── label_query.py  # Consulta de etiqueta: de qual equipamento é o número
-│   │   ├── templates/      # tagging_form, tagging_reg, tagging_query, tagging_query_detail, label_query (consulta de etiqueta)
+│   │   ├── templates/      # tagging_form, tagging_card (cartão da lista), label_query (consulta de etiqueta)
 │   │   └── static/         # tagging-form-16.js: etiquetas, homologação, tipo "Outros" e UTE; label-query-2.css
 │   ├── emissions/          # Emissão suspeita (modules/emissions)
 │   │   ├── router.py       # Cadastro e consulta da emissão e anexos
-│   │   ├── emission_form.py # Dados do formulário, cartões da consulta e conversão da emissão gravada
-│   │   └── templates/      # emission_form, emission_reg, emission_query, emission_query_detail
+│   │   ├── emission_pages.py # O que as telas da emissão têm de próprio
+│   │   └── templates/      # emission_form
 │   ├── issues/             # Incidente (modules/issues)
 │   │   ├── router.py       # Cadastro e consulta do incidente e anexos
-│   │   ├── issue_form.py   # Dados do formulário, cartões da consulta e conversão do incidente gravado
-│   │   └── templates/      # issue_form, issue_reg, issue_query, issue_query_detail
+│   │   ├── issue_pages.py  # O que as telas do incidente têm de próprio
+│   │   └── templates/      # issue_form
 │   ├── tickets/            # Menu Tickets (modules/tickets)
 │   │   ├── router.py       # Lista, abertura, edição e tratamento
 │   │   ├── ticket_form.py  # Dados do formulário, cartões da lista e histórico
@@ -89,25 +97,26 @@ src/
 │       └── static/         # fiscais-2.css, fiscais.js
 ├── modules/                # Regras por entidade do domínio; src/web tem uma pasta para cada um com tela
 │   ├── common/                     # Tabelas de mais de um módulo; sem tela própria
-│   │   ├── models.py               # Entity, Responsible, EmittedFrequency, Attachment, EntityFormData, RegistrationError e limites
+│   │   ├── models.py               # Entity, Responsible, EmittedFrequency, Attachment, Record, tickets, EntityFormData, RegistrationError e limites
 │   │   ├── registration.py         # Base das operações de cadastro: campos obrigatórios, opcionais e de lista
+│   │   ├── record_registration.py  # Base do cadastro e da edição de teste, emissão e incidente
 │   │   ├── entity_registration.py  # Regras da entidade e dos responsáveis, com CPF/CNPJ; entidade opcional
 │   │   ├── frequency_registration.py # Regras das frequências emitidas
 │   │   ├── attachment_files.py     # Regras dos anexos: tipos, limites, arquivos na pasta e miniaturas
 │   │   ├── entity_handler.py       # Entidades e perfis (TB_ENTIDADE)
 │   │   ├── responsible_handler.py  # Responsáveis e vínculos com a entidade no evento
-│   │   ├── frequency_handler.py    # Frequências emitidas e tipos de aplicação
+│   │   ├── record_handler.py       # Base dos handlers dos três registros: filhos, frequências e anexos
 │   │   ├── municipality_handler.py # Municípios para o local da emissão e do incidente
 │   │   └── ticket_opening_handler.py # Abertura do ticket, na transação da emissão ou do incidente
 │   ├── emissions/                  # Emissão suspeita; a entidade é opcional (emissor não identificado)
 │   │   ├── models.py               # Formulário, Emission (TB_EMISSAO_SUSPEITA), fiscal, anexo e erro
 │   │   ├── emission_handler.py     # Listas do formulário e gravação da emissão; herda os handlers de common
-│   │   ├── emission_registration.py # Regras da emissão: validação, cadastro, edição e exclusão
+│   │   ├── emission_registration.py # Regras próprias da emissão e exclusão
 │   │   └── emission_attachments.py # Pasta e mensagens dos anexos da emissão
 │   ├── issues/                     # Incidente; entidade e frequências opcionais
 │   │   ├── models.py               # Formulário, Issue (TB_INCIDENTE), fiscal, anexo e erro
 │   │   ├── issue_handler.py        # Listas do formulário, leitura e gravação do incidente; herda os handlers de common
-│   │   ├── issue_registration.py   # Regras do incidente: validação, cadastro e edição
+│   │   ├── issue_registration.py   # Regras próprias do incidente
 │   │   └── issue_attachments.py    # Pasta e mensagens dos anexos do incidente
 │   ├── events/
 │   │   ├── models.py               # Formulário, Event (TB_EVENTO), EventGroup, EventSummary, erro e permissões
@@ -124,6 +133,12 @@ src/
 │   │   ├── fiscal_directory.py     # Diretório e regras da troca de perfis elevados
 │   │   ├── fiscal_filters.py       # Filtros do diretório: leitura e aplicação
 │   │   └── user_profile.py         # Identidade lida dos cabeçalhos X-User-*
+│   ├── arts/
+│   │   ├── models.py               # LabelArt e erro da arte
+│   │   ├── label_art_adapter.py    # Converte a arte enviada (SVG, PNG, JPG) ao padrão
+│   │   ├── label_art_reader.py     # Leitura das artes dos lotes
+│   │   ├── label_design.py         # Modelos de etiqueta da aplicação, com cor e texto
+│   │   └── label_identity.py       # Aparência escolhida na tela: padrão, modelo ou arquivo
 │   ├── session/
 │   │   └── user_session.py         # Sessão HTTP, cookies e permissões do fiscal
 │   ├── tickets/
@@ -141,11 +156,8 @@ src/
 │       ├── models.py               # Formulário, erro, TaggingTest e suas tabelas filhas, lotes
 │       ├── label_batch_handler.py  # Acesso ao banco dos lotes de etiquetas
 │       ├── label_batch_writer.py   # Gravação dos lotes, sem numerações sobrepostas
-│       ├── label_art_adapter.py    # Converte a arte enviada (SVG, PNG, JPG) ao padrão
-│       ├── label_art_reader.py     # Leitura das artes dos lotes
 │       ├── label_art_registration.py # Troca da arte de um lote e dos do mesmo modelo
-│       ├── label_design.py         # Modelos de etiqueta da aplicação, com cor e texto
-│       ├── label_identity.py       # Aparência escolhida na tela: padrão, modelo ou arquivo
+│       ├── label_models.py         # Localiza os lotes de um modelo, para as regras de cadastro e de arte
 │       ├── label_ranges.py         # Validação das faixas, com prefixo
 │       ├── label_search.py         # Etiqueta vista em campo: lotes e testes com o número
 │       ├── label_batch_builder.py  # Lotes informados nos cadastros de evento e de grupo
@@ -156,7 +168,8 @@ src/
 ├── utils/
 │   ├── efiscaliza_api.py      # Consulta ações e seleções do eFiscaliza
 │   ├── municipalities_api.py  # Consulta a malha municipal do Ibama
-│   └── sei_api.py             # Baixa os atos públicos do SEI
+│   ├── sei_api.py             # Baixa os atos públicos do SEI
+│   └── text.py                # Compara textos sem acentos nem maiúsculas
 └── infra/
     ├── db_handler.py       # Única porta para o PostgreSQL: conexões, transações e CRUD parametrizado
     ├── events_db.py        # DbHandler configurado para o esquema SC_EVENTOS
@@ -185,7 +198,7 @@ Só o coordenador do evento e os modos Administrador e Desenvolvedor encerram ou
 
 Os modos Administrador e Desenvolvedor existem para quem tem o papel ativo em `TB_FISCAL_ROLE` e precisam ser ativados no menu do nome do usuário. Fora deles, o usuário trabalha como Fiscal.
 
-O seletor do cabeçalho e a página inicial guardam o **evento escolhido**, que pode ser qualquer evento ativo. As consultas e os tickets mostram os registros dele a todos (`query_event_context`). As rotas que gravam só o aceitam como **evento de trabalho** se o usuário puder registrar nele (`work_event_data` e `EventPermissions.can_register`); uma rota nova que grave deve fazer o mesmo e entrar em `WORK_EVENT_ONLY`, em `tests/test_access.py`. No cadastro de um novo evento, o seletor fica travado, e o evento criado passa a ser o escolhido. A seleção é limpa quando o evento é excluído.
+O seletor do cabeçalho e a página de cada evento (`/eventos/<id>`) guardam na sessão o **evento escolhido**, que pode ser qualquer evento ativo. A página inicial (`/`) é sempre a escolha, para que o Voltar do navegador retorne a ela. As consultas e os tickets mostram os registros dele a todos (`query_event_context`). As rotas que gravam só o aceitam como **evento de trabalho** se o usuário puder registrar nele (`work_event_data` e `EventPermissions.can_register`); uma rota nova que grave deve fazer o mesmo e entrar em `WORK_EVENT_ONLY`, em `tests/test_access.py`. No cadastro de um novo evento, o seletor fica travado, e o evento criado passa a ser o escolhido. A seleção é limpa quando o evento é excluído.
 
 A exclusão não apaga nada: grava `IC_ATIVO = 0`. O evento some das consultas e do seletor, deixa de aceitar registros e libera sua ação de inspeção para um novo cadastro; a equipe e os registros vinculados continuam no banco.
 

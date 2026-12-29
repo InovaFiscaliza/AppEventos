@@ -1,10 +1,10 @@
 """Filtros do diretório de fiscais: leitura dos campos e aplicação."""
 
-import unicodedata
 from dataclasses import dataclass
 
 from src.modules.events.models import DEFAULT_ROLE, GLOBAL_ROLES
 from src.modules.fiscais.models import Fiscal
+from src.utils.text import comparable
 
 
 @dataclass(frozen=True)
@@ -105,26 +105,11 @@ class FiscalFilters:
             bool: True quando o fiscal atende a todos os filtros.
         """
         if self.search:
-            text = _comparable(f"{fiscal.name} {fiscal.email or ''}")
-            if _comparable(self.search) not in text:
+            text = comparable(f"{fiscal.name} {fiscal.email or ''}")
+            if comparable(self.search) not in text:
                 return False
         if self.department and fiscal.department != self.department:
             return False
         if self.role == DEFAULT_ROLE:
             return not fiscal.roles
         return not self.role or self.role in fiscal.roles
-
-
-def _comparable(text: str) -> str:
-    """Prepara um texto para comparação sem maiúsculas nem acentos.
-
-    Args:
-        text (str): Texto digitado ou gravado, como "João".
-
-    Returns:
-        str: Texto comparável, como "joao".
-    """
-    decomposed = unicodedata.normalize("NFKD", text)
-    return "".join(
-        char for char in decomposed if not unicodedata.combining(char)
-    ).casefold()

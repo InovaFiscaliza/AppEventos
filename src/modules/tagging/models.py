@@ -1,7 +1,6 @@
 """Tipos de dados e constantes do teste e etiquetagem."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import ClassVar
 
 from psycopg.types.json import Jsonb
@@ -11,16 +10,15 @@ from src.infra.db_handler import DbRow
 from src.modules.arts.models import LabelArt
 from src.modules.common.models import (
     Attachment,
-    EmittedFrequency,
     Entity,
-    EntityFormData,
+    FiscalLink,
+    Record,
+    RecordFormData,
     RegistrationError,
-    Responsible,
 )
 
 # Limites das colunas do banco, repetidos no formulário. Os de entidade,
 # responsável e anexos ficam em src.modules.common.models.
-MAX_LOCATION_LENGTH = 200  # DE_LOCAL
 MAX_LABEL_LENGTH = 30  # CO_ETIQUETA
 MAX_OTHER_EQUIPMENT_LENGTH = 100  # "tpEquipamento" em TX_OBSERVACAO
 MAX_APPROVAL_NUMBER_LENGTH = 30  # "codHomologacao" em TX_OBSERVACAO
@@ -42,18 +40,14 @@ BATCH_SCOPES = {
 }
 
 
-class TaggingFormData(EntityFormData):
+class TaggingFormData(RecordFormData):
     """Agrupa os valores recebidos do formulário de teste e etiquetagem.
 
-    Os nomes dos campos são os atributos `name` do formulário. Os da entidade
-    e dos responsáveis vêm de EntityFormData. As listas das emissões
-    (`frequencies_mhz`, `bandwidths_khz`, `application_type_ids`) andam juntas: o item
-    N de cada uma forma a emissão N.
+    Os campos comuns, da entidade às frequências, vêm de RecordFormData. Os
+    nomes são os atributos `name` do formulário e seguem a regra das colunas
+    (AGENTS.md). O evento não vem do formulário: é o evento de trabalho da sessão.
 
     Args:
-        opened_at (str): Momento de abertura do formulário, em ISO 8601.
-        location (str): Descrição do ponto do teste (DE_LOCAL).
-        fiscal_ids (list[str]): IDs dos fiscais envolvidos.
         equipment_type_code (str): Código do tipo de equipamento (CO_TIPO_EQUIPAMENTO).
         equipment_type_other (str): Tipo digitado quando o código é "OUTROS".
         equipment_quantity (str): Quantidade de equipamentos.
@@ -65,20 +59,11 @@ class TaggingFormData(EntityFormData):
         permission_code (str): Permissão das etiquetas (CO_PERMISSAO); define em
             quais lotes do evento as etiquetas são procuradas.
         label_codes (list[str]): Números das etiquetas afixadas, como impressos.
-        frequencies_mhz (list[str]): Frequências em MHz.
-        bandwidths_khz (list[str]): Larguras de banda em kHz, como digitadas.
-        application_type_ids (list[str]): Tipos de aplicação (ID_TIPO_APLICACAO).
-        notes (str): Observações.
-        removed_attachment_ids (list[str]): Anexos gravados marcados para
-            exclusão, na edição. Os arquivos novos vêm à parte.
 
     Returns:
         TaggingFormData: Valores ainda sujeitos às regras de validação.
     """
 
-    opened_at: str = ""
-    location: str = ""
-    fiscal_ids: list[str] = Field(default_factory=list)
     equipment_type_code: str = ""
     equipment_type_other: str = ""
     equipment_quantity: str = "1"
@@ -88,11 +73,6 @@ class TaggingFormData(EntityFormData):
     ute_id: str = ""
     permission_code: str = ""
     label_codes: list[str] = Field(default_factory=list)
-    frequencies_mhz: list[str] = Field(default_factory=list)
-    bandwidths_khz: list[str] = Field(default_factory=list)
-    application_type_ids: list[str] = Field(default_factory=list)
-    notes: str = ""
-    removed_attachment_ids: list[str] = Field(default_factory=list)
 
 
 class TaggingError(RegistrationError):
@@ -145,34 +125,20 @@ class TaggingLabel:
         }
 
 
-@dataclass(frozen=True)
-class TaggingFiscal:
+class TaggingFiscal(FiscalLink):
     """Um fiscal envolvido no teste (TB_TESTE_ETIQUETAGEM_FISCAL).
 
     Args:
-        fiscal_id (int): ID_FISCAL, da equipe do evento.
+        Os mesmos de FiscalLink.
 
     Returns:
         TaggingFiscal: Vínculo validado.
     """
 
     TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM_FISCAL"
-
-    fiscal_id: int
-
-    def columns(self, tagging_test_id: int) -> dict[str, object]:
-        """Monta as colunas de TB_TESTE_ETIQUETAGEM_FISCAL.
-
-        Args:
-            tagging_test_id (int): ID_TESTE_ETIQUETAGEM.
-
-        Returns:
-            dict[str, object]: Colunas e valores.
-        """
-        return {"ID_TESTE_ETIQUETAGEM": tagging_test_id, "ID_FISCAL": self.fiscal_id}
+    PARENT_COLUMN: ClassVar[str] = "ID_TESTE_ETIQUETAGEM"
 
 
-@dataclass(frozen=True)
 class TaggingAttachment(Attachment):
     """Um documento ou evidência do teste (TB_TESTE_ETIQUETAGEM_ANEXO).
 
@@ -186,11 +152,12 @@ class TaggingAttachment(Attachment):
     """
 
     TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM_ANEXO"
+    ID_COLUMN: ClassVar[str] = "ID_TESTE_ETIQUETAGEM_ANEXO"
     PARENT_COLUMN: ClassVar[str] = "ID_TESTE_ETIQUETAGEM"
 
 
-@dataclass(frozen=True)
-class TaggingTest:
+@dataclass(frozen=True, kw_only=True)
+class TaggingTest(Record):
     """Teste de etiquetagem (TB_TESTE_ETIQUETAGEM) com tudo o que é gravado junto.
 
     É o objeto dono das tabelas filhas: frequências, etiquetas, fiscais e
@@ -199,10 +166,8 @@ class TaggingTest:
     teste: valem para todos os testes dela naquele evento.
 
     Args:
-        event_id (int): ID_EVENTO.
         entity (Entity): Entidade escolhida (com `id`) ou nova (sem `id`),
             gravada em ID_ENTIDADE.
-        location (str): DE_LOCAL.
         equipment_type_code (str): CO_TIPO_EQUIPAMENTO.
         equipment_quantity (int): QT_EQUIPAMENTO.
         is_equipment_approved (bool): IC_EQUIPAMENTO_HOMOLOGADO.
@@ -210,53 +175,35 @@ class TaggingTest:
         ute_id (int | None): ID_UTE; só com `license_code` igual a UTE_LICENSE.
         permission_code (str): CO_PERMISSAO, escolhida no formulário; todas as
             etiquetas vêm de lotes com essa permissão.
-        notes (str | None): Texto livre de TX_OBSERVACAO.
         approval_number (str | None): Número de homologação em TX_OBSERVACAO,
             só quando `is_equipment_approved`.
         equipment_type_other (str | None): Tipo digitado em TX_OBSERVACAO, só
             quando `equipment_type_code` é "OUTROS".
-        created_at (datetime | None): DH_CRIACAO; None usa o padrão do banco.
-        id (int | None): ID_TESTE_ETIQUETAGEM; None antes de gravar.
-        responsibles (tuple[Responsible, ...]): Pessoas a gravar (novas) ou
-            atualizar (já cadastradas) e vincular à entidade no evento.
-        frequencies (tuple[EmittedFrequency, ...]): Linhas de TB_FREQ_EMITIDA.
         labels (tuple[TaggingLabel, ...]): Linhas de TB_ETIQUETA.
-        fiscais (tuple[TaggingFiscal, ...]): Linhas de TB_TESTE_ETIQUETAGEM_FISCAL.
-        attachments (tuple[TaggingAttachment, ...]): Anexos novos, já em disco.
 
     Returns:
         TaggingTest: Teste validado, pronto para o TaggingHandler.
     """
 
     TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM"
+    ID_COLUMN: ClassVar[str] = "ID_TESTE_ETIQUETAGEM"
 
-    event_id: int
     entity: Entity
-    location: str
     equipment_type_code: str
     equipment_quantity: int
     is_equipment_approved: bool
     license_code: str
     permission_code: str
-    notes: str | None = None
     approval_number: str | None = None
     equipment_type_other: str | None = None
-    created_at: datetime | None = None
-    id: int | None = None
     ute_id: int | None = None
-    responsibles: tuple[Responsible, ...] = ()
-    frequencies: tuple[EmittedFrequency, ...] = ()
     labels: tuple[TaggingLabel, ...] = ()
-    fiscais: tuple[TaggingFiscal, ...] = ()
-    attachments: tuple[TaggingAttachment, ...] = ()
 
-    def columns(self, entity_id: int) -> dict[str, object]:
+    def columns(self, entity_id: int | None) -> dict[str, object]:
         """Monta as colunas editáveis de TB_TESTE_ETIQUETAGEM.
 
-        ID_EVENTO e DH_CRIACAO ficam de fora: só são gravados na inclusão.
-
         Args:
-            entity_id (int): ID_ENTIDADE, a de `entity` ou a recém-gravada.
+            entity_id (int | None): ID_ENTIDADE, a de `entity` ou a recém-gravada.
 
         Returns:
             dict[str, object]: Colunas e valores.

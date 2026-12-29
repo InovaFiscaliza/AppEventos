@@ -10,7 +10,7 @@ Nomes e glossário estão no [AGENTS.md](../../../AGENTS.md); estilo, docstrings
 ## 1. Organização: `modules/` e o espelho em `web/`
 
 - **`src/modules/` por entidade do domínio** (`events`, `tagging`, `emissions`, `issues`, `utes`, `tickets`, `fiscais`, `session`, `arts`). Cadastro e Consulta usam as mesmas regras, por isso a lógica não se divide por menu.
-- **`src/web/` espelha `src/modules/`**: cada módulo que tem tela ganha uma pasta com o mesmo nome, reunindo `router.py`, o `<funcionalidade>_form.py` (se houver), `templates/` e `static/`. O mesmo `router.py` traz as rotas de Cadastro e de Consulta do módulo:
+- **`src/web/` espelha `src/modules/`**: cada módulo que tem tela ganha uma pasta com o mesmo nome, reunindo `router.py`, o `<funcionalidade>_form.py` ou `<funcionalidade>_pages.py` (se houver), `templates/` e `static/`. O mesmo `router.py` traz as rotas de Cadastro e de Consulta do módulo:
   - `layout/`: o que é comum a todas as páginas, sem regra de nenhum módulo: página inicial, cabeçalho, seletor de evento, menu do usuário, avisos, os menus Cadastro e Consulta (`/cadastro`, `/consulta` e os layouts deles), `rendering.py` e o CSS comum aos formulários e às listas;
   - `events/`: evento e grupo de eventos, com os lotes e a arte das etiquetas, que aparecem nas telas deles;
   - `tagging/`: teste e etiquetagem;
@@ -19,7 +19,7 @@ Nomes e glossário estão no [AGENTS.md](../../../AGENTS.md); estilo, docstrings
   - `fiscais/`: menu Fiscais, diretório e perfis elevados, só nos modos Administrador e Desenvolvedor;
   - `tickets/`: menu Tickets, o tratamento das emissões suspeitas e dos incidentes.
 - Módulos sem tela própria (`session`, `arts`, `common`) não têm pasta em `web/`.
-- **`src/modules/common/`** guarda as tabelas gravadas por mais de um módulo, cada uma com sua classe em `models.py` e seu handler: entidade (`EntityHandler`), responsável (`ResponsibleHandler`), frequência emitida (`FrequencyHandler`) e a base dos anexos (`Attachment`). Também guarda o que vem junto com essas tabelas: os campos do formulário (`EntityFormData`), as regras (`EntityRegistration`, `AttachmentFiles`), a base das operações (`Registration`) e o erro base (`RegistrationError`). O ticket também: a emissão e o incidente abrem um ao serem gravados (`TicketOpeningHandler`). O município (`MunicipalityHandler`), só lido, também fica ali: serve à emissão e ao incidente. Não é pasta de utilitários: só entra uma tabela quando um segundo módulo passa a gravá-la.
+- **`src/modules/common/`** guarda as tabelas gravadas por mais de um módulo, cada uma com sua classe em `models.py` e seu handler: entidade (`EntityHandler`), responsável (`ResponsibleHandler`), frequência emitida e a base dos anexos (`Attachment`). O teste, a emissão e o incidente são **registros do evento** e têm as mesmas etapas, escritas uma vez: `Record` (dados), `RecordRegistration` (regras) e `RecordHandler` (gravação); cada módulo só define o que tem de próprio. Também guarda o que vem junto com essas tabelas: os campos do formulário (`EntityFormData`), as regras (`EntityRegistration`, `AttachmentFiles`), a base das operações (`Registration`) e o erro base (`RegistrationError`). O ticket também: a emissão e o incidente abrem um ao serem gravados (`TicketOpeningHandler`). O município (`MunicipalityHandler`), só lido, também fica ali: serve à emissão e ao incidente. Não é pasta de utilitários: só entra uma tabela quando um segundo módulo passa a gravá-la.
 
 As dependências seguem um único sentido: `web` → `modules` → `utils`/`infra`. Nada em `modules/` importa de `web/`.
 
@@ -27,6 +27,7 @@ As dependências seguem um único sentido: `web` → `modules` → `utils`/`infr
 |---|---|---|---|
 | Rota | `src/web/<módulo>/router.py` | Lê parâmetros HTTP, confere sessão e evento de trabalho, chama a operação, traduz o erro em status e responde com `render_page`. | SQL, regras de negócio ou `TemplateResponse` direto. |
 | Formulário | `src/web/<módulo>/<funcionalidade>_form.py` | Monta o contexto do formulário para cadastro e consulta. | Validação de negócio. |
+| Telas de registro | `src/web/<módulo>/<funcionalidade>_pages.py` | Herda `RecordPages` (`web/common/record_pages.py`) e informa o que muda no teste, na emissão ou no incidente. | Repetir as etapas da base. |
 | Operação | `src/modules/<entidade>/<entidade>_<operação>.py` | Valida, aplica as regras e traduz `psycopg.Error` no erro da funcionalidade. | SQL e objetos HTTP. |
 | Handler | `src/modules/<entidade>/<entidade>_handler.py` | Lê e grava pelo `DbHandler` (seção 5). | Regras de negócio. |
 | Tipos | `src/modules/<entidade>/models.py` | Formulário (`BaseModel`), exceção, uma dataclass por tabela gravada (`TABLE`, `columns()`, e `from_row()` quando a linha lida vira objeto) e limites `MAX_*` (seção 4). | Acesso ao banco. |
@@ -37,11 +38,11 @@ As dependências seguem um único sentido: `web` → `modules` → `utils`/`infr
 
 ## 2. Criar uma funcionalidade
 
-A funcionalidade de teste e etiquetagem é a referência: `modules/tagging/` e `web/tagging/` (`router.py`, `tagging_form.py`, templates e JS). Crie só as peças necessárias, nesta ordem:
+Para um registro do evento, a referência é o incidente, o mais simples dos três: `modules/issues/` e `web/issues/`, sobre as bases de `common/`. Para as demais, a UTE: `modules/utes/` e `web/utes/`. Crie só as peças necessárias, nesta ordem:
 
 1. Confira a regra no [REGRAS.md](../../REGRAS.md).
 2. Crie `src/modules/<entidade>/` com `__init__.py` (docstring de uma linha), `models.py`, o handler e a operação. Cada classe tem o nome do arquivo (`tagging_registration.py` → `TaggingRegistration`). Uma operação com ciclo de vida próprio ganha um arquivo próprio (`event_access.py`, `event_filters.py`).
-3. Crie `src/web/<módulo>/` com `__init__.py` e `router.py`, com as seções `# --- Cadastro ---` e `# --- Consulta ---`, e inclua o roteador em `main.py`. Uma funcionalidade nova de um módulo existente ganha uma seção no `router.py` dele.
+3. Crie `src/web/<módulo>/` com `__init__.py` e `router.py`, com as seções `# --- Cadastro ---` e `# --- Consulta ---`, e inclua o roteador em `main.py`. Uma funcionalidade nova de um módulo existente ganha uma seção no `router.py` dele, ou um roteador próprio se o arquivo passar de cerca de 500 linhas (`events/group_router.py`).
 4. O formulário usado no Cadastro e na Consulta fica em `src/web/<módulo>/<funcionalidade>_form.py`, com o template e o JS na mesma pasta.
 5. Crie templates e estáticos conforme a [skill-devfrontend](../skill-devfrontend/SKILL.md).
 6. Crie os testes conforme a [skill-testing](../skill-testing/SKILL.md).
@@ -51,7 +52,7 @@ A funcionalidade de teste e etiquetagem é a referência: `modules/tagging/` e `
 
 - **Módulos Python:** docstring de uma frase; imports em três grupos (biblioteca padrão, externos e `src.`, sempre absolutos); constantes privadas, com comentário quando o valor vier de um limite externo; a classe pública.
 - **Classes:** métodos públicos agrupados por `# --- Assunto ---`, na ordem `list_`/`get_`/`find_` → `insert_`/`register` → `update` → `delete`. Os privados ficam no fim, na ordem em que são chamados.
-- **Roteadores:** `router = APIRouter(...)`; uma seção por tela, primeiro as do Cadastro e depois as da Consulta, com GET da página, POST e endpoints JSON (`lookup_*`). Cada rota segue a ordem **coleta → manipulação → ação**, e cada função faz um só desses papéis: **coleta** lê do banco ou de um serviço e devolve os dados, ou `None` se falhar, sem decidir a resposta (`tagging_form_data`, `event_form_data`); **manipulação** converte, valida e monta o contexto a partir do que recebe, sem ler o banco nem alterar a sessão (`tagging_form_context`, `_<assunto>_context`); **ação** fica com a rota: retirar o aviso da sessão, decidir o status, gravar, chamar `render_page` ou redirecionar. Não crie wrappers `_render_*`. As funções privadas da seção ficam no fim da própria seção.
+- **Roteadores:** `router = APIRouter(...)`; uma seção por tela, primeiro as do Cadastro e depois as da Consulta, com GET da página, POST e endpoints JSON (`lookup_*`). Cada rota segue a ordem **coleta → manipulação → ação**, e cada função faz um só desses papéis: **coleta** lê do banco ou de um serviço e devolve os dados, ou `None` se falhar, sem decidir a resposta (`tagging_form_data`, `event_form_data`); **manipulação** converte, valida e monta o contexto a partir do que recebe, sem ler o banco nem alterar a sessão (`tagging_form_context`, `_<assunto>_context`); **ação** fica com a rota: retirar o aviso da sessão, decidir o status, gravar, chamar `render_page` ou redirecionar. Não crie wrappers `_render_*`. O aviso da página seguinte se grava com `notify` (`web/common/notices.py`), e os ids usam `PathId` e `QueryId` (`web/common/parameters.py`). As funções privadas da seção ficam no fim da própria seção.
 - **Dividir arquivos:** divida quando o arquivo misturar operações independentes, ou proponha a divisão quando passar de cerca de 500 linhas. Não crie `helpers.py`, `common.py` ou `utils.py` genéricos. Código de duas funcionalidades fica com a dona do dado; uma tabela gravada por dois módulos vai para `src/modules/common/`; código só técnico vai para `src/infra/`.
 - **Mover código:** atualize imports, os alvos de `monkeypatch` nos testes, os nomes de templates e o README.
 
@@ -63,7 +64,7 @@ A funcionalidade de teste e etiquetagem é a referência: `modules/tagging/` e `
 - O objeto principal é **dono dos filhos**: `TaggingTest` leva `entity`, `responsibles`, `frequencies`, `labels`, `fiscais` e `attachments`. Não há classe `Record` à parte.
 - Cada objeto sabe virar colunas (`columns()`) e, quando é lido para validar, nascer de uma linha (`from_row()`). Ele **não** grava a si mesmo: quem grava é o handler, dentro de `_unit_of_work()`, porque o objeto e os filhos entram juntos ou não entram.
 - O ID do pai só existe depois do INSERT: `columns()` do filho recebe esse ID (`TaggingLabel.columns(tagging_test_id)`), ou o handler cria uma cópia com `dataclasses.replace`.
-- **Handlers por tabela, uma transação:** o handler do módulo herda os handlers das tabelas comuns (`class TaggingHandler(ResponsibleHandler, FrequencyHandler, ...)`). Assim, `save_entity`, `link_responsibles` e `insert_frequencies` rodam na mesma conexão do teste.
+- **Handlers por tabela, uma transação:** o handler do módulo herda os handlers das tabelas comuns (`class TaggingHandler(RecordHandler, LabelArtReader)`). Assim, `save_entity` e `link_responsibles` rodam na mesma conexão do teste.
 - As leituras para tela e consulta continuam devolvendo `DbRow`; só viram objeto quando a regra precisa (`Entity.from_row` na validação).
 
 ## 5. Banco de dados: sempre pelo `DbHandler`

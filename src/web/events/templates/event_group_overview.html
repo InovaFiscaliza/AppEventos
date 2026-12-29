@@ -5,18 +5,17 @@
 {% extends "layout/query_layout.html" %}
 {% set section_title = "Grupos de eventos" %}
 {% set has_own_title = true %}
-{% from "events/event_card.html" import event_card, event_choice_form with context %}
+{% from "events/event_card.html" import event_card with context %}
 {% from "events/label_svg.html" import label_svg %}
 {% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
 {% set permission_labels = {"UM_LOCAL": "Permitido em um local", "TODOS": "Permitido em todos", "NAO_PERMITIDO": "Não permitido"} %}
 
 {% block styles %}
 {{ super() }}
-<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-3.css') }}">
+<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-4.css') }}">
 {% endblock %}
 
 {% block query_content %}
-{{ event_choice_form() }}
 <div class="grupo-pagina">
     <section class="evento-capa" aria-labelledby="grupo-titulo">
         <div class="evento-capa-topo">

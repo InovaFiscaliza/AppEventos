@@ -31,6 +31,10 @@ class TicketFormData(BaseModel):
     issue_ids: list[str] = Field(default_factory=list)
 
 
+# Falha do banco ao abrir, editar ou tratar um ticket.
+TICKET_FAILURE = "Não foi possível gravar o ticket no banco de dados."
+
+
 class TicketError(RegistrationError):
     """Indica por que o ticket não foi gravado ou não mudou de situação.
 

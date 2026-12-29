@@ -1,8 +1,10 @@
 """Fixtures compartilhados pelos testes."""
 
 from collections.abc import Callable, Iterable
+from pathlib import Path
 
 import pytest
+from doubles import EVENT, FISCAL_ID, STORED, FakeRecords, install_lookups
 from fastapi.testclient import TestClient
 
 from src.infra.db_handler import DbRow
@@ -19,7 +21,7 @@ IDENTITY = {"X-User-Name": "Fiscal", "X-User-Email": "f@example.test"}
 def no_home_data(monkeypatch: pytest.MonkeyPatch) -> None:
     """A página inicial, aonde muitos fluxos voltam, não lê os eventos do banco."""
     monkeypatch.setattr("src.web.layout.router.home_events", lambda _: {})
-    monkeypatch.setattr("src.web.layout.router.event_overview", lambda _: None)
+    monkeypatch.setattr("src.web.events.router.event_overview", lambda _: None)
 
 
 @pytest.fixture
@@ -44,3 +46,27 @@ def sign_in(monkeypatch: pytest.MonkeyPatch) -> Callable[..., TestClient]:
         return TestClient(app, headers=IDENTITY)
 
     return _sign_in
+
+
+@pytest.fixture
+def attachment_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Usa uma pasta temporária como pasta de anexos."""
+    monkeypatch.setattr("src.infra.file_store.ATTACHMENTS_DIR", tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def team_client(monkeypatch: pytest.MonkeyPatch, sign_in, attachment_dir) -> TestClient:
+    """Fiscal 42, da equipe do evento 5, com o evento escolhido e sem banco."""
+    install_lookups(monkeypatch)
+    client = sign_in("fiscal", {5: False}, [EVENT], FISCAL_ID)
+    client.post("/contexto", data={"event_id": 5}, follow_redirects=False)
+    return client
+
+
+@pytest.fixture
+def records(monkeypatch: pytest.MonkeyPatch) -> FakeRecords:
+    """Registros em memória, com o 7 gravado no evento 5 em cada módulo."""
+    fake = FakeRecords({handler: dict(row) for handler, row in STORED.items()})
+    fake.install(monkeypatch)
+    return fake

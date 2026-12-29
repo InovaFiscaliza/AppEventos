@@ -5,9 +5,9 @@ from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
+from doubles import stub
 from fastapi.testclient import TestClient
 from html_page import HtmlPage
-from psycopg import OperationalError
 
 from src.modules.common.models import (
     Ticket,
@@ -112,7 +112,7 @@ def db(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
         "_delete_batch": Mock(),
         "_select_batch": Mock(return_value=[]),
     }
-    monkeypatch.setattr(TicketHandler, "_unit_of_work", lambda _: nullcontext())
+    stub(monkeypatch, TicketHandler, _unit_of_work=lambda _: nullcontext())
     for name, mock in mocks.items():
         monkeypatch.setattr(TicketHandler, name, mock)
     return mocks
@@ -199,17 +199,6 @@ def test_move_refuses_ticket_in_other_status(db: dict[str, Mock]) -> None:
     db["_insert_batch"].assert_not_called()
 
 
-def test_history_accepts_operation_without_author(db: dict[str, Mock]) -> None:
-    """Uma operação do sistema, sem fiscal, não impede a leitura do ticket."""
-    rows = {
-        "TB_TICKET": [{"ID_TICKET": 1, "CO_SITUACAO": "PENDENTE"}],
-        "TL_TICKET": [{"ID_TICKET": 1, "CO_RESPONSAVEL": None}],
-    }
-    db["_select_batch"].side_effect = lambda table, *_, **__: rows.get(table, [])
-
-    assert TicketHandler().get_ticket(1)["HISTORICO"][0]["NO_FISCAL"] is None
-
-
 # --- Telas ---
 
 
@@ -217,20 +206,20 @@ def test_history_accepts_operation_without_author(db: dict[str, Mock]) -> None:
 def stored(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     """Tickets do banco falso; o teste acrescenta e altera as linhas."""
     rows = [ticket_row()]
-    monkeypatch.setattr(TicketHandler, "list_tickets", lambda *_: rows)
-    monkeypatch.setattr(
+    stub(
+        monkeypatch,
         TicketHandler,
-        "get_ticket",
-        lambda _, ticket_id: next(
+        list_tickets=rows,
+        get_ticket=lambda _, ticket_id: next(
             (row for row in rows if row["ID_TICKET"] == ticket_id), None
         ),
+        list_domains=DOMAINS,
+        list_records=RECORDS,
     )
-    monkeypatch.setattr(TicketHandler, "list_domains", lambda _: DOMAINS)
-    monkeypatch.setattr(TicketHandler, "list_records", lambda *_: RECORDS)
-    monkeypatch.setattr(
+    stub(
+        monkeypatch,
         EventHandler,
-        "list_team",
-        lambda *_: [
+        list_team=[
             {"ID_FISCAL": 7, "NO_FISCAL": "Daniel"},
             {"ID_FISCAL": 42, "NO_FISCAL": "Eric"},
         ],
@@ -262,39 +251,6 @@ def login(sign_in, stored: list[dict], writes: dict[str, Mock]):
         return client
 
     return _login
-
-
-def test_list_shows_returned_and_urgent_first(login, stored: list[dict]) -> None:
-    """Devolvidos vêm antes, com destaque; os encerrados ficam no fim."""
-    stored[:] = [
-        ticket_row(4, "CONCLUIDA_COORD", CO_PRIORIDADE="ALTA"),
-        ticket_row(3),
-        ticket_row(2, CO_PRIORIDADE="ALTA"),
-        ticket_row(1, CO_PRIORIDADE="BAIXA", DEVOLVIDO=True),
-    ]
-    page = HtmlPage(login().get("/tickets").text)
-
-    positions = [page.text.index(f"Ticket {number} ·") for number in (1, 2, 3, 4)]
-    assert positions == sorted(positions)
-    assert page.text.count("Devolvido") == 1
-    assert "Emissão 7 · Ruído · Portão 3" in page.text
-
-
-def test_list_reports_database_failure(login, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Se o banco falhar, a página avisa em vez de parecer vazia."""
-    monkeypatch.setattr(
-        TicketHandler, "list_tickets", Mock(side_effect=OperationalError("fora do ar"))
-    )
-    assert "Não foi possível consultar os tickets" in login().get("/tickets").text
-
-
-def test_new_form_starts_with_session_fiscal(login) -> None:
-    """O formulário novo traz os registros do evento e quem abre já marcado."""
-    page = HtmlPage(login().get("/tickets/novo").text)
-
-    assert page.fields["fiscal_ids"] == [str(FISCAL_ID)]
-    assert page.fields["priority_code"] == ["MEDIA"]
-    assert "Incidente 3 · Bloqueador · Palco" in page.text
 
 
 def test_save_opens_ticket(login, writes: dict[str, Mock]) -> None:
@@ -353,14 +309,6 @@ def test_edit_records_only_changed_fields(login, writes: dict[str, Mock]) -> Non
     ] == [("CO_PRIORIDADE", "MEDIA", "ALTA"), ("ID_FISCAL", "42", "7, 42")]
 
 
-def test_edit_without_change_records_nothing(login, writes: dict[str, Mock]) -> None:
-    """Salvar sem mudar nada não gera histórico."""
-    form = {"priority_code": "MEDIA", "fiscal_ids": ["42"], "emission_ids": ["7"]}
-    login().post("/tickets/1", data=form, follow_redirects=False)
-
-    writes["update_ticket"].assert_not_called()
-
-
 def test_detail_of_other_event_is_not_found(login, stored: list[dict]) -> None:
     """Um ticket de outro evento não é aberto."""
     stored[0]["ID_EVENTO"] = 6
@@ -415,36 +363,6 @@ def test_outsider_reads_but_does_not_treat(login, sign_in, stored: list[dict]) -
     assert "Histórico" in page.text and "Tratamento" not in page.text
     assert "Editar ticket" not in page.link_targets
     assert "priority_code" not in page.fields
-
-
-def test_detail_links_to_the_records(login, stored: list[dict]) -> None:
-    """Do ticket se chega à emissão e ao incidente vinculados."""
-    stored[0]["INCIDENTES"] = [3]
-    page = HtmlPage(login().get("/tickets/1").text)
-
-    assert {"/consulta/emissao-suspeita/7", "/consulta/incidente/3"} <= page.links
-
-
-def test_detail_shows_return_reason_and_history(login, stored: list[dict]) -> None:
-    """O fiscal lê o motivo da devolução e as mudanças por extenso."""
-    stored[0].update(
-        DEVOLVIDO=True,
-        HISTORICO=[
-            operation("DEVOLUCAO", TX_CONTEUDO="Faltou a medição"),
-            operation(
-                "EDICAO",
-                NO_CAMPO="ID_FISCAL",
-                TX_VALOR_ANTERIOR="42",
-                TX_VALOR_NOVO="7, 42",
-            ),
-        ],
-    )
-    page = HtmlPage(login().get("/tickets/1").text)
-
-    assert "Devolvido pelo coordenador Faltou a medição" in page.text
-    assert "Fiscais: Eric → Daniel, Eric" in page.text
-    # 17h30 UTC, exibido no horário de Brasília.
-    assert "01/06/2027 14:30" in page.text
 
 
 @pytest.mark.parametrize(

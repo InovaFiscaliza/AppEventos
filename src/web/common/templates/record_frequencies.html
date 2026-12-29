@@ -1,0 +1,77 @@
+{# Painel "Emissões de RF" de um registro: cada linha vira um registro de TB_FREQ_EMITIDA. #}
+{# Recebe page, form, options.application_types e disabled. Quem inclui define item_name e #}
+{# items_name (como as linhas são chamadas nas mensagens) e frequency_required. #}
+{% macro application_type_label(item) -%}
+{{ item.DE_TIPO_APLICACAO }}
+{%- if item.VR_FREQ_INICIAL_MHZ is not none %} ({{ "%g" | format(item.VR_FREQ_INICIAL_MHZ) }}-{{ "%g" | format(item.VR_FREQ_FINAL_MHZ) }} MHz){% endif %}
+{%- endmacro %}
+<fieldset class="wf-panel"{{ disabled }}>
+    <legend>Emissões de RF {% if frequency_required %}<span class="obrigatorio">*</span>{% endif %}
+        <span id="emissoes-contagem" class="teste-contagem"></span></legend>
+    <div class="teste-grade teste-entrada teste-emissao-linha">
+        <div class="form-field">
+            <label for="emissao-frequencia">Frequência (MHz)</label>
+            <input id="emissao-frequencia" class="form-control" type="number"
+                   step="any" inputmode="decimal">
+        </div>
+        <div class="form-field">
+            <label for="emissao-largura">Largura de banda (kHz)</label>
+            <input id="emissao-largura" class="form-control" type="text" inputmode="decimal"
+                   maxlength="13" autocomplete="off" placeholder="Ex.: 12,5">
+        </div>
+        <div class="form-field">
+            <label for="emissao-tipo-aplicacao">Tipo de aplicação</label>
+            <div class="select-shell">
+                <select id="emissao-tipo-aplicacao" class="form-control">
+                    <option value="">Selecione o tipo</option>
+                    {% for item in options.application_types %}
+                    <option value="{{ item.ID_TIPO_APLICACAO }}">{{ application_type_label(item) }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        <div class="teste-linha-direita acoes teste-emissao-botao">
+            <button type="button" id="emissao-adicionar" class="btn btn-secondary">Adicionar {{ item_name }}</button>
+        </div>
+        <p id="emissao-erro" class="teste-erro form-campo-largo" role="alert"></p>
+    </div>
+
+    {# data-emissoes-evento: emissões dos outros testes do evento. O JS preenche a faixa #}
+    {# ocupada de cada linha (frequência ± metade da largura) e avisa das sobreposições, #}
+    {# com as outras linhas e com esses testes; o aviso não impede o cadastro. #}
+    {# data-utes-evento: frequências autorizadas pelas UTEs do evento e do grupo, para o #}
+    {# mesmo aviso, com a empresa e a faixa. Os dois só vêm no teste de etiquetagem. #}
+    <table class="teste-emissoes" data-item="{{ item_name }}" data-itens="{{ items_name }}"
+           {%- if event_emissions is defined %}
+           data-emissoes-evento='{{ event_emissions | tojson }}'
+           data-utes-evento='{{ event_authorizations | tojson }}'
+           {%- endif %}>
+        <thead>
+            <tr>
+                <th scope="col">Frequência (MHz)</th>
+                <th scope="col">Largura de banda (kHz)</th>
+                <th scope="col">Faixa ocupada (MHz)</th>
+                <th scope="col">Tipo de aplicação</th>
+                <th scope="col"><span class="sr-only">Ações</span></th>
+            </tr>
+        </thead>
+        {# Cada linha leva inputs hidden frequencies_mhz, bandwidths_khz e application_type_ids; #}
+        {# as células mostram a largura digitada e o texto do tipo escolhido. #}
+        <tbody id="emissoes-lista">
+            <tr class="teste-emissoes-vazio"><td colspan="5">Nenhuma {{ item_name }} adicionada.</td></tr>
+            {% for frequency in form.frequencies_mhz %}
+            {% set bandwidth = form.bandwidths_khz[loop.index0] if loop.index0 < form.bandwidths_khz | length else '' %}
+            {% set application_type_id = form.application_type_ids[loop.index0] if loop.index0 < form.application_type_ids | length else '' %}
+            {% set application_type = options.application_types | selectattr("ID_TIPO_APLICACAO", "equalto", application_type_id | int) | first %}
+            <tr data-emissao>
+                <td>{{ frequency }}<input type="hidden" name="frequencies_mhz" value="{{ frequency }}"></td>
+                <td>{{ bandwidth }}<input type="hidden" name="bandwidths_khz" value="{{ bandwidth }}"></td>
+                <td class="teste-emissao-faixa"></td>
+                <td>{{ application_type_label(application_type) if application_type else application_type_id }}<input type="hidden" name="application_type_ids" value="{{ application_type_id }}"></td>
+                <td><button type="button" class="teste-remover" aria-label="Remover {{ item_name }} {{ frequency }} MHz"
+                            title="Remover {{ item_name }} {{ frequency }} MHz">×</button></td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</fieldset>

@@ -1,0 +1,13 @@
+{# Cartão de um teste na lista da consulta (TaggingPages.list_items). #}
+<a class="wf-panel consulta-cartao" href="{{ url_for(page.routes.detail, **{page.id_name: record.id}) }}">
+    {% if record.IC_EQUIPAMENTO_HOMOLOGADO == 1 %}
+    <span class="consulta-situacao consulta-homologado">Homologado</span>
+    {% endif %}
+    {% if record.is_ute_pending %}
+    <span class="consulta-situacao consulta-previsto">UTE não informada</span>
+    {% endif %}
+    <strong>{{ record.NO_ENTIDADE }}</strong>
+    <span class="consulta-dado teste-cartao-equipamento">{{ record.equipment_type }} × {{ record.QT_EQUIPAMENTO }}</span>
+    <span class="consulta-dado consulta-local">{{ record.DE_LOCAL }}</span>
+    <span class="consulta-dado consulta-periodo">{{ record.date.strftime('%d/%m/%Y %H:%M') }}</span>
+</a>

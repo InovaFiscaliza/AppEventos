@@ -15,15 +15,15 @@ Nomes e idioma (ids, classes CSS e `data-*` em português; `name` dos campos e v
 |---|---|---|
 | `layout/` | `layout/base.html`, `index`, `header`, `side_menu`, `user_menu`, `event_select`, `notice_dialog`, `work_event_picker`, `registration_layout.html` (menu Cadastro) e `query_layout.html` (menu Consulta) | `layout_static`: temas, `layout-<n>.css`, `forms-<n>.css`, `query.css`, `app.js`, fontes e imagens |
 | `events/` | `events/event_form.html`, `event_reg.html`, `event_query.html`, `event_query_detail.html`, `event_group_*`, `event_card.html` e as etiquetas (`label_svg`, `label_fields`, `label_preview`, `label_art`) | `events_static`: `event-form-<n>.js`, `label-fields-<n>.js`, `event-group-batches-<n>.js` |
-| `tagging/` | `tagging/tagging_form.html`, `tagging_reg.html`, `tagging_query.html`, `tagging_query_detail.html` | `tagging_static`: `tagging-form-<n>.js`, depois do `record-form-<n>.js` |
-| `common/` | `common/entity_fields.html`: painel de entidade e responsáveis, uma etapa por vez, incluído pelos formulários que gravam uma entidade (`entity_required` false a deixa opcional; `has_responsibles` false tira os responsáveis, como na UTE) | `common_static`: `record-form-<n>.js`, partes comuns dos formulários de registro no evento (fiscais, entidade, responsáveis, frequências e anexos; ignora as que o formulário não tiver), carregado antes do JS do módulo, e `municipality-<n>.js`, município pelo ponto (emissão e incidente) |
-| `emissions/` | `emissions/emission_form.html`, `emission_reg.html`, `emission_query.html`, `emission_query_detail.html` | sem JS próprio: usa os de `common/` |
-| `issues/` | `issues/issue_form.html`, `issue_reg.html`, `issue_query.html`, `issue_query_detail.html` | sem JS próprio: usa os de `common/` |
+| `tagging/` | `tagging/tagging_form.html`, `tagging_card.html` (cartão da lista), `label_query.html` | `tagging_static`: `tagging-form-<n>.js`, depois do `record-form-<n>.js` |
+| `common/` | Telas do teste, da emissão e do incidente: `common/record_reg.html`, `record_query.html`, `record_query_detail.html` e `record_form.html`, que o formulário de cada módulo estende preenchendo o bloco `fields` com os painéis `record_fiscais`, `record_frequencies`, `record_place` e `record_status_field`; `placed_record_card.html`, o cartão da emissão e do incidente; e `common/entity_fields.html`: painel de entidade e responsáveis, uma etapa por vez, incluído pelos formulários que gravam uma entidade (`entity_required` false a deixa opcional; `has_responsibles` false tira os responsáveis, como na UTE) | `common_static`: `record-form-<n>.js`, partes comuns dos formulários de registro no evento (fiscais, entidade, responsáveis, frequências e anexos; ignora as que o formulário não tiver), carregado antes do JS do módulo, e `municipality-<n>.js`, município pelo ponto (emissão e incidente) |
+| `emissions/` | `emissions/emission_form.html` | sem JS próprio: usa os de `common/` |
+| `issues/` | `issues/issue_form.html` | sem JS próprio: usa os de `common/` |
 | `fiscais/` | `fiscais/fiscais.html` (diretório de fiscais) | `fiscais_static`: `fiscais-<n>.css` e `fiscais.js` |
 | `utes/` | `utes/ute_form.html`, incluído por `ute_reg.html`; `ute_query.html`, `ute_query_detail.html` `ute_field.html`, o campo UTE do teste e da emissão; `ute_comparison.html`, a comparação mostrada na consulta dos dois; e `ute_authorized.html`, a tabela de frequências autorizadas | `utes_static`: `utes-<n>.css` e `ute-form-<n>.js` (estações) |
 | `tickets/` | `tickets/ticket_layout.html` (moldura do menu), `ticket_list.html`, `ticket_detail.html` e `ticket_form.html`, incluído por `ticket_new.html` e `ticket_edit.html` | `tickets_static`: `tickets-<n>.css`; sem JS próprio |
 
-Em cada módulo, a tela do Cadastro é `<tipo>_reg.html`, a da Consulta é `<tipo>_query.html` (lista) e `<tipo>_query_detail.html` (detalhe), e o formulário usado pelas duas é `<funcionalidade>_form.html`. Um componente usado por vários módulos vai para `layout/` se pertencer à moldura (diálogos, seletores, avisos); senão, fica no módulo dono do dado e os demais o incluem pelo nome (`events/label_svg.html`).
+Em cada módulo, a tela do Cadastro é `<tipo>_reg.html`, a da Consulta é `<tipo>_query.html` (lista) e `<tipo>_query_detail.html` (detalhe), e o formulário usado pelas duas é `<funcionalidade>_form.html`. O teste, a emissão e o incidente só têm o formulário: as três telas são as de `common/`. Um componente usado por vários módulos vai para `layout/` se pertencer à moldura (diálogos, seletores, avisos); senão, fica no módulo dono do dado e os demais o incluem pelo nome (`events/label_svg.html`).
 
 ## 2. Templates
 
@@ -60,7 +60,7 @@ Ordem de carga: os temas e `layout-<n>.css` vêm de `layout/base.html`. Depois, 
 
 ## 5. Cache
 
-Ao alterar um CSS ou JS, o navegador precisa recebê-lo com outro endereço. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos que mudam levam a versão no nome (`layout-12.css`, `forms-11.css`, `tagging-form-14.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
+Ao alterar um CSS ou JS, o navegador precisa recebê-lo com outro endereço. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos que mudam levam a versão no nome (`layout-13.css`, `forms-12.css`, `tagging-form-14.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
 
 ## 6. Identidade visual
 

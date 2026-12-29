@@ -1,8 +1,12 @@
 """Base das operações de cadastro: conferência dos campos de texto e de lista."""
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+from psycopg import Error
+from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 from src.infra.db_handler import DbRow
 from src.modules.common.models import RegistrationError
@@ -26,6 +30,38 @@ class Registration:
     """
 
     error: type[RegistrationError] = RegistrationError
+    # Mensagens das falhas do banco: valor repetido, vínculo inexistente e as demais.
+    conflict_message = (
+        "Um documento acabou de ser gravado em outro cadastro. "
+        "Confira os dados e tente novamente."
+    )
+    stale_message = (
+        "Um dos valores escolhidos não existe mais. "
+        "Recarregue a página e tente novamente."
+    )
+    failure_message = "Não foi possível gravar no banco de dados."
+
+    @contextmanager
+    def _translate_db_error(self) -> Iterator[None]:
+        """Traduz as falhas de gravação no erro do módulo, para o formulário.
+
+        Args:
+            None.
+
+        Returns:
+            Iterator[None]: Contexto da operação.
+
+        Raises:
+            RegistrationError: Se o banco rejeitar a gravação.
+        """
+        try:
+            yield
+        except UniqueViolation as error:
+            raise self.error(self.conflict_message) from error
+        except ForeignKeyViolation as error:
+            raise self.error(self.stale_message) from error
+        except Error as error:
+            raise self.error(self.failure_message, unavailable=True) from error
 
     # --- Regras de campo ---
 

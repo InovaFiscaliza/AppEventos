@@ -3,15 +3,16 @@
 from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from src.modules.common.models import MAX_INTEGER
 from src.modules.session.user_session import UserSession
 from src.modules.utes.act_reader import ActReading
 from src.modules.utes.models import GROUP_SCOPE, UteError, UteFormData
 from src.modules.utes.ute_matching import find_authorized
 from src.modules.utes.ute_registration import UteRegistration
+from src.web.common.notices import notify
+from src.web.common.parameters import PathId
 from src.web.common.record_form import chosen_entity_id
 from src.web.layout.rendering import render_page
 from src.web.layout.work_event import (
@@ -36,7 +37,6 @@ from src.web.utes.ute_views import (
 # enviada pelo NGINX e atualiza a sessão (fiscal_id, perfil, etc.).
 router = APIRouter(dependencies=[Depends(UserSession().sync)])
 
-UteId = Annotated[int, Path(ge=1, le=MAX_INTEGER)]
 _FORM_PAGE = "utes/ute_reg.html"
 _DETAIL_PAGE = "utes/ute_query_detail.html"
 
@@ -132,11 +132,11 @@ def save_ute(
         return render_page(
             request, _FORM_PAGE, context, status_code=503 if error.unavailable else 400
         )
-    request.session["notice"] = {
-        "kind": "sucesso",
-        "title": "UTE cadastrada",
-        "text": "As frequências autorizadas já aparecem na consulta do evento.",
-    }
+    notify(
+        request,
+        "UTE cadastrada",
+        "As frequências autorizadas já aparecem na consulta do evento.",
+    )
     # Relativo ao endereço do POST: funciona também atrás do proxy.
     return RedirectResponse(f"../consulta/ute/{ute_id}", status_code=303)
 
@@ -180,7 +180,7 @@ def show_ute_query(
 @router.get(
     "/consulta/ute/{ute_id}", response_class=HTMLResponse, name="query_ute_detail"
 )
-def show_ute(request: Request, ute_id: UteId, edit: bool = False) -> HTMLResponse:
+def show_ute(request: Request, ute_id: PathId, edit: bool = False) -> HTMLResponse:
     """Mostra uma UTE que vale no evento de trabalho, em leitura ou em edição.
 
     Args:
@@ -218,7 +218,7 @@ def show_ute(request: Request, ute_id: UteId, edit: bool = False) -> HTMLRespons
 
 @router.post("/consulta/ute/{ute_id}", response_model=None, name="save_query_ute")
 def save_ute_changes(
-    request: Request, ute_id: UteId, data: Annotated[UteFormData, Form()]
+    request: Request, ute_id: PathId, data: Annotated[UteFormData, Form()]
 ) -> HTMLResponse | RedirectResponse:
     """Valida e grava as alterações de uma UTE do evento de trabalho.
 
@@ -262,11 +262,7 @@ def save_ute_changes(
             context,
             status_code=503 if error.unavailable else 400,
         )
-    request.session["notice"] = {
-        "kind": "sucesso",
-        "title": "UTE atualizada",
-        "text": "As alterações da UTE foram gravadas.",
-    }
+    notify(request, "UTE atualizada", "As alterações da UTE foram gravadas.")
     # O POST fica no mesmo endereço do detalhe.
     return RedirectResponse(str(ute_id), status_code=303)
 
@@ -274,7 +270,7 @@ def save_ute_changes(
 @router.post(
     "/consulta/ute/{ute_id}/excluir", response_model=None, name="delete_query_ute"
 )
-def delete_ute(request: Request, ute_id: UteId) -> RedirectResponse:
+def delete_ute(request: Request, ute_id: PathId) -> RedirectResponse:
     """Exclui uma UTE do evento de trabalho.
 
     Args:
@@ -298,11 +294,11 @@ def delete_ute(request: Request, ute_id: UteId) -> RedirectResponse:
         UteRegistration().delete(ute_id)
     except UteError as error:
         raise HTTPException(503 if error.unavailable else 409, str(error)) from error
-    request.session["notice"] = {
-        "kind": "sucesso",
-        "title": "UTE excluída",
-        "text": f"{ute['title']}, de {ute['NO_ENTIDADE']}, saiu do sistema.",
-    }
+    notify(
+        request,
+        "UTE excluída",
+        f"{ute['title']}, de {ute['NO_ENTIDADE']}, saiu do sistema.",
+    )
     return RedirectResponse("../../ute", status_code=303)
 
 

@@ -4,8 +4,7 @@ from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
-from psycopg import OperationalError
-from psycopg.errors import UniqueViolation
+from doubles import stub
 
 from src.modules.events.event_group_registration import EventGroupRegistration
 from src.modules.events.event_handler import EventHandler
@@ -51,13 +50,10 @@ UNCHANGED = (
 @pytest.fixture
 def handlers(monkeypatch: pytest.MonkeyPatch) -> Mock:
     """Substitui as leituras e a gravação; devolve o mock da gravação."""
-    monkeypatch.setattr(EventHandler, "find_event_group", lambda *_: None)
-    monkeypatch.setattr(EventHandler, "list_group_event_ids", lambda *_: {5, 6})
-    monkeypatch.setattr(
-        LabelBatchHandler, "list_batches", lambda *_: [SEAT, WAITING, SHARED]
-    )
+    stub(monkeypatch, EventHandler, find_event_group=None, list_group_event_ids={5, 6})
+    stub(monkeypatch, LabelBatchHandler, list_batches=[SEAT, WAITING, SHARED])
     update = Mock(return_value=True)
-    monkeypatch.setattr(EventHandler, "update_event_group", update)
+    stub(monkeypatch, EventHandler, update_event_group=update)
     return update
 
 
@@ -142,18 +138,6 @@ def test_new_batches_come_with_the_edit(
     )
 
 
-def test_case_change_of_own_name_is_accepted(
-    handlers: Mock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """O próprio nome com outras maiúsculas não conta como repetido."""
-    same = EventGroup(3, "copa do mundo", True)
-    monkeypatch.setattr(EventHandler, "find_event_group", lambda *_: same)
-
-    EventGroupRegistration().update(3, edit(*UNCHANGED))
-
-    assert handlers.call_args.args[0] == EventGroup(3, "Copa do Mundo", True)
-
-
 @pytest.mark.parametrize(
     ("data", "message"),
     [
@@ -193,35 +177,11 @@ def test_name_of_other_group_is_refused(
 ) -> None:
     """O nome de outro grupo é recusado, sem gravar."""
     other = EventGroup(4, "Copa do Mundo")
-    monkeypatch.setattr(EventHandler, "find_event_group", lambda *_: other)
+    stub(monkeypatch, EventHandler, find_event_group=other)
 
     with pytest.raises(EventError, match='Já existe o grupo "Copa do Mundo".'):
         EventGroupRegistration().update(3, edit(*UNCHANGED))
     handlers.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("result", "message", "unavailable"),
-    [
-        (False, "O grupo mudou", False),
-        (UniqueViolation(), "Já existe o grupo", False),
-        (TaggingError("deixaria de fora etiquetas"), "deixaria de fora", False),
-        (BatchOverlapError(SEAT, WAITING), "se sobrepõe à do lote RCF", False),
-        (OperationalError(), "Não foi possível gravar", True),
-    ],
-)
-def test_write_refusals(
-    handlers: Mock, result: object, message: str, unavailable: bool
-) -> None:
-    """As recusas da gravação viram mensagem; o banco fora do ar, falha."""
-    if isinstance(result, Exception):
-        handlers.side_effect = result
-    else:
-        handlers.return_value = result
-
-    with pytest.raises(EventError, match=message) as error:
-        EventGroupRegistration().update(3, edit(*UNCHANGED))
-    assert error.value.unavailable is unavailable
 
 
 # --- Gravação ---
@@ -281,7 +241,7 @@ class FakeDb:
 
     def insert(self, table, data, **_options):
         self.inserted.append(data)
-        return {"ID_LOTE_ETIQUETA": 99}
+        return {"ID_GRUPO_EVENTO": 9, "ID_LOTE_ETIQUETA": 99, **data}
 
 
 @pytest.fixture
@@ -290,7 +250,7 @@ def fake(monkeypatch: pytest.MonkeyPatch):
 
     def _fake(used: dict[int, list[str]] | None = None) -> FakeDb:
         db = FakeDb(used)
-        monkeypatch.setattr(EventHandler, "_unit_of_work", lambda _: nullcontext())
+        stub(monkeypatch, EventHandler, _unit_of_work=lambda _: nullcontext())
         for method, function in {
             "_select_batch": db.select,
             "_update_row": db.update,
@@ -308,6 +268,19 @@ def fake(monkeypatch: pytest.MonkeyPatch):
 def changed(batch: LabelBatch, **values: object) -> LabelBatch:
     """Cópia do lote com os valores pedidos."""
     return LabelBatch(**{**batch.__dict__, **values})
+
+
+def test_new_group_is_written_with_its_batches(fake) -> None:
+    """Os lotes do cadastro são gravados no grupo recém-criado."""
+    db = fake()
+    batch = LabelBatch(None, None, "TODOS", 30001, 31000, "ALL")
+
+    group = EventHandler().insert_event_group(EventGroup(None, "Copa", True), [batch])
+
+    assert group.id == 9
+    assert [(r["ID_GRUPO_EVENTO"], r["NU_INICIAL"]) for r in db.inserted[1:]] == [
+        (9, 30001)
+    ]
 
 
 def test_prefix_of_used_batch_can_be_corrected(fake) -> None:

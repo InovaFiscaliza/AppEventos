@@ -1,6 +1,8 @@
 """Arquivos de etiqueta enviados com os formulários."""
 
-from fastapi import Request
+from typing import Annotated
+
+from fastapi import Depends, Request
 from starlette.datastructures import UploadFile
 
 from src.modules.arts.label_art_adapter import MAX_UPLOAD_BYTES
@@ -24,3 +26,7 @@ async def read_label_images(request: Request) -> dict[str, bytes]:
         for name, value in form.items()
         if isinstance(value, UploadFile) and value.filename
     }
+
+
+# Arquivos de etiqueta enviados com os formulários, pelo nome do campo.
+LabelImages = Annotated[dict[str, bytes], Depends(read_label_images)]

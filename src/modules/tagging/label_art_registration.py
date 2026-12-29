@@ -1,24 +1,20 @@
 """Valida e grava a arte das etiquetas de um lote."""
 
-import logging
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
-
-from psycopg import Error
+from contextlib import closing
 
 from src.modules.arts.label_identity import LabelIdentity
 from src.modules.arts.models import ArtError
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
+from src.modules.tagging.label_models import LabelModels
 from src.modules.tagging.models import (
     LabelBatch,
     TaggingError,
 )
 
-logger = logging.getLogger(__name__)
 _CHANGED_BATCH = "O lote mudou enquanto a página estava aberta. Abra a arte de novo."
 
 
-class LabelArtRegistration:
+class LabelArtRegistration(LabelModels):
     """Aplica as regras da arte a partir da página de um evento.
 
     A arte vale para todos os lotes do mesmo modelo: os que têm o mesmo dono, a
@@ -31,6 +27,8 @@ class LabelArtRegistration:
     Returns:
         LabelArtRegistration: Fluxo da arte, sem estado próprio.
     """
+
+    failure_message = "Não foi possível acessar a arte no banco de dados."
 
     def find_models(
         self, batch_id: int, event_id: int | None, group_id: int | None
@@ -51,16 +49,9 @@ class LabelArtRegistration:
                 falhar (`unavailable`).
         """
         with self._translate_db_error(), closing(LabelBatchHandler()) as handler:
-            batches = handler.list_batches(event_id, group_id)
-        batch = next((item for item in batches if item.id == batch_id), None)
-        if batch is None:
-            raise TaggingError("O lote não existe mais.")
-        if event_id is not None and batch.event_id not in (None, event_id):
-            raise TaggingError(
-                f"O lote {batch.title} é de outro evento. Mude a arte na página dele."
+            return self._find_model(
+                handler, batch_id, event_id, group_id, "Mude a arte na página dele."
             )
-        others = [item for item in batches if item.id != batch_id]
-        return [batch, *(item for item in others if item.model() == batch.model())]
 
     def save(self, identity: str, content: bytes, batches: list[LabelBatch]) -> None:
         """Grava a aparência escolhida em todos os lotes do modelo.
@@ -90,25 +81,3 @@ class LabelArtRegistration:
             )
         if not saved:
             raise TaggingError(_CHANGED_BATCH)
-
-    @staticmethod
-    @contextmanager
-    def _translate_db_error() -> Iterator[None]:
-        """Traduz as falhas do banco em mensagem para a tela.
-
-        Args:
-            None.
-
-        Returns:
-            Iterator[None]: Contexto da operação.
-
-        Raises:
-            TaggingError: Se o banco falhar (`unavailable`).
-        """
-        try:
-            yield
-        except Error as error:
-            logger.exception("Falha ao acessar a arte das etiquetas.")
-            raise TaggingError(
-                "Não foi possível acessar a arte no banco de dados.", unavailable=True
-            ) from error

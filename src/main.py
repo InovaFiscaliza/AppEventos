@@ -13,7 +13,10 @@ if __name__ == "__main__" and not __package__:
 
 from src.config import SESSION_SECRET
 from src.infra.debugger import start_debugger
+from src.web.common import router as common
 from src.web.emissions import router as emissions
+from src.web.events import group_router as event_groups
+from src.web.events import label_router as event_labels
 from src.web.events import router as events
 from src.web.fiscais import router as fiscais
 from src.web.issues import router as issues
@@ -37,9 +40,12 @@ for static_dir in sorted((APP_DIR / "web").glob("*/static")):
     app.mount(
         f"/static/{area}", StaticFiles(directory=static_dir), name=f"{area}_static"
     )
-# Na ordem dos menus: moldura comum e, depois, um roteador por módulo.
+# Na ordem dos menus: moldura comum e, depois, os roteadores de cada módulo.
 app.include_router(layout.router)
 app.include_router(events.router)
+app.include_router(event_groups.router)
+app.include_router(event_labels.router)
+app.include_router(common.router)
 app.include_router(tagging.router)
 app.include_router(emissions.router)
 app.include_router(issues.router)

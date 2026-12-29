@@ -1,0 +1,50 @@
+{# Painel "Fiscais envolvidos" de um registro, limitado à equipe do evento de trabalho. #}
+{# Recebe page, team, chosen_fiscais e disabled. A busca é de record-form-<n>.js. #}
+<fieldset class="wf-panel equipe teste-fiscais"{{ disabled }}>
+    <legend>Fiscais envolvidos</legend>
+    {% if team %}
+    {# Mesmo formato da "Equipe envolvida" do evento: a busca mostra os fiscais da equipe #}
+    {# que ainda não estão no registro, cada um com o botão "+". #}
+    <div class="equipe-colunas">
+        <div class="equipe-selecao teste-entrada">
+            <div class="form-field equipe-busca">
+                <label class="equipe-subtitulo" for="fiscal-nome">Buscar fiscal</label>
+                <div class="select-shell">
+                    <input id="fiscal-nome" class="form-control" type="search" autocomplete="off"
+                           role="combobox" aria-expanded="false" aria-autocomplete="list"
+                           placeholder="Escolha ou digite o nome" aria-controls="fiscais-resultados">
+                </div>
+                <p id="fiscal-status" class="equipe-status" role="status"></p>
+                <ul id="fiscais-resultados" class="equipe-lista equipe-resultados"
+                    aria-label="Resultados da busca"></ul>
+            </div>
+            {# A equipe do evento, lida pelo JS do formulário; não é exibida. #}
+            <ul id="fiscais-equipe" hidden>
+                {% for fiscal in team %}
+                <li data-id="{{ fiscal.ID_FISCAL }}" data-nome="{{ fiscal.NO_FISCAL }}"></li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="equipe-painel">
+            {% set chosen_count = team | selectattr("ID_FISCAL", "in", chosen_fiscais) | list | length %}
+            <h2 class="equipe-subtitulo">Fiscais n{{ page.the_record }} <span class="obrigatorio">*</span>
+                <span id="fiscais-total" class="teste-contagem">{% if chosen_count %}({{ chosen_count }}){% endif %}</span></h2>
+            <p id="fiscais-vazio" class="equipe-status"{% if chosen_count %} hidden{% endif %}>Nenhum fiscal adicionado.</p>
+            {# Cada linha leva um input hidden name="fiscal_ids". #}
+            <ul id="fiscais-lista" class="equipe-lista" aria-label="Fiscais n{{ page.the_record }}" aria-live="polite">
+                {%- for fiscal in team if fiscal.ID_FISCAL in chosen_fiscais -%}
+                <li class="fiscal-linha" data-nome="{{ fiscal.NO_FISCAL }}">
+                    <span>{{ fiscal.NO_FISCAL }}</span>
+                    <input type="hidden" name="fiscal_ids" value="{{ fiscal.ID_FISCAL }}">
+                    <button type="button" class="btn btn-secondary fiscal-remover teste-remover"
+                            aria-label="Remover {{ fiscal.NO_FISCAL }}" title="Remover {{ fiscal.NO_FISCAL }}">×</button>
+                </li>
+                {%- endfor -%}
+            </ul>
+        </div>
+    </div>
+    {% else %}
+    <p class="teste-vazio">O evento ainda não tem equipe cadastrada.</p>
+    {% endif %}
+</fieldset>

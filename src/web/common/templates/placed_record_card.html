@@ -1,0 +1,10 @@
+{# Cartão de uma emissão suspeita ou de um incidente (PlacedRecordPages.list_items). #}
+<a class="wf-panel consulta-cartao" href="{{ url_for(page.routes.detail, **{page.id_name: record.id}) }}">
+    {# Pendente em azul, Relatada em cinza: as cores de previsto e encerrado. #}
+    <span class="consulta-situacao {{ 'consulta-previsto' if record.CO_SITUACAO == 'PENDENTE' else 'consulta-encerrado' }}">{{ record.status }}</span>
+    <strong>{{ record.kind }}{% if record.IC_INTERFERENTE == 1 %} · Interferente{% endif %}</strong>
+    {# Sem entidade: emissor não identificado, como um clandestino. #}
+    <span class="consulta-dado">{{ record.NO_ENTIDADE or "Entidade não identificada" }}</span>
+    <span class="consulta-dado consulta-local">{{ record.location }}{% if record.municipality %} · {{ record.municipality }}{% endif %}</span>
+    <span class="consulta-dado consulta-periodo">{{ record.date.strftime('%d/%m/%Y %H:%M') }}</span>
+</a>

@@ -3,17 +3,19 @@
 from contextlib import closing
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Path, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
-from src.modules.common.models import MAX_INTEGER, TICKET_PENDING
+from src.modules.common.models import TICKET_PENDING
 from src.modules.session.user_session import UserSession
 from src.modules.tickets.models import TicketError, TicketFormData
 from src.modules.tickets.ticket_handler import TicketHandler
 from src.modules.tickets.ticket_registration import TicketRegistration
 from src.modules.tickets.ticket_workflow import TICKET_ACTIONS, TicketWorkflow
+from src.web.common.notices import notify
+from src.web.common.parameters import PathId
 from src.web.layout.rendering import render_page
 from src.web.layout.work_event import (
     can_coordinate,
@@ -33,8 +35,6 @@ from src.web.tickets.ticket_form import (
 # Depends(...) roda antes de toda rota deste roteador: confere a identidade
 # enviada pelo NGINX e atualiza a sessão (fiscal_id, perfil, etc.).
 router = APIRouter(dependencies=[Depends(UserSession().sync)])
-
-TicketId = Annotated[int, Path(ge=1, le=MAX_INTEGER)]
 
 
 # --- Lista ---
@@ -144,11 +144,9 @@ def save_ticket(
             context,
             status_code=503 if error.unavailable else 400,
         )
-    request.session["notice"] = {
-        "kind": "sucesso",
-        "title": "Ticket aberto",
-        "text": f"O ticket {ticket_id} foi aberto e está pendente.",
-    }
+    notify(
+        request, "Ticket aberto", f"O ticket {ticket_id} foi aberto e está pendente."
+    )
     # Relativo ao endereço do POST: funciona também atrás do proxy.
     return RedirectResponse(str(ticket_id), status_code=303)
 
@@ -158,7 +156,7 @@ def save_ticket(
 
 @router.get("/tickets/{ticket_id}", response_class=HTMLResponse, name="ticket_detail")
 def show_ticket(
-    request: Request, ticket_id: TicketId, edit: bool = False
+    request: Request, ticket_id: PathId, edit: bool = False
 ) -> HTMLResponse:
     """Mostra um ticket do evento de trabalho, com o tratamento ou em edição.
 
@@ -195,7 +193,7 @@ def show_ticket(
 
 @router.post("/tickets/{ticket_id}", response_model=None, name="save_ticket_changes")
 def save_ticket_changes(
-    request: Request, ticket_id: TicketId, data: Annotated[TicketFormData, Form()]
+    request: Request, ticket_id: PathId, data: Annotated[TicketFormData, Form()]
 ) -> HTMLResponse | RedirectResponse:
     """Valida e grava as alterações de um ticket pendente.
 
@@ -230,11 +228,7 @@ def save_ticket_changes(
             context,
             status_code=503 if error.unavailable else 400,
         )
-    request.session["notice"] = {
-        "kind": "sucesso",
-        "title": "Ticket atualizado",
-        "text": "As alterações do ticket foram gravadas.",
-    }
+    notify(request, "Ticket atualizado", "As alterações do ticket foram gravadas.")
     return RedirectResponse(str(ticket_id), status_code=303)
 
 
@@ -246,7 +240,7 @@ def save_ticket_changes(
 )
 def apply_ticket_action(
     request: Request,
-    ticket_id: TicketId,
+    ticket_id: PathId,
     action: Literal["relatar", "concluir", "encerrar", "devolver"],
     content: Annotated[str, Form()] = "",
 ) -> HTMLResponse | RedirectResponse:
@@ -293,11 +287,7 @@ def apply_ticket_action(
             context,
             status_code=503 if error.unavailable else 400,
         )
-    request.session["notice"] = {
-        "kind": "sucesso",
-        "title": f"Ticket {ticket_id}",
-        "text": chosen.success,
-    }
+    notify(request, f"Ticket {ticket_id}", chosen.success)
     return RedirectResponse(f"../{ticket_id}", status_code=303)
 
 

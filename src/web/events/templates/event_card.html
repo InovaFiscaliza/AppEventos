@@ -1,26 +1,13 @@
 {# Cartão de um evento na página inicial, na pesquisa de eventos e nos grupos. #}
-{# event: EventSummary. O ativo é um botão que o escolhe e abre a página inicial dele; o #}
-{# desativado não pode ser escolhido e abre só a ficha. O selo só aparece no ativo. #}
+{# event: EventSummary. O ativo abre a página dele, que o escolhe; o desativado #}
+{# não pode ser escolhido e abre só a ficha. O selo só aparece no ativo. #}
 {# group_name: nome do grupo do evento; None omite a linha (evento isolado ou página do grupo). #}
 {# coordinates: True se o usuário coordena o evento, False se é da equipe, None se não é. #}
 {% macro event_card(event, group_name=None, coordinates=None) %}
-{% if event.is_active %}
-<button type="submit" form="escolher-evento" name="event_id" value="{{ event.id }}" class="wf-panel consulta-cartao evento-escolha">
-    {{ _event_card_data(event, group_name, coordinates) }}
-</button>
-{% else %}
-<a class="wf-panel consulta-cartao" href="{{ url_for('query_event_detail', event_id=event.id) }}">
+{% set route = "event_page" if event.is_active else "query_event_detail" %}
+<a class="wf-panel consulta-cartao" href="{{ url_for(route, event_id=event.id) }}">
     {{ _event_card_data(event, group_name, coordinates) }}
 </a>
-{% endif %}
-{% endmacro %}
-
-{# Formulário que os cartões enviam. Uma vez por página e fora de qualquer outro formulário, #}
-{# como o da edição do grupo, que tem cartões dentro. #}
-{% macro event_choice_form() %}
-<form id="escolher-evento" method="post" action="{{ url_for('select_context') }}" hidden>
-    <input type="hidden" name="next_route" value="index">
-</form>
 {% endmacro %}
 
 {% macro _event_card_data(event, group_name, coordinates) %}

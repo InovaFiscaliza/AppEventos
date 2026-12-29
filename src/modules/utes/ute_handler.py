@@ -1,7 +1,6 @@
 """Lê, grava e exclui UTEs com as estações e as frequências autorizadas."""
 
 from collections.abc import Collection
-from typing import cast
 
 from src.infra.db_handler import DbRow
 from src.modules.common.entity_handler import EntityHandler
@@ -278,25 +277,3 @@ class UteHandler(EntityHandler):
             {"ID_UTE_ESTACAO__in": [row["ID_UTE_ESTACAO"] for row in stations]},
         )
         self._delete_batch(UteStation.TABLE, where)
-
-    def _insert_returning(
-        self, table: str, columns: dict[str, object], key: str
-    ) -> int:
-        """Insere uma linha e devolve a chave gerada.
-
-        Args:
-            table (str): Tabela.
-            columns (dict[str, object]): Colunas e valores.
-            key (str): Coluna da chave.
-
-        Returns:
-            int: Chave da linha.
-
-        Raises:
-            psycopg.Error: Se o PostgreSQL rejeitar a gravação.
-            RuntimeError: Se o insert não devolver a chave.
-        """
-        row = self._insert_row(table, columns, returning=(key,))
-        if row is None:
-            raise RuntimeError(f"A inserção em {table} não retornou {key}.")
-        return cast(int, row[key])

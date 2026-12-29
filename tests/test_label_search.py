@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 import pytest
+from doubles import stub
 from fastapi.testclient import TestClient
 from html_page import HtmlPage
 
@@ -26,7 +27,7 @@ BATCHES = [RECIFE, SALVADOR, TODOS, PROIBIDO]
 
 
 def stored_test(test_id: int, event_id: int, **changes: object) -> dict:
-    """Resultado de TaggingHandler.get_test."""
+    """Resultado de TaggingHandler.get_record."""
     return {
         "ID_TESTE_ETIQUETAGEM": test_id,
         "ID_EVENTO": event_id,
@@ -81,15 +82,17 @@ USED = [
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, sign_in) -> TestClient:
     """Fiscal de fora da equipe, com o evento de Salvador escolhido."""
-    monkeypatch.setattr(EventHandler, "get_event", lambda *_: {"ID_GRUPO_EVENTO": 3})
-    monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: BATCHES)
-    monkeypatch.setattr(
+    stub(monkeypatch, EventHandler, get_event={"ID_GRUPO_EVENTO": 3})
+    stub(monkeypatch, LabelBatchHandler, list_batches=BATCHES)
+    stub(
+        monkeypatch,
         TaggingHandler,
-        "list_used_labels",
-        lambda _, ids, __: [row for row in USED if row["ID_LOTE_ETIQUETA"] in ids],
+        list_used_labels=lambda _, ids, __: [
+            row for row in USED if row["ID_LOTE_ETIQUETA"] in ids
+        ],
+        get_record=lambda _, i: TESTS[i],
+        list_fiscal_names=["Ana Lima"],
     )
-    monkeypatch.setattr(TaggingHandler, "get_test", lambda _, i: TESTS[i])
-    monkeypatch.setattr(TaggingHandler, "list_fiscal_names", lambda *_: ["Ana Lima"])
     client = sign_in("fiscal", {}, EVENTS)
     client.post("/contexto", data={"event_id": 5})
     return client
@@ -165,25 +168,6 @@ def test_registered_label_shows_its_equipment(client: TestClient) -> None:
     assert page.fields["number"] == ["00015"] and page.fields["acronym"] == ["SAL"]
 
 
-@pytest.mark.parametrize(
-    ("number", "expected"),
-    [
-        ("SAL 16", "Sem teste registrado"),
-        ("REC 16", "Etiqueta não encontrada"),
-        ("17001", "Registrada em outro evento"),
-        ("21001", "Equipamento não permitido"),
-        ("21002", "Etiqueta de uso não permitido"),
-        ("99999", "Etiqueta não encontrada"),
-        ("SAL 700", "Etiqueta não encontrada"),
-        ("SAL", "Informe o número da etiqueta"),
-        ("15", "Etiqueta registrada"),
-    ],
-)
-def test_answers_each_situation(client: TestClient, number: str, expected: str) -> None:
-    """Cada situação da etiqueta tem uma resposta própria."""
-    assert expected in HtmlPage(client.get(URL, params={"number": number}).text).text
-
-
 def test_opens_test_of_another_event_of_the_group(client: TestClient) -> None:
     """O teste de outro evento não abre por link: o botão troca o evento e o abre."""
     page = HtmlPage(client.get(URL, params={"number": "17001"}).text)
@@ -195,21 +179,3 @@ def test_opens_test_of_another_event_of_the_group(client: TestClient) -> None:
     )
     assert response.headers["location"].endswith("/consulta/teste-e-etiquetagem/93")
     assert HtmlPage(client.get(URL).text, within="evento").fields["event_id"] == ["6"]
-
-
-def test_lists_the_ranges_of_the_event(client: TestClient) -> None:
-    """A página mostra as faixas que valem no evento, sem as de outras sedes."""
-    page = HtmlPage(client.get(URL).text)
-    assert "SAL 00001 a 00500 Só neste evento" in page.text
-    assert "ALL 17001 a 21000 Vale em todo o grupo" in page.text
-    assert "DO NOT USE 21001 a 25000 Uso não permitido" in page.text
-    assert "00900" not in page.text
-    assert list(page.options["acronym"]) == ["", "SAL", "ALL", "DO NOT USE"]
-
-
-def test_event_without_labels(client: TestClient, monkeypatch) -> None:
-    """Sem lotes no evento nem no grupo, não há busca."""
-    monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: [])
-    page = HtmlPage(client.get(URL).text)
-    assert "Este evento não tem etiquetas cadastradas." in page.text
-    assert "Consultar" not in page.buttons

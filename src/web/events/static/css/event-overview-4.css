@@ -256,21 +256,19 @@
     margin: 0;
 }
 
-.evento-grupo button {
+.evento-grupo > a {
     min-height: 44px;
     padding: 0.375rem 0.75rem;
     border: 1px solid var(--wf-border);
     border-radius: var(--border-radius-intermediate);
     background: var(--wf-surface);
     color: var(--wf-accent);
-    font-family: inherit;
     font-size: 0.875rem;
     font-weight: 600;
-    text-align: left;
-    cursor: pointer;
+    text-decoration: none;
 }
 
-.evento-grupo button:is(:hover, :focus-visible) {
+.evento-grupo > a:is(:hover, :focus-visible) {
     border-color: var(--wf-accent);
     background: #e8f2fb;
 }

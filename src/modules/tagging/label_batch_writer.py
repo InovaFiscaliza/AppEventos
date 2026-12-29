@@ -1,7 +1,6 @@
 """Grava lotes de etiquetas sem deixar que as numerações se sobreponham."""
 
 from collections.abc import Iterable, Sequence
-from typing import cast
 
 from src.modules.arts.label_art_reader import LabelArtReader
 from src.modules.arts.models import LabelArt
@@ -246,9 +245,4 @@ class LabelBatchWriter(LabelArtReader):
             psycopg.Error: Se a gravação falhar.
             RuntimeError: Se o insert não devolver o identificador.
         """
-        row = self._insert_row(
-            LabelArt.TABLE, art.columns(), returning=("ID_ARTE_ETIQUETA",)
-        )
-        if row is None:
-            raise RuntimeError("A inserção da arte não retornou o código.")
-        return cast(int, row["ID_ARTE_ETIQUETA"])
+        return self._insert_returning(LabelArt.TABLE, art.columns(), "ID_ARTE_ETIQUETA")

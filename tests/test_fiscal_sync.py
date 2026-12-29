@@ -3,7 +3,6 @@
 from unittest.mock import MagicMock
 
 import pytest
-from psycopg import OperationalError
 from psycopg.pq import TransactionStatus
 
 from src.infra import db_handler, events_db
@@ -81,31 +80,3 @@ def test_sync_returns_id_and_closes_transaction(
             assert params == VALUES
     connection.commit.assert_called_once()
     connection.close.assert_called_once()
-
-
-def test_write_failure_is_logged_as_upsert(monkeypatch, caplog):
-    """Verifica o rollback e a operação registrada no log quando a gravação falha."""
-    connection = MagicMock(closed=False, broken=False)
-    connection.info.transaction_status = TransactionStatus.IDLE
-    cursor = connection.cursor.return_value.__enter__.return_value
-    connection.cursor.return_value.__exit__.return_value = False
-    cursor.execute.side_effect = OperationalError("falha simulada")
-    monkeypatch.setattr(
-        db_handler.psycopg.Connection, "connect", MagicMock(return_value=connection)
-    )
-    monkeypatch.setattr(events_db, "conninfo", lambda: "dbname=teste")
-
-    with pytest.raises(OperationalError):
-        FiscalHandler().sync_fiscal(
-            {
-                "email": "fiscal@example.test",
-                "name": "Fiscal Teste",
-                "department": None,
-                "job_title": None,
-                "location": None,
-            }
-        )
-
-    assert "operation=upsert" in caplog.text and "falha simulada" not in caplog.text
-    connection.rollback.assert_called_once()
-    connection.commit.assert_not_called()

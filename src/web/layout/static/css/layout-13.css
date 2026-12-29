@@ -975,14 +975,6 @@ body:has(.menu-lateral[open]) {
 .inicio-atalhos > .icone-grupo::before { content: "\f0e8"; }
 .inicio-atalhos > .icone-novo::before { content: "\f067"; }
 
-/* Cartão que escolhe o evento: um botão com a aparência dos cartões da consulta. */
-.evento-escolha {
-    width: 100%;
-    color: var(--texto);
-    text-align: left;
-    cursor: pointer;
-}
-
 @media (max-width: 480px) {
     .consulta-cartoes.inicio-cartoes {
         grid-template-columns: minmax(0, 1fr);

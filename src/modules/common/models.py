@@ -4,6 +4,7 @@ O ticket também fica aqui: a emissão e o incidente abrem um ao serem gravados.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import ClassVar
 
@@ -24,6 +25,7 @@ MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024  # Por arquivo.
 MAX_UPLOAD_BYTES = 90 * 1024 * 1024  # Soma dos arquivos de um envio.
 MAX_ATTACHMENTS = 20  # Por registro, somando os já gravados.
 MAX_ATTACHMENT_NAME_LENGTH = 255  # NO_ARQUIVO
+MAX_LOCATION_LENGTH = 200  # DE_LOCAL, DE_LOCAL_REGIAO
 
 
 class RegistrationError(ValueError):
@@ -86,6 +88,54 @@ class EntityFormData(BaseModel):
     responsible_emails: list[str] = []
     own_phone_code: str = ""
     own_email: str = ""
+
+
+class RecordFormData(EntityFormData):
+    """Campos iguais nos formulários de teste, emissão suspeita e incidente.
+
+    Args:
+        opened_at (str): Momento de abertura do formulário, em ISO 8601.
+        location (str): Local ou referência do registro.
+        fiscal_ids (list[str]): IDs dos fiscais envolvidos.
+        frequencies_mhz (list[str]): Frequências em MHz. As três listas de
+            frequência são paralelas.
+        bandwidths_khz (list[str]): Larguras de banda em kHz, como digitadas.
+        application_type_ids (list[str]): Tipos de aplicação (ID_TIPO_APLICACAO).
+        notes (str): Observação ou descrição (TX_OBSERVACAO).
+        removed_attachment_ids (list[str]): Anexos gravados marcados para
+            exclusão, só na edição.
+
+    Returns:
+        RecordFormData: Valores ainda sujeitos às regras de validação.
+    """
+
+    opened_at: str = ""
+    location: str = ""
+    fiscal_ids: list[str] = []
+    frequencies_mhz: list[str] = []
+    bandwidths_khz: list[str] = []
+    application_type_ids: list[str] = []
+    notes: str = ""
+    removed_attachment_ids: list[str] = []
+
+
+class PlacedRecordFormData(RecordFormData):
+    """Campos iguais em emissão suspeita e incidente: o ponto e a situação.
+
+    Args:
+        municipality_ibge_code (str): Município (CO_MUNICIPIO_IBGE).
+        latitude (str): Latitude em graus decimais.
+        longitude (str): Longitude em graus decimais.
+        status_code (str): Situação (CO_SITUACAO): PENDENTE ou RELATADA.
+
+    Returns:
+        PlacedRecordFormData: Valores ainda sujeitos às regras de validação.
+    """
+
+    municipality_ibge_code: str = ""
+    latitude: str = ""
+    longitude: str = ""
+    status_code: str = ""
 
 
 @dataclass(frozen=True)
@@ -199,7 +249,7 @@ class EmittedFrequency:
 
     O registro é um teste de etiquetagem, uma emissão suspeita ou um incidente.
 
-    O pai só é conhecido na gravação: columns() recebe o ID de um deles.
+    O pai só é conhecido na gravação: columns() recebe a coluna e o ID dele.
 
     Args:
         frequency_mhz (Decimal): VR_FREQUENCIA_MHZ.
@@ -217,12 +267,7 @@ class EmittedFrequency:
     application_type_id: int
 
     def columns(
-        self,
-        event_id: int,
-        *,
-        tagging_test_id: int | None = None,
-        emission_id: int | None = None,
-        issue_id: int | None = None,
+        self, event_id: int, parent_column: str, parent_id: int
     ) -> dict[str, object]:
         """Monta as colunas de TB_FREQ_EMITIDA.
 
@@ -232,29 +277,15 @@ class EmittedFrequency:
         Args:
             event_id (int): ID_EVENTO, o mesmo do pai; a FK composta recusa
                 outro evento.
-            tagging_test_id (int | None): ID_TESTE_ETIQUETAGEM.
-            emission_id (int | None): ID_EMISSAO_SUSPEITA.
-            issue_id (int | None): ID_INCIDENTE.
+            parent_column (str): Coluna do pai, como `ID_INCIDENTE`.
+            parent_id (int): ID do pai.
 
         Returns:
             dict[str, object]: Colunas e valores.
-
-        Raises:
-            ValueError: Se não vier exatamente um dos três pais.
         """
-        parents = {
-            "ID_TESTE_ETIQUETAGEM": tagging_test_id,
-            "ID_EMISSAO_SUSPEITA": emission_id,
-            "ID_INCIDENTE": issue_id,
-        }
-        parent = {name: value for name, value in parents.items() if value is not None}
-        if len(parent) != 1:
-            raise ValueError(
-                "A frequência precisa de um só teste, emissão ou incidente."
-            )
         return {
             "ID_EVENTO": event_id,
-            **parent,
+            parent_column: parent_id,
             "VR_FREQUENCIA_MHZ": self.frequency_mhz,
             "VR_BW_KHZ": self.bandwidth_khz,
             "ID_TIPO_APLICACAO": self.application_type_id,
@@ -282,7 +313,7 @@ class Attachment:
     """Um documento ou evidência já gravado em disco (TB_<TABELA>_ANEXO).
 
     As tabelas de anexo têm as mesmas colunas e mudam só no pai: cada módulo
-    define uma subclasse com `TABLE` e `PARENT_COLUMN`. A tabela guarda o nome
+    define uma subclasse com `TABLE`, `ID_COLUMN` e `PARENT_COLUMN`. A tabela guarda o nome
     original e a referência do arquivo gravado na pasta de anexos.
 
     Args:
@@ -297,6 +328,7 @@ class Attachment:
     """
 
     TABLE: ClassVar[str]
+    ID_COLUMN: ClassVar[str]
     PARENT_COLUMN: ClassVar[str]
 
     file_name: str
@@ -324,6 +356,114 @@ class Attachment:
         }
 
 
+@dataclass(frozen=True)
+class FiscalLink:
+    """Vínculo de um fiscal com um registro (TB_<TABELA>_FISCAL).
+
+    As tabelas de vínculo mudam só no pai: cada uma tem uma subclasse com
+    `TABLE` e `PARENT_COLUMN`.
+
+    Args:
+        fiscal_id (int): ID_FISCAL, da equipe do evento.
+
+    Returns:
+        FiscalLink: Vínculo validado.
+    """
+
+    TABLE: ClassVar[str]
+    PARENT_COLUMN: ClassVar[str]
+
+    fiscal_id: int
+
+    def columns(self, parent_id: int) -> dict[str, object]:
+        """Monta as colunas da tabela de vínculo.
+
+        Args:
+            parent_id (int): ID do registro, em `PARENT_COLUMN`.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+        """
+        return {self.PARENT_COLUMN: parent_id, "ID_FISCAL": self.fiscal_id}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Record:
+    """Registro do evento de trabalho: teste, emissão suspeita ou incidente.
+
+    Cada módulo define uma subclasse com `TABLE`, `ID_COLUMN` e os campos
+    próprios. A equipe e o acesso vêm do evento, por isso ele não muda na edição.
+
+    Args:
+        event_id (int): ID_EVENTO, o evento de trabalho.
+        location (str): Local ou referência.
+        entity (Entity | None): Entidade escolhida (com `id`) ou nova (sem
+            `id`); None quando não foi identificada.
+        notes (str | None): Observação ou descrição (TX_OBSERVACAO).
+        created_at (datetime | None): DH_CRIACAO; None usa o padrão do banco.
+        id (int | None): Identificador; None antes de gravar.
+        responsibles (tuple[Responsible, ...]): Pessoas a gravar ou atualizar
+            e a vincular à entidade no evento.
+        frequencies (tuple[EmittedFrequency, ...]): Linhas de TB_FREQ_EMITIDA.
+        fiscais (tuple[FiscalLink, ...]): Fiscais envolvidos.
+        attachments (tuple[Attachment, ...]): Anexos novos, já em disco.
+
+    Returns:
+        Record: Registro validado.
+    """
+
+    TABLE: ClassVar[str]
+    ID_COLUMN: ClassVar[str]
+
+    event_id: int
+    location: str
+    entity: Entity | None = None
+    notes: str | None = None
+    created_at: datetime | None = None
+    id: int | None = None
+    responsibles: tuple[Responsible, ...] = ()
+    frequencies: tuple[EmittedFrequency, ...] = ()
+    fiscais: tuple[FiscalLink, ...] = ()
+    attachments: tuple[Attachment, ...] = ()
+
+    def columns(self, entity_id: int | None) -> dict[str, object]:
+        """Monta as colunas editáveis da tabela do registro.
+
+        O evento e o DH_CRIACAO ficam fora: só entram na inclusão.
+
+        Args:
+            entity_id (int | None): ID_ENTIDADE, a de `entity` ou a
+                recém-inserida; None sem entidade.
+
+        Returns:
+            dict[str, object]: Colunas e valores.
+
+        Raises:
+            NotImplementedError: Se a subclasse não definir as colunas.
+        """
+        raise NotImplementedError
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlacedRecord(Record):
+    """Registro com ponto e situação próprios: emissão suspeita ou incidente.
+
+    Args:
+        municipality_ibge_code (int): CO_MUNICIPIO_IBGE.
+        latitude (Decimal): VR_LATITUDE.
+        longitude (Decimal): VR_LONGITUDE.
+        status_code (str): CO_SITUACAO (TB_SITUACAO).
+
+    Returns:
+        PlacedRecord: Registro validado.
+    """
+
+    municipality_ibge_code: int
+    latitude: Decimal
+    longitude: Decimal
+    status_code: str
+
+
 # --- Ticket ---
 
 # TB_SITUACAO_TICKET, na ordem do tratamento.
@@ -334,8 +474,7 @@ TICKET_CLOSED = "CONCLUIDA_COORD"
 DEFAULT_TICKET_PRIORITY = "MEDIA"
 
 
-@dataclass(frozen=True)
-class TicketFiscal:
+class TicketFiscal(FiscalLink):
     """Um fiscal designado para o ticket (TB_TICKET_FISCAL).
 
     Args:
@@ -346,19 +485,7 @@ class TicketFiscal:
     """
 
     TABLE: ClassVar[str] = "TB_TICKET_FISCAL"
-
-    fiscal_id: int
-
-    def columns(self, ticket_id: int) -> dict[str, object]:
-        """Monta as colunas de TB_TICKET_FISCAL.
-
-        Args:
-            ticket_id (int): ID_TICKET.
-
-        Returns:
-            dict[str, object]: Colunas e valores.
-        """
-        return {"ID_TICKET": ticket_id, "ID_FISCAL": self.fiscal_id}
+    PARENT_COLUMN: ClassVar[str] = "ID_TICKET"
 
 
 @dataclass(frozen=True)

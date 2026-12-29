@@ -1,0 +1,65 @@
+{# Painel de anexos de um registro (TB_<TABELA>_ANEXO). Os arquivos novos vão no campo #}
+{# attachments; o JS soma as escolhas e confere tipo e tamanho antes do envio. Os já #}
+{# gravados (consulta) abrem pelo link e, na edição, a caixa Excluir os marca em #}
+{# removed_attachment_ids. Recebe page, record_id, form, attachments, attachment_rules, #}
+{# lost_uploads (arquivos escolhidos antes de um erro, que o navegador não devolve), #}
+{# disabled e attachments_title. #}
+{% set saved_attachments = attachments | default([], true) %}
+{% set removed_ids = form.removed_attachment_ids %}
+<fieldset class="wf-panel teste-anexos"{{ disabled }}>
+    <legend>{{ attachments_title }} <span id="anexos-contagem" class="teste-contagem"></span></legend>
+    {% if lost_uploads %}
+    <p class="teste-erro teste-anexos-perdidos" role="alert">
+        {{ "O arquivo escolhido não foi gravado" if lost_uploads == 1 else "Os " ~ lost_uploads ~ " arquivos escolhidos não foram gravados" }}.
+        Escolha{{ "-o" if lost_uploads == 1 else "-os" }} novamente antes de salvar.
+    </p>
+    {% endif %}
+    {# O campo nativo fica invisível, mas recebe o foco; o rótulo faz as vezes de botão. #}
+    <div class="form-field teste-entrada">
+        <div id="anexos-area" class="teste-anexos-area">
+            <input id="anexos-arquivos" name="attachments" class="teste-anexos-campo" type="file" multiple
+                   accept="{{ attachment_rules.accept }}" aria-describedby="anexos-ajuda"
+                   data-max-bytes="{{ attachment_rules.max_bytes }}"
+                   data-max-envio="{{ attachment_rules.max_upload_bytes }}"
+                   data-max-quantidade="{{ attachment_rules.max_count }}">
+            <label for="anexos-arquivos" class="btn btn-secondary teste-anexos-botao">Escolher arquivos</label>
+            <span class="teste-anexos-dica" hidden>ou arraste-os para cá</span>
+        </div>
+        <p id="anexos-ajuda" class="teste-ajuda">
+            Fotos, vídeos e documentos d{{ page.the_record }}: {{ attachment_rules.accepted_text }}.
+            Até {{ attachment_rules.max_mb }} MB por arquivo, {{ attachment_rules.max_upload_mb }} MB por envio
+            e {{ attachment_rules.max_count }} anexos por {{ page.singular }}.
+        </p>
+        <p id="anexos-erro" class="teste-erro" role="alert"></p>
+    </div>
+    {# Sem espaços dentro da lista vazia: o CSS a esconde por :empty. #}
+    <ul id="anexos-gravados" class="teste-anexos-lista" aria-label="Anexos gravados">
+        {%- for item in saved_attachments %}
+        {% set file_ids = {page.id_name: record_id, "attachment_id": item.id} %}
+        {% set file_url = url_for(page.routes.attachment, **file_ids) %}
+        {% set file_target %}{% if item.inline %}target="_blank" rel="noopener"{% else %}download{% endif %}{% endset %}
+        <li data-anexo>
+            {# Miniatura: a imagem reduzida pelo servidor ou, nos demais tipos, a extensão. Repete #}
+            {# o link do nome, fora da ordem do teclado e do leitor de tela. #}
+            <a class="anexo-miniatura" href="{{ file_url }}" {{ file_target }} tabindex="-1" aria-hidden="true">
+                {%- if item.thumbnail -%}
+                <img src="{{ url_for(page.routes.attachment ~ "_thumbnail", **file_ids) }}" alt=""
+                     loading="lazy" width="64" height="64" data-extensao="{{ item.extension }}">
+                {%- else -%}
+                {{ item.extension }}
+                {%- endif -%}
+            </a>
+            <a class="anexo-nome" href="{{ file_url }}" {{ file_target }}>{{ item.name }}</a>
+            <span class="teste-anexo-dados">{{ item.size }}{% if item.size %} · {% endif %}{{ item.created_at.strftime('%d/%m/%Y %H:%M') }}</span>
+            <label class="teste-anexo-excluir teste-entrada">
+                <input type="checkbox" name="removed_attachment_ids" value="{{ item.id }}"
+                       {% if item.id | string in removed_ids %}checked{% endif %}>
+                Excluir
+            </label>
+        </li>
+        {%- endfor -%}
+    </ul>
+    {# Escolhidos agora, ainda não enviados: o JS monta os itens. #}
+    <ul id="anexos-novos" class="teste-anexos-lista" aria-live="polite" aria-label="Arquivos a enviar"></ul>
+    <p id="anexos-vazio" class="teste-anexos-vazio"{% if saved_attachments %} hidden{% endif %}>Nenhum anexo adicionado.</p>
+</fieldset>

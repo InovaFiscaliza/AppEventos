@@ -1,7 +1,5 @@
 """Abre tickets (TB_TICKET) na mesma transação do registro que os origina."""
 
-from typing import cast
-
 from src.infra.events_db import EventsDb
 from src.modules.common.models import (
     TICKET_PENDING,
@@ -48,20 +46,15 @@ class TicketOpeningHandler(EventsDb):
             RuntimeError: Se o insert não devolver o identificador.
         """
         with self._unit_of_work():
-            row = self._insert_row(
+            ticket_id = self._insert_returning(
                 Ticket.TABLE,
                 {
                     **ticket.columns(),
                     "ID_EVENTO": ticket.event_id,
                     "CO_SITUACAO": TICKET_PENDING,
                 },
-                returning=("ID_TICKET",),
+                "ID_TICKET",
             )
-            if row is None:
-                raise RuntimeError(
-                    "A inserção do ticket não retornou seu identificador."
-                )
-            ticket_id = cast(int, row["ID_TICKET"])
             self._insert_links(ticket_id, ticket)
             operation = TicketOperation(
                 _OPENED_BY_SYSTEM if automatic else _OPENED, author_id

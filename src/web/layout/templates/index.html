@@ -1,22 +1,16 @@
-{# Página inicial: a escolha do evento ou, com um escolhido, os dados dele. #}
-{# Sem evento, recebe event_details (EventSummary por ID, na ordem da tela; sem ele, ficam só os #}
-{# nomes), group_names e home_groups (cada grupo com os eventos dele). Com evento, overview (None se a leitura falhou). E notice, nos dois. #}
+{# Página inicial: a escolha do evento. Cada um abre a própria página (events/event_overview.html). #}
+{# Recebe event_details (EventSummary por ID, na ordem da tela; sem ele, ficam só os #}
+{# nomes), group_names e home_groups (cada grupo com os eventos dele) e notice. #}
 {# As permissões e o evento escolhido vêm do cabeçalho (layout/header.py). #}
 {% extends "layout/base.html" %}
-{% from "events/event_card.html" import event_card, event_choice_form with context %}
+{% from "events/event_card.html" import event_card with context %}
 {% from "events/event_group_card.html" import event_group_card with context %}
 
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('layout_static', path='css/query.css') }}?v=19">
-{% if active_event %}
-<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-3.css') }}">
-{% endif %}
 {% endblock %}
 
 {% block content %}
-{% if active_event %}
-{% include "events/event_overview.html" %}
-{% else %}
 {% set details = event_details | default({}, true) %}
 {% set groups = group_names | default({}, true) %}
 {% set events = event_permissions.events if event_permissions is defined else [] %}
@@ -33,6 +27,10 @@
     <div class="inicio-topo">
         <img src="{{ url_for('layout_static', path='img/anatel_icon.svg') }}" alt="" width="87" height="72">
         <h1>AppEventos</h1>
+        {% if active_event %}
+        {# O evento segue escolhido no cabeçalho; o seletor não reabre o que já está nele. #}
+        <p>Evento atual: <a href="{{ url_for('event_page', event_id=active_event_id) }}">{{ active_event.NO_EVENTO }}</a></p>
+        {% endif %}
         {% if events %}
         <p>Escolha um evento{% if home_groups %} ou um grupo{% endif %} para começar.</p>
         <p class="inicio-dica">Você pode consultar qualquer evento. Os registros são feitos pela equipe de cada um.</p>
@@ -47,11 +45,10 @@
 
     {% if events and not details %}
     {# Sem os detalhes, a escolha segue só com os nomes. #}
-    {{ event_choice_form() }}
     <div class="inicio-eventos">
         <ul class="consulta-cartoes inicio-cartoes">
             {% for event in events %}
-            <li><button type="submit" form="escolher-evento" name="event_id" value="{{ event.ID_EVENTO }}" class="wf-panel consulta-cartao evento-escolha"><strong>{{ event.NO_EVENTO }}</strong></button></li>
+            <li><a class="wf-panel consulta-cartao" href="{{ url_for('event_page', event_id=event.ID_EVENTO) }}"><strong>{{ event.NO_EVENTO }}</strong></a></li>
             {% endfor %}
         </ul>
     </div>
@@ -60,7 +57,6 @@
     {% set ended = details.values() | selectattr("status", "equalto", "encerrado") | list %}
     {% set mine = current | selectattr("id", "in", team) | list %}
     {% set others = current | rejectattr("id", "in", team) | list %}
-    {{ event_choice_form() }}
     <div class="inicio-eventos">
         {% if mine %}
         <section aria-labelledby="inicio-seus">
@@ -96,13 +92,12 @@
     <nav class="inicio-atalhos" aria-label="Mais sobre os eventos">
         <a class="icone-pesquisar" href="{{ url_for('query_event_list') }}">Pesquisar eventos</a>
         <a class="icone-grupo" href="{{ url_for('query_event_group') }}">Grupos de eventos</a>
-        {# O cadastro de evento só aparece aqui: exige o modo elevado e nenhum evento escolhido. #}
+        {# O cadastro de evento só aparece aqui: exige o modo elevado. #}
         {% if event_permissions.can_create_event() %}
         <a class="icone-novo" href="{{ url_for('registration_event') }}">Cadastrar evento ou grupo</a>
         {% endif %}
     </nav>
     {% endif %}
 </div>
-{% endif %}
 {% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
 {% endblock %}

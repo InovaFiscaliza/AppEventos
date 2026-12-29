@@ -5,9 +5,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
+from src.modules.common.models import MAX_INTEGER
 from src.modules.tagging.models import MAX_BATCH_CODE_LENGTH, TaggingError
 
-_MAX_INTEGER = 2_147_483_647  # Limite do tipo INTEGER do PostgreSQL.
 _MAX_RANGES = 200  # Faixas por formulário.
 
 
@@ -120,6 +120,6 @@ class LabelRanges:
         text = text.strip()
         if not re.fullmatch(r"[0-9]{1,15}", text):
             raise TaggingError("Informe a primeira e a última etiqueta só com números.")
-        if int(text) > _MAX_INTEGER:
+        if int(text) > MAX_INTEGER:
             raise TaggingError(f"O número {text} é grande demais para etiqueta.")
         return int(text)

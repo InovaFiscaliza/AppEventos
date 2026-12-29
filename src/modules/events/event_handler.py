@@ -409,14 +409,7 @@ class EventHandler(LabelBatchWriter):
             RuntimeError: Se o insert não devolver o identificador do evento.
         """
         with self._unit_of_work():
-            row = self._insert_row(
-                Event.TABLE, event.columns(), returning=("ID_EVENTO",)
-            )
-            if row is None:
-                raise RuntimeError(
-                    "A inserção do evento não retornou seu identificador."
-                )
-            event_id = cast(int, row["ID_EVENTO"])
+            event_id = self._insert_returning(Event.TABLE, event.columns(), "ID_EVENTO")
             self._insert_team(event_id, team, event.responsible_fiscal_id)
             self._add_label_batches(
                 [replace(batch, event_id=event_id) for batch in batches]

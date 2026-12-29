@@ -5,12 +5,14 @@ from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import Decimal
 
 from psycopg import Error
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 from src.infra.db_handler import DbRow
+from src.modules.common.models import MAX_INTEGER
+from src.modules.common.registration import Registration
 from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.models import (
@@ -28,7 +30,6 @@ from src.utils.efiscaliza_api import InspectionAction
 
 logger = logging.getLogger(__name__)
 
-_MAX_INTEGER = 2_147_483_647  # Limite do tipo INTEGER do PostgreSQL.
 
 # Restrições violadas quando um fiscal deixa de existir antes da gravação.
 _REMOVED_FISCAL_ERRORS = {
@@ -50,7 +51,7 @@ _REMOVED_FISCAL_ERRORS = {
 _UNIQUE_ACTION_INDEX = "IX_TB_EVENTO_03"
 
 
-class EventRegistration:
+class EventRegistration(Registration):
     """Aplica as regras de cadastro e edição de eventos e grava o resultado.
 
     Os campos locais são validados antes das consultas externas. Os fiscais novos
@@ -63,6 +64,8 @@ class EventRegistration:
     Returns:
         EventRegistration: Fluxo de cadastro, sem estado próprio.
     """
+
+    error = EventError
 
     # --- Consultas ---
 
@@ -156,7 +159,7 @@ class EventRegistration:
         code = code.strip()
         # int() também aceita sinais, separadores e algarismos de outros alfabetos.
         is_digits_only = code.isascii() and code.isdecimal() and len(code) <= 10
-        return int(code) if is_digits_only and 1 <= int(code) <= _MAX_INTEGER else None
+        return int(code) if is_digits_only and 1 <= int(code) <= MAX_INTEGER else None
 
     def is_action_kept(self, data: EventFormData, current: DbRow) -> bool:
         """Indica se o formulário conserva a ação já gravada, sem nova verificação.
@@ -197,7 +200,7 @@ class EventRegistration:
             data, fiscal_id, None
         )
         batches = self._validate_label_batches(data, images, event, municipality)
-        with self._translate_db_error(municipality):
+        with self._translate_event_error(municipality):
             event = self._insert_new_fiscais(event, team, new_team)
             with closing(EventHandler()) as handler:
                 try:
@@ -238,7 +241,7 @@ class EventRegistration:
                     "O evento já tem lote ou etiquetas e não pode mudar de grupo.",
                     municipality,
                 )
-        with self._translate_db_error(municipality):
+        with self._translate_event_error(municipality):
             event = self._insert_new_fiscais(event, team, new_team)
             with closing(EventHandler()) as handler:
                 found = handler.update_event(event, team)
@@ -291,7 +294,7 @@ class EventRegistration:
         )
         if message:
             raise EventError(f"{message} Desative-o antes de reativar este.")
-        with self._translate_db_error(None), closing(EventHandler()) as handler:
+        with self._translate_event_error(None), closing(EventHandler()) as handler:
             found = handler.reactivate_event(event["ID_EVENTO"])
         if not found:
             raise EventError("O evento não existe mais ou já foi reativado.")
@@ -516,7 +519,7 @@ class EventRegistration:
             identifier = int(value)
         except ValueError as error:
             raise EventError(message) from error
-        if not 1 <= identifier <= _MAX_INTEGER:
+        if not 1 <= identifier <= MAX_INTEGER:
             raise EventError(message)
         return identifier
 
@@ -650,28 +653,6 @@ class EventRegistration:
         state = str(municipality["state"])
         name = f"{municipality['name']} ({state})"
         return latitude, longitude, int(municipality["code"]), state, name
-
-    @staticmethod
-    def _parse_coordinate(value: str, limit: int) -> Decimal:
-        """Converte uma coordenada para a precisão gravada em TB_EVENTO.
-
-        Args:
-            value (str): Coordenada em graus decimais.
-            limit (int): Maior valor absoluto permitido.
-
-        Returns:
-            Decimal: Coordenada com seis casas decimais.
-
-        Raises:
-            EventError: Se o valor não for numérico ou exceder o limite.
-        """
-        try:
-            coordinate = Decimal(value)
-        except InvalidOperation as error:
-            raise EventError("Informe coordenadas válidas.") from error
-        if not coordinate.is_finite() or abs(coordinate) > limit:
-            raise EventError("Informe coordenadas válidas.")
-        return coordinate.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
 
     def _validate_action(
         self,
@@ -835,7 +816,7 @@ class EventRegistration:
 
     @staticmethod
     @contextmanager
-    def _translate_db_error(municipality: str | None) -> Iterator[None]:
+    def _translate_event_error(municipality: str | None) -> Iterator[None]:
         """Traduz as falhas de gravação em mensagens para o formulário.
 
         Args:

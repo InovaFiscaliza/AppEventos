@@ -12,7 +12,7 @@ from src.modules.tagging.label_search import LabelMatch, LabelSearch
 from src.modules.tagging.models import LabelBatch, TaggingError
 from src.modules.tagging.tagging_handler import TaggingHandler
 from src.web.common.record_form import TIMEZONE, attachment_items
-from src.web.tagging.tagging_form import tagging_observation
+from src.web.tagging.tagging_pages import tagging_observation
 
 logger = logging.getLogger(__name__)
 
@@ -132,10 +132,10 @@ def _read_test(handler: TaggingHandler, test_id: int) -> DbRow | None:
         test_id (int): ID_TESTE_ETIQUETAGEM.
 
     Returns:
-        DbRow | None: O de TaggingHandler.get_test, com `NOMES_FISCAIS`; None se
+        DbRow | None: O de TaggingHandler.get_record, com `NOMES_FISCAIS`; None se
             o teste foi excluído durante a consulta.
     """
-    test = handler.get_test(test_id)
+    test = handler.get_record(test_id)
     if test is None:
         return None
     return {**test, "NOMES_FISCAIS": handler.list_fiscal_names(test["FISCAIS"])}

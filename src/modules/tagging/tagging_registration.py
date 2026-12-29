@@ -1,23 +1,16 @@
 """Valida, registra, atualiza e exclui testes de etiquetagem."""
 
 import re
-from collections.abc import Collection, Iterator, Mapping, Sequence
-from contextlib import closing, contextmanager
-from dataclasses import replace
+from collections.abc import Collection, Mapping
 from typing import cast
-
-from psycopg import Error
-from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 from src.infra.db_handler import DbRow
 from src.modules.common.entity_registration import EntityRegistration
-from src.modules.common.frequency_registration import FrequencyRegistration
-from src.modules.common.models import MAX_INTEGER, AttachmentUpload
-from src.modules.common.registration import Registration
+from src.modules.common.models import MAX_INTEGER, MAX_LOCATION_LENGTH
+from src.modules.common.record_registration import RecordRegistration
 from src.modules.tagging.models import (
     MAX_APPROVAL_NUMBER_LENGTH,
     MAX_LABEL_LENGTH,
-    MAX_LOCATION_LENGTH,
     MAX_OTHER_EQUIPMENT_LENGTH,
     OTHER_EQUIPMENT_TYPE,
     UTE_LICENSE,
@@ -33,137 +26,26 @@ from src.modules.tagging.tagging_handler import TaggingHandler
 _LABEL = re.compile(r"[0-9]+")
 
 
-class TaggingRegistration(Registration):
+class TaggingRegistration(RecordRegistration):
     """Aplica as regras do teste e etiquetagem e grava pelo TaggingHandler.
 
     A autorização (equipe do evento, coordenador ou admin) é conferida pela
     rota antes de chamar esta classe. A entidade e os responsáveis seguem as
     regras comuns de EntityRegistration.
 
-    Args:
-        None.
-
-    Returns:
-        TaggingRegistration: Fluxo de cadastro, sem estado próprio.
+    Attributes:
+        Os mesmos de RecordRegistration.
     """
 
     error = TaggingError
-
-    def register(
-        self,
-        data: TaggingFormData,
-        event_id: int,
-        team: Collection[int],
-        options: Mapping[str, list[DbRow]],
-        uploads: Sequence[AttachmentUpload] = (),
-    ) -> tuple[int, int]:
-        """Valida e grava um teste novo com entidade, etiquetas, emissões e fiscais.
-
-        Os anexos são gravados na pasta antes do banco; se o banco falhar, os
-        arquivos são apagados.
-
-        Args:
-            data (TaggingFormData): Valores recebidos do formulário.
-            event_id (int): Evento de trabalho.
-            team (Collection[int]): IDs da equipe do evento.
-            options (Mapping[str, list[DbRow]]): Listas do formulário, lidas
-                pelo TaggingHandler.
-            uploads (Sequence[AttachmentUpload]): Documentos e evidências enviados.
-
-        Returns:
-            tuple[int, int]: ID_TESTE_ETIQUETAGEM gravado e ID_ENTIDADE usada.
-
-        Raises:
-            TaggingError: Se os dados forem inválidos ou o banco falhar.
-        """
-        attachments = TaggingAttachments()
-        with self._translate_db_error(), closing(TaggingHandler()) as handler:
-            test = self._validate(data, event_id, team, options, handler, None)
-            files = attachments.validate(uploads, kept=0)
-            stored = attachments.store_files(files)
-            try:
-                return handler.insert_test(replace(test, attachments=tuple(stored)))
-            except BaseException:
-                attachments.discard(stored)
-                raise
-
-    def update(
-        self,
-        test_id: int,
-        data: TaggingFormData,
-        event_id: int,
-        team: Collection[int],
-        options: Mapping[str, list[DbRow]],
-        uploads: Sequence[AttachmentUpload] = (),
-    ) -> None:
-        """Valida e atualiza um teste, substituindo as tabelas filhas.
-
-        Os anexos gravados ficam, exceto os marcados para exclusão, cujos
-        arquivos só são apagados depois que o banco confirma; os novos se somam.
-
-        Args:
-            test_id (int): ID_TESTE_ETIQUETAGEM.
-            data (TaggingFormData): Valores recebidos do formulário.
-            event_id (int): Evento do teste.
-            team (Collection[int]): IDs da equipe do evento.
-            options (Mapping[str, list[DbRow]]): Listas do formulário, lidas
-                pelo TaggingHandler.
-            uploads (Sequence[AttachmentUpload]): Documentos e evidências novos.
-
-        Returns:
-            None.
-
-        Raises:
-            TaggingError: Se os dados forem inválidos, o teste não existir mais
-                ou o banco falhar.
-        """
-        attachments = TaggingAttachments()
-        with self._translate_db_error(), closing(TaggingHandler()) as handler:
-            test = self._validate(data, event_id, team, options, handler, test_id)
-            saved = {
-                cast(int, row["ID_TESTE_ETIQUETAGEM_ANEXO"]): cast(
-                    str, row["TX_REFERENCIA_ARQUIVO"]
-                )
-                for row in handler.list_attachments(test_id)
-            }
-            removed = attachments.parse_removed(data.removed_attachment_ids, saved)
-            files = attachments.validate(uploads, kept=len(saved) - len(removed))
-            stored = attachments.store_files(files)
-            try:
-                found = handler.update_test(
-                    replace(test, attachments=tuple(stored)), removed
-                )
-            except BaseException:
-                attachments.discard(stored)
-                raise
-        if not found:
-            attachments.discard(stored)
-            raise TaggingError("O teste não existe mais.")
-        attachments.discard(saved[item] for item in removed)
-
-    def delete(self, test_id: int) -> None:
-        """Exclui o teste, suas tabelas anexas e os arquivos dos anexos.
-
-        Args:
-            test_id (int): ID_TESTE_ETIQUETAGEM.
-
-        Returns:
-            None.
-
-        Raises:
-            TaggingError: Se o teste não existir mais ou o banco falhar.
-        """
-        with self._translate_db_error(), closing(TaggingHandler()) as handler:
-            references = [
-                cast(str, row["TX_REFERENCIA_ARQUIVO"])
-                for row in handler.list_attachments(test_id)
-            ]
-            found = handler.delete_test(test_id)
-        if not found:
-            raise TaggingError("O teste não existe mais.")
-        TaggingAttachments().discard(references)
-
-    # --- Validação ---
+    handler = TaggingHandler
+    attachments = TaggingAttachments
+    missing_message = "O teste não existe mais."
+    conflict_message = (
+        "Uma etiqueta ou um documento acabou de ser gravado em outro cadastro. "
+        "Confira os dados e tente novamente."
+    )
+    failure_message = "Não foi possível gravar o teste no banco de dados."
 
     def _validate(
         self,
@@ -172,21 +54,20 @@ class TaggingRegistration(Registration):
         team: Collection[int],
         options: Mapping[str, list[DbRow]],
         handler: TaggingHandler,
-        test_id: int | None,
+        record_id: int | None,
     ) -> TaggingTest:
-        """Confere todos os campos e monta o teste a gravar, com os filhos.
+        """Confere os campos na ordem da tela e monta o registro.
 
         Args:
             data (TaggingFormData): Valores recebidos.
             event_id (int): Evento de trabalho.
             team (Collection[int]): IDs da equipe do evento.
             options (Mapping[str, list[DbRow]]): Valores válidos das listas.
-            handler (TaggingHandler): Handler para conferir entidades,
-                responsáveis e lotes.
-            test_id (int | None): Teste em edição, ou None na inclusão.
+            handler (TaggingHandler): Handler com a conexão em uso.
+            record_id (int | None): Registro em edição, ou None na inclusão.
 
         Returns:
-            TaggingTest: Teste validado; com `id` na edição.
+            TaggingTest: Registro validado, com os filhos.
 
         Raises:
             TaggingError: Na primeira regra violada.
@@ -247,7 +128,7 @@ class TaggingRegistration(Registration):
                 f"Foram informadas {len(codes)}."
             )
         labels = self._validate_labels(
-            codes, event_id, permission, options, handler, test_id
+            codes, event_id, permission, options, handler, record_id
         )
         return TaggingTest(
             event_id=event_id,
@@ -263,14 +144,9 @@ class TaggingRegistration(Registration):
             approval_number=approval_number,
             equipment_type_other=equipment_type_other,
             created_at=self._parse_opened_at(data.opened_at),
-            id=test_id,
+            id=record_id,
             responsibles=responsibles,
-            frequencies=FrequencyRegistration(TaggingError).validate(
-                data.frequencies_mhz,
-                data.bandwidths_khz,
-                data.application_type_ids,
-                options["application_types"],
-            ),
+            frequencies=self._validate_frequencies(data, options),
             labels=labels,
             fiscais=tuple(TaggingFiscal(fiscal) for fiscal in fiscal_ids),
         )
@@ -468,34 +344,3 @@ class TaggingRegistration(Registration):
             ),
             None,
         )
-
-    @staticmethod
-    @contextmanager
-    def _translate_db_error() -> Iterator[None]:
-        """Traduz falhas do banco em mensagens para o formulário.
-
-        Args:
-            None.
-
-        Returns:
-            Iterator[None]: Contexto da operação.
-
-        Raises:
-            TaggingError: Se o banco rejeitar a gravação.
-        """
-        try:
-            yield
-        except UniqueViolation as error:
-            raise TaggingError(
-                "Uma etiqueta ou um documento acabou de ser gravado em outro "
-                "cadastro. Confira os dados e tente novamente."
-            ) from error
-        except ForeignKeyViolation as error:
-            raise TaggingError(
-                "Um dos valores escolhidos não existe mais. "
-                "Recarregue a página e tente novamente."
-            ) from error
-        except Error as error:
-            raise TaggingError(
-                "Não foi possível gravar o teste no banco de dados.", unavailable=True
-            ) from error

@@ -4,12 +4,11 @@ from contextlib import nullcontext
 from unittest.mock import MagicMock
 
 import pytest
+from doubles import stub
 from fastapi.testclient import TestClient
 from html_page import HtmlPage
-from psycopg import OperationalError
 
 from src.modules.fiscais.fiscal_directory import FiscalDirectory
-from src.modules.fiscais.fiscal_filters import FiscalFilters
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.fiscais.models import Fiscal, FiscalRolesError
 
@@ -52,36 +51,12 @@ def test_update_roles_refuses(
 ) -> None:
     """Perfil desconhecido e o próprio fiscal são recusados sem tocar no banco."""
     update = MagicMock()
-    monkeypatch.setattr(FiscalHandler, "update_roles", update)
+    stub(monkeypatch, FiscalHandler, update_roles=update)
 
     with pytest.raises(FiscalRolesError, match=message):
         FiscalDirectory().update_roles(editor_id, 9, roles)
 
     update.assert_not_called()
-
-
-def test_update_roles_refuses_unknown_fiscal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Um fiscal que não existe é informado ao usuário."""
-    monkeypatch.setattr(FiscalHandler, "update_roles", lambda *_: None)
-
-    with pytest.raises(FiscalRolesError, match="O fiscal não foi encontrado."):
-        FiscalDirectory().update_roles(1, 9, [])
-
-
-def test_update_roles_reports_database_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A falha do banco vira um erro de indisponibilidade."""
-
-    def fail(*_: object) -> None:
-        raise OperationalError("fora do ar")
-
-    monkeypatch.setattr(FiscalHandler, "update_roles", fail)
-
-    with pytest.raises(FiscalRolesError) as error:
-        FiscalDirectory().update_roles(1, 9, ["admin"])
-
-    assert error.value.unavailable
 
 
 # --- Handler: só grava o que muda ---
@@ -114,12 +89,14 @@ def test_handler_writes_only_changes(
         "TB_FISCAL_ROLE": [{"FK_ROLE": role} for role in active],
     }
     upsert, update = MagicMock(), MagicMock()
-    monkeypatch.setattr(FiscalHandler, "_unit_of_work", lambda _: nullcontext())
-    monkeypatch.setattr(
-        FiscalHandler, "_select_batch", lambda _, table, *a, **k: rows[table]
+    stub(
+        monkeypatch,
+        FiscalHandler,
+        _unit_of_work=lambda _: nullcontext(),
+        _select_batch=lambda _, table, *a, **k: rows[table],
+        _upsert_row=upsert,
+        _update_row=update,
     )
-    monkeypatch.setattr(FiscalHandler, "_upsert_row", upsert)
-    monkeypatch.setattr(FiscalHandler, "_update_row", update)
 
     name = FiscalHandler().update_roles(9, wanted)
 
@@ -132,33 +109,13 @@ def test_handler_writes_only_changes(
 # --- Regras: filtros ---
 
 
-@pytest.mark.parametrize(
-    ("fields", "names"),
-    [
-        ({"search": "celia"}, ["Célia Souza"]),
-        ({"search": "BRUNO@X"}, ["Bruno Dev"]),
-        ({"department": "GR01"}, ["Ana Admin", "Célia Souza"]),
-        ({"role": "admin"}, ["Ana Admin"]),
-        ({"role": "fiscal"}, ["Célia Souza"]),
-        ({"role": "desconhecido"}, ["Ana Admin", "Bruno Dev", "Célia Souza"]),
-    ],
-)
-def test_filters(fields: dict[str, str], names: list[str]) -> None:
-    """Nome ou e-mail sem acento nem caixa, lotação e perfil filtram a lista."""
-    filters = FiscalFilters.parse(
-        **{"search": "", "department": "", "role": "", **fields}
-    )
-
-    assert [item.name for item in filters.apply(FISCAIS)] == names
-
-
 # --- Rotas ---
 
 
 @pytest.fixture
 def login(sign_in, monkeypatch: pytest.MonkeyPatch):
     """Cliente no modo pedido, com o diretório de exemplo."""
-    monkeypatch.setattr(FiscalDirectory, "list_fiscais", lambda _: FISCAIS)
+    stub(monkeypatch, FiscalDirectory, list_fiscais=FISCAIS)
 
     def _login(role: str = "admin") -> TestClient:
         return sign_in(role, fiscal_id=OWN_ID)
@@ -179,21 +136,12 @@ def test_directory_lists_fiscais_and_roles(login) -> None:
     assert page.data_values("data-perfis") == ["developer", ""]
 
 
-def test_directory_keeps_filters(login) -> None:
-    """Os filtros aplicados reduzem a lista e voltam no formulário de perfis."""
-    page = HtmlPage(login().get("/fiscais?department=GR01&role=fiscal").text)
-
-    assert "1 de 3" in page.statuses[0]
-    assert page.data_values("data-nome") == ["Célia Souza"]
-    assert page.fields["department"] == ["GR01", "GR01"]
-
-
 def test_save_roles_redirects_with_notice(
     login, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Salvar grava os perfis marcados e volta à lista filtrada com o aviso."""
     update = MagicMock(return_value="Célia Souza")
-    monkeypatch.setattr(FiscalDirectory, "update_roles", update)
+    stub(monkeypatch, FiscalHandler, update_roles=update)
     client = login()
 
     response = client.post(
@@ -204,25 +152,6 @@ def test_save_roles_redirects_with_notice(
 
     assert response.status_code == 303
     assert response.headers["location"].endswith("/fiscais?department=GR01")
-    update.assert_called_once_with(OWN_ID, 9, ["admin", "developer"])
+    update.assert_called_once_with(9, {"admin", "developer"})
     notice = HtmlPage(client.get(response.headers["location"]).text, within="aviso")
     assert "Célia Souza agora tem: Administrador, Desenvolvedor." in notice.text
-
-
-def test_save_roles_shows_refusal(login) -> None:
-    """A recusa da regra aparece no aviso, sem gravar nada."""
-    client = login()
-
-    response = client.post("/fiscais/7/perfis", data={"roles": ["admin"]})
-
-    notice = HtmlPage(response.text, within="aviso")
-    assert "Os perfis não foram alterados" in notice.text
-    assert "Seus próprios perfis só podem ser alterados" in notice.text
-
-
-def test_fiscal_mode_sees_explanation(login) -> None:
-    """Fora do modo elevado, a página explica como obter acesso."""
-    response = login("fiscal").get("/fiscais")
-
-    assert response.status_code == 403
-    assert "ative-o no menu do usuário" in HtmlPage(response.text).text

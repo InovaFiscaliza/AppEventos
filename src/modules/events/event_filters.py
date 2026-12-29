@@ -1,10 +1,10 @@
 """Filtros da lista de eventos da consulta: leitura dos campos e aplicação."""
 
-import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
 from src.modules.events.models import EventSummary
+from src.utils.text import comparable
 
 
 @dataclass(frozen=True)
@@ -141,11 +141,11 @@ class EventFilters:
         """
         if self.active is not None and event.is_active != self.active:
             return False
-        if self.name and _comparable(self.name) not in _comparable(event.name):
+        if self.name and comparable(self.name) not in comparable(event.name):
             return False
         if self.state and event.state != self.state:
             return False
-        if self.group and _comparable(self.group) not in _comparable(group_name):
+        if self.group and comparable(self.group) not in comparable(group_name):
             return False
         if not (self.start_date or self.end_date):
             return True
@@ -157,18 +157,3 @@ class EventFilters:
             (self.start_date and end < self.start_date)
             or (self.end_date and start > self.end_date)
         )
-
-
-def _comparable(text: str) -> str:
-    """Prepara um texto para comparação sem maiúsculas nem acentos.
-
-    Args:
-        text (str): Texto digitado ou gravado, como "São João".
-
-    Returns:
-        str: Texto comparável, como "sao joao".
-    """
-    decomposed = unicodedata.normalize("NFKD", text)
-    return "".join(
-        char for char in decomposed if not unicodedata.combining(char)
-    ).casefold()

@@ -3,7 +3,8 @@
 import logging
 import re
 import unicodedata
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -148,6 +149,29 @@ class AttachmentFiles:
                 "Não foi possível gravar os anexos. Tente novamente.", unavailable=True
             ) from error
         return stored
+
+    @contextmanager
+    def stored(
+        self, uploads: Sequence[AttachmentUpload], kept: int
+    ) -> Iterator[tuple[Attachment, ...]]:
+        """Grava os arquivos enviados e os apaga se o bloco falhar.
+
+        Args:
+            uploads (Sequence[AttachmentUpload]): Arquivos do formulário.
+            kept (int): Anexos já gravados que o registro mantém.
+
+        Returns:
+            Iterator[tuple[Attachment, ...]]: Anexos prontos para o banco.
+
+        Raises:
+            RegistrationError: Se um arquivo for inválido ou a pasta falhar.
+        """
+        stored = self.store_files(self.validate(uploads, kept))
+        try:
+            yield tuple(stored)
+        except BaseException:
+            self.discard(stored)
+            raise
 
     def discard(self, attachments: Iterable[Attachment | str]) -> None:
         """Apaga da pasta os arquivos de anexos, ou de referências.

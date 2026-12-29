@@ -1,6 +1,6 @@
 {% extends "layout/query_layout.html" %}
 {% set section_title = "Grupos de eventos" %}
-{% from "events/event_card.html" import event_card, event_choice_form with context %}
+{% from "events/event_card.html" import event_card with context %}
 {% from "events/label_svg.html" import label_svg %}
 {% from "events/label_fields.html" import label_ranges %}
 
@@ -12,7 +12,6 @@
 {# ID do lote) e batch_form (Novo lote digitado). #}
 {% set permission_labels = {"UM_LOCAL": "Permitido em um local", "TODOS": "Permitido em todos", "NAO_PERMITIDO": "Não permitido"} %}
 {% block query_content %}
-{{ event_choice_form() }}
 <div class="consulta-barra">
     <a class="consulta-voltar" href="{{ url_for('query_event_group_detail', group_id=group.id) }}">Voltar ao grupo</a>
     <div class="consulta-ferramentas"><span class="consulta-modo">Editando</span></div>

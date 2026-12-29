@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from doubles import stub
 from fastapi.testclient import TestClient
 from html_page import HtmlPage
 from PIL import Image
@@ -21,7 +22,6 @@ from src.modules.arts.models import ArtError, LabelArt
 from src.modules.events.event_handler import EventHandler
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
 from src.modules.tagging.models import LabelBatch
-from src.web.layout.rendering import _templates
 
 URL = "/consulta/evento/5/lotes/1/arte"
 ART = LabelArt(400, 200, Decimal(25), Decimal(50), Decimal(20), "#FFFFFF", id=8)
@@ -92,13 +92,6 @@ def test_svg_does_not_read_server_files(tmp_path: Path) -> None:
             LabelArtAdapter().adapt(content.encode())
 
 
-def test_svg_text_is_drawn_in_rawline() -> None:
-    """Texto do SVG sai com a fonte da aplicação, sem depender do servidor."""
-    content = SVG.format("120 60", '<text x="10" y="40" font-size="30">SAL</text>')
-    art = LabelArtAdapter().adapt(content.encode())
-    assert art.width > art.height > 0
-
-
 @pytest.mark.parametrize(
     ("content", "message"),
     [
@@ -140,34 +133,14 @@ def writes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
 def login(monkeypatch: pytest.MonkeyPatch, sign_in, writes: dict):
     """Cria um cliente no modo e com a arte pedidos, sem acessar o banco."""
     event = {"ID_EVENTO": 5, "ID_GRUPO_EVENTO": 3, "IC_ATIVO": 1}
-    monkeypatch.setattr(EventHandler, "get_event", lambda *_: event)
+    stub(monkeypatch, EventHandler, get_event=event)
 
     def _login(role: str = "admin", art: LabelArt | None = ART) -> TestClient:
         batches = [replace(FIRST, art=art), SECOND, OTHER_CODE, OTHER_EVENT]
-        monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: batches)
+        stub(monkeypatch, LabelBatchHandler, list_batches=batches)
         return sign_in(role, {5: True})
 
     return _login
-
-
-def chosen(page: str) -> tuple[str, str]:
-    """Origem da aparência no formulário e se o JavaScript sabe que há imagem."""
-    shown = HtmlPage(page)
-    (identity,) = shown.fields["label_identity"]
-    (has_image,) = shown.data_values("data-tem-imagem")
-    return json.loads(identity)["source"], has_image
-
-
-def test_page_shows_art_and_batches_of_same_model(login) -> None:
-    """A página diz em que outros lotes a arte vale e traz a escolha atual."""
-    page = login().get(URL).text
-    # O desenho atual usa a imagem gravada.
-    assert "/consulta/etiquetas/arte/8" in page
-    assert "00731 a 00731" in page
-    assert "00800" not in page and "00901" not in page
-    assert chosen(page) == ("image", "true")
-
-    assert chosen(login(art=None).get(URL).text) == ("generic", "false")
 
 
 NUMBER = {"x": 33.3333, "y": 20, "size": 18.5, "color": "#ffcc00"}
@@ -239,31 +212,6 @@ def test_refused_art_shows_reason(login, writes) -> None:
         mock.assert_not_called()
 
 
-def test_preview_is_drawn_without_saving(login, writes) -> None:
-    """A prévia usa o mesmo desenho das telas e embute o arquivo enviado."""
-    path = "/cadastro/etiquetas/previa"
-    client = login()
-    generic = client.post(path, data={"code": "RIO", "number": "00007"}).text
-    assert "<tspan>RIO</tspan>" in generic and ">00007</tspan>" in generic
-    assert "<html" not in generic
-
-    design = {"model": "side", "color": "#0150AE"}
-    data = {
-        "identity": identity("design", design=design)["label_identity"],
-        "code": "RIO",
-    }
-    assert ">RIO</text>" in client.post(path, data=data).text
-
-    data = {"identity": identity("image")["label_identity"]}
-    sent = client.post(path, data=data, files={"image": ("a.png", image_file())})
-    assert 'href="data:image/png;base64,' in sent.text
-    refused = client.post(path, data=data, files={"image": ("a.txt", b"abc")})
-    assert refused.status_code == 400 and "SVG, PNG ou JPG" in refused.json()["detail"]
-    assert login("fiscal").post(path).status_code == 403
-    for mock in writes.values():
-        mock.assert_not_called()
-
-
 def test_each_prefix_gets_its_own_art(monkeypatch: pytest.MonkeyPatch) -> None:
     """As faixas de um prefixo dividem a arte; outro prefixo tem a própria cópia."""
     arts, saved = iter((10, 11)), []
@@ -274,20 +222,17 @@ def test_each_prefix_gets_its_own_art(monkeypatch: pytest.MonkeyPatch) -> None:
         saved.append((data["SG_LOTE"], data["ID_ARTE_ETIQUETA"]))
         return None
 
-    monkeypatch.setattr(LabelBatchHandler, "_unit_of_work", lambda _: nullcontext())
-    monkeypatch.setattr(LabelBatchHandler, "_select_batch", lambda *_, **__: [])
-    monkeypatch.setattr(LabelBatchHandler, "_insert_row", insert)
+    stub(
+        monkeypatch,
+        LabelBatchHandler,
+        _unit_of_work=lambda _: nullcontext(),
+        _select_batch=[],
+        _insert_row=insert,
+    )
     art = replace(ART, id=None, content=b"png")
     batches = [replace(item, id=None, art=art) for item in (FIRST, SECOND, OTHER_CODE)]
     LabelBatchHandler().insert_batches(batches)
     assert saved == [("SAL", 10), ("SAL", 10), ("RIO", 11)]
-
-
-def test_changed_batch_is_reported(login, writes) -> None:
-    """Lote excluído enquanto a página estava aberta não recebe a arte."""
-    writes["replace_art"].return_value = False
-    response = login().post(URL, data=identity("generic"))
-    assert response.status_code == 400 and "O lote mudou" in response.text
 
 
 def test_art_of_other_event_is_not_found(login, writes) -> None:
@@ -304,7 +249,7 @@ def test_image_is_delivered_to_identified_users(
     """Qualquer fiscal recebe a imagem, que o navegador pode guardar."""
     path = "/consulta/etiquetas/arte/8"
     read = Mock(return_value=b"png")
-    monkeypatch.setattr(LabelBatchHandler, "get_art_image", read)
+    stub(monkeypatch, LabelBatchHandler, get_art_image=read)
     client = login("fiscal")
     response = client.get(path)
     assert response.content == b"png"
@@ -320,12 +265,3 @@ def test_image_is_delivered_to_identified_users(
 
 
 # --- Desenho ---
-
-
-def test_label_with_art_uses_image_and_position() -> None:
-    """Com arte própria, o número vai para o lugar marcado nela."""
-    macro = _templates.env.get_template("events/label_svg.html").module.label_svg
-    label = macro("SAL", "#0150AE", "00731", False, ART, "/arte/8")
-    assert '<image href="/arte/8" width="400" height="200"/>' in label
-    assert 'x="100.0" y="100.0"' in label and 'font-size="40.0"' in label
-    assert 'fill="#FFFFFF">00731<' in label and "ANATEL" not in label

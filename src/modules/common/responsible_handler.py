@@ -384,11 +384,6 @@ class ResponsibleHandler(EntityHandler):
                 {"ID_RESPONSAVEL": person_id},
             )
             return person_id
-        row = self._insert_row(
-            Responsible.TABLE, person.columns(), returning=("ID_RESPONSAVEL",)
+        return self._insert_returning(
+            Responsible.TABLE, person.columns(), "ID_RESPONSAVEL"
         )
-        if row is None:
-            raise RuntimeError(
-                "A inserção do responsável não retornou seu identificador."
-            )
-        return cast(int, row["ID_RESPONSAVEL"])

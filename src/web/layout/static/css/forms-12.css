@@ -1048,10 +1048,8 @@
     }
 }
 
-/* Grupo de rádios ou caixas de seleção lado a lado. As classes form-opcoes e
-   form-opcao valem em qualquer formulário (ex.: grupo de eventos no evento). */
-.teste-form .teste-opcoes,
-.form-opcoes {
+/* Grupo de rádios ou caixas de seleção lado a lado. */
+.teste-form .teste-opcoes {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem 1.5rem;
@@ -1063,8 +1061,7 @@
 
 /* Sem .sr-only: a legenda oculta (ex.: "Perfil da entidade") fica com 1px; com
    width: 100% ela saía da tela e criava rolagem horizontal. */
-.teste-form .teste-opcoes > legend:not(.sr-only),
-.form-opcoes > legend:not(.sr-only) {
+.teste-form .teste-opcoes > legend:not(.sr-only) {
     width: 100%;
     margin-bottom: 0.3rem;
     padding: 0;
@@ -1073,8 +1070,7 @@
     font-weight: 700;
 }
 
-.teste-form .teste-opcao,
-.form-opcao {
+.teste-form .teste-opcao {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -1088,7 +1084,6 @@
 /* O tema zera a aparência de todo input (appearance: none) e some com rádios e
    caixas de seleção; aqui eles voltam ao desenho nativo, na cor do sistema. */
 .teste-form .teste-opcao input,
-.form-opcao input,
 .teste-anexo-excluir input,
 .mapa-controles input {
     -webkit-appearance: auto;

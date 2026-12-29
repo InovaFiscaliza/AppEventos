@@ -1,6 +1,14 @@
-{# Dados do evento escolhido, na página inicial. Recebe overview (event_overview.py), ou None #}
-{# se a leitura falhou, e, do cabeçalho, active_event e event_permissions. #}
+{# Página de um evento ativo, que passa a ser o escolhido. Recebe overview (event_overview.py), ou #}
+{# None se a leitura falhou, notice e, do cabeçalho, active_event e event_permissions. #}
+{% extends "layout/base.html" %}
 {% from "events/label_svg.html" import label_svg %}
+
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query.css') }}?v=19">
+<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-4.css') }}">
+{% endblock %}
+
+{% block content %}
 {% set event_id = active_event_id %}
 {% set name = active_event.NO_EVENTO %}
 {% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
@@ -124,12 +132,11 @@
             <p>Este evento faz parte de <a href="{{ url_for('query_event_group_detail', group_id=overview.group.id) }}">{{ overview.group.name }}</a>.</p>
             {% if overview.siblings %}
             <h3 class="evento-grupo-titulo">Ir para outro evento do grupo</h3>
-            <form method="post" action="{{ url_for('select_context') }}" class="evento-grupo">
-                <input type="hidden" name="next_route" value="index">
+            <div class="evento-grupo">
                 {% for sibling in overview.siblings %}
-                <button type="submit" name="event_id" value="{{ sibling.id }}">{{ sibling.name }}{% if sibling.municipality %}<small>{{ sibling.municipality }}</small>{% endif %}</button>
+                <a href="{{ url_for('event_page', event_id=sibling.id) }}">{{ sibling.name }}{% if sibling.municipality %}<small>{{ sibling.municipality }}</small>{% endif %}</a>
                 {% endfor %}
-            </form>
+            </div>
             {% endif %}
         </section>
         {% endif %}
@@ -148,3 +155,5 @@
     {% endif %}
     {% if can_delete %}{% include "events/event_delete_dialog.html" %}{% endif %}
 </div>
+{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% endblock %}

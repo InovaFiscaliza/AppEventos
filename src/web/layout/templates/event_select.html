@@ -18,7 +18,8 @@
     <label class="margin-bottom-none" for="evento">Evento</label>
     <form class="select-shell font-regular" data-selecao-habilitada="{{ 'true' if selector_enabled else 'false' }}" method="post" action="{{ url_for('select_context') }}">
         <input type="hidden" name="next_route" value="{{ request.scope.route.name if request.scope.route else '' }}">
-        <select id="evento" name="event_id" class="form-control"{% if not selector_enabled %} disabled{% endif %}>
+        {# autocomplete: sem ele, o Voltar do navegador restaura a opção antiga. #}
+        <select id="evento" name="event_id" class="form-control" autocomplete="off"{% if not selector_enabled %} disabled{% endif %}>
             <option value="">{{ empty_option }}</option>
             {% if not event_selector_label %}
             {% if event_permissions %}{{ event_options(event_permissions.events, event_permissions.team, active_event_id) }}{% endif %}

@@ -21,7 +21,7 @@ class HtmlPage(HTMLParser):
     os que o JavaScript lê e envia. Com ``within``, só o conteúdo do elemento
     com esse ``id`` é lido, como um aviso ou um formulário. O que fica oculto
     (atributo ``hidden`` ou ``<details>`` fechado, salvo o título) não entra no
-    texto, e os campos dali entram em ``hidden_fields``.
+    texto.
 
     Attributes:
         text (str): Texto visível, com os espaços normalizados.
@@ -30,7 +30,6 @@ class HtmlPage(HTMLParser):
         link_targets (dict[str, str]): Caminho de cada link pelo nome que o
             leitor de tela anuncia: o ``aria-label`` ou, sem ele, o texto.
         forms (set[str]): Caminhos para onde os formulários enviam.
-        scripts (set[str]): Caminhos dos scripts carregados pela página.
         fields (dict[str, list[str]]): Valores que cada campo mostra: o
             ``value`` das entradas (caixas de seleção só quando marcadas), as
             opções marcadas de cada lista (a primeira, se nenhuma for) e o
@@ -39,15 +38,10 @@ class HtmlPage(HTMLParser):
             em cada lista, em cada grupo de botões de rádio ou caixas de
             seleção (o texto do ``<label>`` que envolve a entrada) e em cada
             grupo de botões de envio com ``name``.
-        required (set[str]): Campos obrigatórios.
         disabled_fields (set[str]): Campos desativados, por si ou pelo
             ``<fieldset disabled>`` em que estão.
-        hidden_fields (set[str]): Campos dentro de um elemento oculto.
         buttons (list[str]): Nome de cada botão: o ``aria-label`` ou, sem ele,
             o texto.
-        button_forms (dict[str, str]): ``id`` do formulário que cada botão
-            envia, pelo nome dele: o do atributo ``form`` ou o do formulário em
-            volta.
         statuses (list[str]): Texto de cada região ``role="status"``, como as
             contagens.
         alerts (list[str]): Texto de cada região ``role="alert"``, como as
@@ -58,8 +52,6 @@ class HtmlPage(HTMLParser):
             texto dentro dele, mesmo oculto.
         menus (dict[str, dict[str, str]]): Opções de cada ``<nav>`` com
             ``aria-label``, na ordem da página: rótulo e caminho do link.
-        current (dict[str, str]): Rótulo da opção marcada como página atual
-            em cada menu.
     """
 
     def __init__(self, html: str, within: str | None = None) -> None:
@@ -67,23 +59,16 @@ class HtmlPage(HTMLParser):
         self.links: set[str] = set()
         self.link_targets: dict[str, str] = {}
         self.forms: set[str] = set()
-        self.scripts: set[str] = set()
         self.fields: dict[str, list[str]] = {}
         self.options: dict[str, dict[str, str]] = {}
-        self.required: set[str] = set()
         self.disabled_fields: set[str] = set()
-        self.hidden_fields: set[str] = set()
         self.buttons: list[str] = []
-        self.button_forms: dict[str, str] = {}
-        # Formulários abertos: profundidade e id.
-        self._forms_open: list[tuple[int, str]] = []
         self.statuses: list[str] = []
         self.alerts: list[str] = []
         self.data: list[dict[str, str]] = []
         # Elementos com data-* ainda abertos: (profundidade, registro, palavras).
         self._data_open: list[tuple[int, dict[str, str], list[str]]] = []
         self.menus: dict[str, dict[str, str]] = {}
-        self.current: dict[str, str] = {}
         self._within = within
         # Profundidade do elemento lido com `within`; None fora dele.
         self._inside: int | None = None if within else 0
@@ -92,13 +77,11 @@ class HtmlPage(HTMLParser):
         self._open: list[tuple[str, _Effect]] = []
         self._menu: str | None = None
         # Elementos em leitura: (profundidade, dados, palavras).
-        self._option: tuple[int, tuple[str | None, bool], list[str]] | None = None
+        self._option: tuple[int, str, list[str]] | None = None
         self._link: tuple[int, str, list[str], str] | None = None
-        # Botão em leitura: profundidade, rótulo acessível, palavras, o par
-        # (name, value) se o botão envia um valor e o formulário que ele envia.
-        self._button: tuple[int, str, list[str], tuple[str, str] | None, str] | None = (
-            None
-        )
+        # Botão em leitura: profundidade, rótulo acessível, palavras e o par
+        # (name, value) se o botão envia um valor.
+        self._button: tuple[int, str, list[str], tuple[str, str] | None] | None = None
         # Região role="status" ou "alert" em leitura: profundidade, lista e palavras.
         self._status: tuple[int, list[str], list[str]] | None = None
         self._select: tuple[str, bool] | None = None
@@ -140,19 +123,13 @@ class HtmlPage(HTMLParser):
         if role in ("status", "alert") and not self._status:
             target = self.statuses if role == "status" else self.alerts
             self._status = (depth, target, [])
-        if tag == "script" and attributes.get("src"):
-            self.scripts.add(urlsplit(attributes["src"]).path)
-        if tag == "form":
-            self._forms_open.append((depth, attributes.get("id") or ""))
-            if attributes.get("action"):
-                self.forms.add(urlsplit(attributes["action"]).path)
+        if tag == "form" and attributes.get("action"):
+            self.forms.add(urlsplit(attributes["action"]).path)
         if tag == "button":
             name = attributes.get("name")
             choice = (name, attributes.get("value") or "") if name else None
-            enclosing = self._forms_open[-1][1] if self._forms_open else ""
-            target = attributes.get("form") or enclosing
             label = attributes.get("aria-label") or ""
-            self._button = (depth, label, [], choice, target)
+            self._button = (depth, label, [], choice)
         if tag == "select":
             self._start_field(attributes)
             key = self._key(attributes)
@@ -171,8 +148,7 @@ class HtmlPage(HTMLParser):
             self._menu = attributes["aria-label"]
             self.menus[self._menu] = {}
         if self._menu and not self._option and tag == "a" and path:
-            is_current = attributes.get("aria-current") == "page"
-            self._option = (depth, (path, is_current), [])
+            self._option = (depth, path, [])
 
     def handle_endtag(self, tag: str) -> None:
         if tag not in (name for name, _ in self._open):
@@ -209,11 +185,8 @@ class HtmlPage(HTMLParser):
         if self._inside is None:
             return
         if self._option and self._menu and depth == self._option[0]:
-            _, (path, is_current), words = self._option
-            label = " ".join(words)
-            self.menus[self._menu][label] = path
-            if is_current:
-                self.current[self._menu] = label
+            _, path, words = self._option
+            self.menus[self._menu][" ".join(words)] = path
             self._option = None
         if self._link and depth == self._link[0]:
             _, path, words, label = self._link
@@ -232,11 +205,9 @@ class HtmlPage(HTMLParser):
             target.append(" ".join(status_words))
             self._status = None
         if self._button and depth == self._button[0]:
-            _, label, words, choice, target = self._button
+            _, label, words, choice = self._button
             name = label or " ".join(words)
             self.buttons.append(name)
-            if target:
-                self.button_forms[name] = target
             if choice:
                 self.options.setdefault(choice[0], {})[choice[1]] = name
             self._button = None
@@ -257,8 +228,6 @@ class HtmlPage(HTMLParser):
             key, parts = self._textarea
             self.fields.setdefault(key, []).append("".join(parts))
             self._textarea = None
-        if self._forms_open and depth == self._forms_open[-1][0]:
-            self._forms_open.pop()
         if tag == "nav":
             self._menu = None
         if self._within and depth == self._inside:
@@ -295,16 +264,12 @@ class HtmlPage(HTMLParser):
         return record
 
     def _start_field(self, attributes: dict[str, str | None]) -> None:
-        """Marca o campo como obrigatório, desativado ou oculto."""
+        """Marca o campo desativado."""
         key = self._key(attributes)
-        if "required" in attributes:
-            self.required.add(key)
         if "disabled" in attributes or any(
             effect == "disable" for _, effect in self._open
         ):
             self.disabled_fields.add(key)
-        if "hidden" in attributes or self._is_hidden():
-            self.hidden_fields.add(key)
 
     def _is_hidden(self) -> bool:
         """Indica se o conteúdo em leitura está oculto para o usuário."""

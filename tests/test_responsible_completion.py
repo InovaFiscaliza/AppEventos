@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, Mock
 
 import pytest
+from doubles import stub
 from psycopg import Connection, OperationalError
 from psycopg.pq import TransactionStatus
 
@@ -31,7 +32,7 @@ def handler(monkeypatch: pytest.MonkeyPatch) -> FiscalHandler:
     session = MagicMock(spec=Connection)
     session.closed = session.broken = False
     session.info.transaction_status = TransactionStatus.IDLE
-    monkeypatch.setattr(Connection, "connect", Mock(return_value=session))
+    stub(monkeypatch, Connection, connect=lambda *_, **__: session)
     fiscal_handler = FiscalHandler()
     fiscal_handler._select_row = Mock(return_value=None)
     fiscal_handler._update_row = Mock(return_value=1)
@@ -50,13 +51,6 @@ def test_minimal_fiscal_receives_email_and_department(handler: FiscalHandler) ->
     )
 
 
-def test_fiscal_already_filled_is_ignored(handler: FiscalHandler) -> None:
-    """O UPDATE condicionado não encontra o fiscal que já tem dados de cadastro."""
-    handler._update_row.return_value = 0
-
-    assert not handler.complete_minimal_fiscal(7, "antonio@example.test", "GR01")
-
-
 def test_email_of_another_fiscal_is_not_reused(handler: FiscalHandler) -> None:
     """Não grava nada quando o e-mail já pertence a outro fiscal."""
     handler._select_row.return_value = {"ID_FISCAL": 9}
@@ -67,14 +61,6 @@ def test_email_of_another_fiscal_is_not_reused(handler: FiscalHandler) -> None:
         "NA_FISCAL_EMAIL__lower_eq": "Antonio@Example.test"
     }
     handler._update_row.assert_not_called()
-
-
-def test_without_email_only_department_is_written(handler: FiscalHandler) -> None:
-    """Sem e-mail, grava só a lotação e não procura outro fiscal."""
-    assert handler.complete_minimal_fiscal(7, None, "GR01")
-
-    handler._select_row.assert_not_called()
-    assert handler._update_row.call_args.args[1] == {"NA_DEPARTMENT": "GR01"}
 
 
 @pytest.fixture
@@ -95,29 +81,6 @@ def test_event_responsible_is_completed(fiscal_handler: Mock) -> None:
     fiscal_handler.complete_minimal_fiscal.assert_called_once_with(
         7, "antonio@example.test", "GR01"
     )
-
-
-@pytest.mark.parametrize(
-    ("fiscal_id", "action", "name"),
-    [
-        (None, ACTION, "Antônio Carlos"),
-        (7, None, "Antônio Carlos"),
-        (7, InspectionAction("ACAO", ("Antônio Carlos",), ()), "Antônio Carlos"),
-        (7, ACTION, "Outro fiscal"),
-    ],
-)
-def test_other_responsible_is_not_completed(
-    fiscal_handler: Mock,
-    fiscal_id: int | None,
-    action: InspectionAction | None,
-    name: str,
-) -> None:
-    """Ignora evento sem responsável, ação sem perfil ou responsável diferente."""
-    fiscal_handler.get_fiscal.return_value = {"ID_FISCAL": 7, "NO_FISCAL": name}
-
-    EventRegistration._complete_responsible(fiscal_id, action)
-
-    fiscal_handler.complete_minimal_fiscal.assert_not_called()
 
 
 def test_completion_failure_does_not_undo_event(

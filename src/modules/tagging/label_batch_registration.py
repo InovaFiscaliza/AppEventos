@@ -1,14 +1,12 @@
 """Valida, cadastra, liga e exclui lotes de etiquetas."""
 
-import logging
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing
 
-from psycopg import Error
 from psycopg.errors import ForeignKeyViolation
 
 from src.infra.db_handler import DbRow
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
+from src.modules.tagging.label_models import LabelModels
 from src.modules.tagging.label_ranges import LabelRanges
 from src.modules.tagging.models import (
     BATCH_SCOPES,
@@ -18,13 +16,11 @@ from src.modules.tagging.models import (
     TaggingError,
 )
 
-logger = logging.getLogger(__name__)
-
 _USED_BATCH = "O lote {} já tem etiquetas usadas em testes e não pode ser {}."
 _CHANGED_BATCH = "O lote mudou enquanto a página estava aberta. Confira a lista."
 
 
-class LabelBatchRegistration:
+class LabelBatchRegistration(LabelModels):
     """Aplica as regras dos lotes a partir da página de um evento ou de um grupo.
 
     A autorização (modo Administrador ou Desenvolvedor) e a situação do evento
@@ -80,9 +76,8 @@ class LabelBatchRegistration:
                 mesmos números ou o banco falhar.
         """
         with self._translate_db_error(), closing(LabelBatchHandler()) as handler:
-            batch = self._find(
-                handler, batch_id, event["ID_EVENTO"], event["ID_GRUPO_EVENTO"]
-            )
+            batches = handler.list_batches(event["ID_EVENTO"], event["ID_GRUPO_EVENTO"])
+            batch = self._find_batch(batches, batch_id)
             if not batch.is_waiting:
                 raise TaggingError(f"O lote {batch.title} não aguarda um evento.")
             try:
@@ -108,9 +103,8 @@ class LabelBatchRegistration:
                 tiver etiquetas usadas ou o banco falhar.
         """
         with self._translate_db_error(), closing(LabelBatchHandler()) as handler:
-            batch = self._find(
-                handler, batch_id, event["ID_EVENTO"], event["ID_GRUPO_EVENTO"]
-            )
+            batches = handler.list_batches(event["ID_EVENTO"], event["ID_GRUPO_EVENTO"])
+            batch = self._find_batch(batches, batch_id)
             if batch.event_group_id is None or batch.event_id != event["ID_EVENTO"]:
                 raise TaggingError(f"O lote {batch.title} não é de sede deste evento.")
             if batch.used:
@@ -123,9 +117,6 @@ class LabelBatchRegistration:
         self, batch_id: int, event_id: int | None, group_id: int | None
     ) -> list[LabelBatch]:
         """Apaga um modelo de etiqueta: a arte e todas as faixas dele.
-
-        O modelo são os lotes com o mesmo dono, permissão e prefixo, que
-        dividem a arte.
 
         Args:
             batch_id (int): Um dos lotes do modelo.
@@ -140,19 +131,9 @@ class LabelBatchRegistration:
                 etiquetas usadas ou o banco falhar.
         """
         with self._translate_db_error(), closing(LabelBatchHandler()) as handler:
-            batch = self._find(handler, batch_id, event_id, group_id)
-            if event_id is not None and batch.event_id not in (None, event_id):
-                raise TaggingError(
-                    f"O lote {batch.title} é de outro evento. Exclua-o na página dele."
-                )
-            batches = [
-                batch,
-                *(
-                    item
-                    for item in handler.list_batches(event_id, group_id)
-                    if item.id != batch.id and item.model() == batch.model()
-                ),
-            ]
+            batches = self._find_model(
+                handler, batch_id, event_id, group_id, "Exclua-o na página dele."
+            )
             self._delete(handler, batches)
         return batches
 
@@ -258,53 +239,3 @@ class LabelBatchRegistration:
             )
             for item in ranges
         ]
-
-    @staticmethod
-    def _find(
-        handler: LabelBatchHandler,
-        batch_id: int,
-        event_id: int | None,
-        group_id: int | None,
-    ) -> LabelBatch:
-        """Localiza o lote entre os que dividem a numeração com o evento ou grupo.
-
-        Args:
-            handler (LabelBatchHandler): Handler aberto.
-            batch_id (int): Lote.
-            event_id (int | None): Evento; None na página do grupo.
-            group_id (int | None): Grupo do evento, ou o grupo da página.
-
-        Returns:
-            LabelBatch: Lote encontrado.
-
-        Raises:
-            TaggingError: Se o lote não existir ou for de outro dono.
-            psycopg.Error: Se a consulta ao PostgreSQL falhar.
-        """
-        batches = handler.list_batches(event_id, group_id)
-        for batch in batches:
-            if batch.id == batch_id:
-                return batch
-        raise TaggingError("O lote não existe mais.")
-
-    @staticmethod
-    @contextmanager
-    def _translate_db_error() -> Iterator[None]:
-        """Traduz as falhas do banco em mensagem para a tela.
-
-        Args:
-            None.
-
-        Returns:
-            Iterator[None]: Contexto da operação.
-
-        Raises:
-            TaggingError: Se o banco falhar (`unavailable`).
-        """
-        try:
-            yield
-        except Error as error:
-            logger.exception("Falha ao gravar o lote de etiquetas.")
-            raise TaggingError(
-                "Não foi possível gravar o lote no banco de dados.", unavailable=True
-            ) from error

@@ -40,6 +40,44 @@ def chosen_entity_id(data: EntityFormData) -> int | None:
     return int(data.entity_id) if data.entity_id.isdigit() else None
 
 
+def chosen_fiscal_ids(values: list[str], fiscal_id: int | None) -> set[int | None]:
+    """Manipulação: fiscais marcados no formulário.
+
+    Args:
+        values (list[str]): Campo `fiscal_ids`.
+        fiscal_id (int | None): Fiscal da sessão, já incluído no cadastro novo.
+
+    Returns:
+        set[int | None]: IDs enviados ou, sem nenhum, o do fiscal da sessão.
+    """
+    if not values:
+        return {fiscal_id}
+    return {int(value) for value in values if value.isdigit()}
+
+
+def saved_values(row: DbRow) -> dict[str, object]:
+    """Manipulação: valores comuns de um registro gravado, para o formulário.
+
+    Args:
+        row (DbRow): Registro lido por RecordHandler.get_record.
+
+    Returns:
+        dict[str, object]: `entity_id`, `fiscal_ids` e as listas das frequências.
+    """
+    frequencies = row["FREQUENCIAS"]
+    return {
+        "entity_id": str(row["ID_ENTIDADE"] or ""),
+        "fiscal_ids": [str(fiscal) for fiscal in row["FISCAIS"]],
+        "frequencies_mhz": [
+            as_number(item["VR_FREQUENCIA_MHZ"]) for item in frequencies
+        ],
+        "bandwidths_khz": [as_number(item["VR_BW_KHZ"]) for item in frequencies],
+        "application_type_ids": [
+            str(item["ID_TIPO_APLICACAO"]) for item in frequencies
+        ],
+    }
+
+
 def chosen_municipality_code(value: str) -> int | None:
     """Manipulação: código do município escolhido no formulário, se for um.
 

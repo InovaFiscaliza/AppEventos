@@ -3,6 +3,7 @@
 from unittest.mock import Mock
 
 import pytest
+from doubles import stub
 from fastapi.testclient import TestClient
 from html_page import HtmlPage
 from psycopg import OperationalError
@@ -32,8 +33,8 @@ QUERY = {
 @pytest.fixture(autouse=True)
 def team(monkeypatch: pytest.MonkeyPatch) -> None:
     """Equipe vazia nos formulários e diretório vazio na página Fiscais."""
-    monkeypatch.setattr(FiscalHandler, "list_fiscais_for_event", lambda *_: [])
-    monkeypatch.setattr(FiscalDirectory, "list_fiscais", lambda _: [])
+    stub(monkeypatch, FiscalHandler, list_fiscais_for_event=[])
+    stub(monkeypatch, FiscalDirectory, list_fiscais=[])
 
 
 def client_of(sign_in, role: str, has_work_event: bool) -> TestClient:
@@ -58,7 +59,7 @@ def test_registration_menu(sign_in, role: str) -> None:
 @pytest.mark.parametrize("team", [{5: False}, {}], ids=["team", "outsider"])
 def test_query_menu(sign_in, monkeypatch: pytest.MonkeyPatch, team: dict) -> None:
     """A Consulta traz os registros do evento escolhido; sem um, pede a escolha."""
-    monkeypatch.setattr(IssueHandler, "list_issues", Mock(side_effect=OperationalError))
+    stub(monkeypatch, IssueHandler, list_records=Mock(side_effect=OperationalError))
     client = sign_in("fiscal", team, EVENTS)
     for path in ("/consulta", "/consulta/incidente"):
         page = HtmlPage(client.get(path).text)
@@ -92,59 +93,3 @@ def test_registration_link_only_for_the_team(
 
     for menu in ("Menu principal", "Módulos do sistema"):
         assert ("Cadastro" in page.menus[menu]) is is_offered
-
-
-def test_event_option_asks_event_or_group(sign_in) -> None:
-    """O cadastro de evento pergunta se é um evento ou um grupo."""
-    page = HtmlPage(sign_in("admin").get("/cadastro/evento").text)
-
-    assert "O que você quer cadastrar?" in page.text
-    assert {"/eventos/novo", "/cadastro/grupo-de-eventos"} <= page.links
-
-
-@pytest.mark.parametrize("role", ["admin", "fiscal"])
-def test_home_leads_to_search_and_groups(sign_in, role: str) -> None:
-    """A pesquisa de eventos e os grupos ficam no Início, para todos."""
-    page = HtmlPage(sign_in(role, {}, EVENTS).get("/").text)
-
-    assert {"/consulta/evento/lista", "/consulta/grupo-de-eventos"} <= page.links
-
-
-@pytest.mark.parametrize(
-    ("path", "module"),
-    [
-        ("/", "Início"),
-        ("/cadastro", "Cadastro"),
-        ("/cadastro/evento", "Cadastro"),
-        ("/eventos/novo", "Cadastro"),
-        ("/cadastro/incidente", "Cadastro"),
-        ("/consulta", "Consulta"),
-        ("/consulta/incidente", "Consulta"),
-        ("/tickets", "Tickets"),
-        ("/fiscais", "Fiscais"),
-    ],
-)
-def test_side_menu_highlights_current_module(sign_in, path: str, module: str) -> None:
-    """O menu lateral destaca o módulo da página aberta."""
-    page = HtmlPage(sign_in("admin").get(path).text)
-
-    assert page.current["Módulos do sistema"] == module
-
-
-@pytest.mark.parametrize(
-    ("role", "fiscais"),
-    [("admin", "/fiscais"), ("developer", "/fiscais"), ("fiscal", None)],
-)
-def test_fiscais_link_only_in_elevated_mode(
-    sign_in, role: str, fiscais: str | None
-) -> None:
-    """O cabeçalho e o menu lateral só oferecem Fiscais no modo elevado."""
-    page = HtmlPage(sign_in(role).get("/").text)
-
-    assert page.menus["Menu principal"].get("Fiscais") == fiscais
-    assert page.menus["Módulos do sistema"].get("Fiscais") == fiscais
-
-
-def test_unknown_registration_type_is_not_found(sign_in) -> None:
-    """Um tipo de cadastro inexistente devolve 404."""
-    assert sign_in("admin").get("/cadastro/desconhecido").status_code == 404

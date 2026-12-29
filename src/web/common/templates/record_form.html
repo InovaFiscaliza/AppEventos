@@ -1,0 +1,30 @@
+{# Moldura do formulário de teste, emissão suspeita e incidente, no cadastro e na #}
+{# consulta. Cada módulo a estende e preenche o bloco fields. Recebe de RecordPages page, #}
+{# form, opened_at, error, read_only, event, team, options, chosen_fiscais, entity, #}
+{# responsibles e, na consulta, record_id e attachments. Os nomes dos campos são os da #}
+{# subclasse de RecordFormData. Somente leitura desabilita todos os painéis. #}
+{% set disabled = " disabled" if read_only else "" %}
+{% set is_saved = record_id is defined %}
+{# data-registro: artigo e nome do registro nas mensagens do JS comum. #}
+<form id="formulario-{{ page.prefix }}" method="post" enctype="multipart/form-data"
+      action="{{ url_for(page.routes.save_changes, **{page.id_name: record_id}) if is_saved else url_for(page.routes.save) }}"
+      data-registro="{{ page.the_record }}"
+      class="form-registro teste-form{% if read_only %} form-somente-leitura{% endif %}">
+    {% if error %}
+    <p id="{{ page.prefix }}-form-erro" class="form-erro" role="alert" tabindex="-1">{{ error }}</p>
+    {% endif %}
+
+    {# As linhas de painéis (teste-linha) ficam lado a lado e, sem espaço, empilham na ordem. #}
+    {% block fields %}{% endblock %}
+
+    {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
+    {% if not is_saved %}
+    <div class="acoes-pagina acoes">
+        <a class="btn btn-secondary" href="{{ url_for('registration') }}">Cancelar</a>
+        <button type="submit" class="btn btn-primary">Salvar {{ page.singular }}</button>
+    </div>
+    {% endif %}
+</form>
+<script src="{{ url_for('common_static', path='js/record-form-6.js') }}" defer></script>
+{# O JS próprio do módulo, depois do comum. #}
+{% block scripts %}{% endblock %}

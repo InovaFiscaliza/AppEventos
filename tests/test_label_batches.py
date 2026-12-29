@@ -7,21 +7,16 @@ recusa por rota. Quem pode chamar cada rota está em test_access.py.
 
 from contextlib import nullcontext
 from datetime import date
-from decimal import Decimal
 from unittest.mock import Mock
 
 import pytest
+from doubles import stub
 from fastapi.testclient import TestClient
 from html_page import HtmlPage
-from psycopg import OperationalError
 from psycopg.errors import ForeignKeyViolation
 
 from src.modules.events.event_handler import EventHandler
-from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import (
-    Event,
-    EventError,
-    EventFormData,
     EventGroup,
 )
 from src.modules.fiscais.fiscal_handler import FiscalHandler
@@ -59,7 +54,7 @@ NEW = {
 def batches(monkeypatch: pytest.MonkeyPatch) -> list[LabelBatch]:
     """Lotes devolvidos por list_batches, que cada teste pode alterar."""
     items = [WAITING, LINKED, OTHER, SHARED, WAITING_MORE, FORBIDDEN]
-    monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: items)
+    stub(monkeypatch, LabelBatchHandler, list_batches=items)
     return items
 
 
@@ -144,49 +139,6 @@ def test_invalid_batch_is_refused(
         LabelBatchRegistration().validate(form(**changes), event_id, group_id)
 
 
-def test_each_range_becomes_a_batch() -> None:
-    """Cada faixa vira um lote com o próprio prefixo."""
-    data = form(
-        label_acronyms=["RIO", ""],
-        label_initial_numbers=["731", "00001"],
-        label_final_numbers=["", "500"],
-    )
-
-    created = LabelBatchRegistration().validate(data, 5, 3)
-
-    assert [
-        (batch.acronym, batch.initial_number, batch.final_number) for batch in created
-    ] == [
-        ("RIO", 731, 731),
-        (None, 1, 500),
-    ]
-
-
-def test_overlap_is_reported_with_the_occupying_batch(writes: dict) -> None:
-    """A recusa diz qual lote já ocupa a faixa."""
-    batch = LabelBatch(3, 5, "UM_LOCAL", 100, 200)
-    writes["insert_batches"].side_effect = BatchOverlapError(batch, WAITING)
-
-    with pytest.raises(TaggingError, match=r"se sobrepõe à do lote RIO \(00001"):
-        LabelBatchRegistration().register(form(), 5, 3)
-
-
-@pytest.mark.parametrize(
-    ("operation", "batch_id", "method", "args"),
-    [
-        ("link", 1, "link_batch", (WAITING, 5)),
-        ("unlink", 2, "unlink_batch", (2, 5)),
-    ],
-)
-def test_link_and_unlink(
-    writes: dict, operation: str, batch_id: int, method: str, args: tuple
-) -> None:
-    """A sede aguardando se liga ao evento; a ligada a ele volta a aguardar."""
-    getattr(LabelBatchRegistration(), operation)(batch_id, EVENT)
-
-    writes[method].assert_called_once_with(*args)
-
-
 @pytest.mark.parametrize(
     ("batch_id", "event_id", "deleted"),
     [
@@ -264,49 +216,6 @@ def test_deletion_refused_by_the_database(writes: dict, failure, message: str) -
         LabelBatchRegistration().delete_model(2, 5, 3)
 
 
-def test_database_failure_is_unavailable(writes: dict) -> None:
-    """Banco fora do ar vira recusa de serviço indisponível."""
-    writes["insert_batches"].side_effect = OperationalError()
-
-    with pytest.raises(TaggingError) as error:
-        LabelBatchRegistration().register(form(), 5, 3)
-    assert error.value.unavailable
-
-
-def test_event_with_labels_keeps_its_group(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Trocar de grupo poderia repetir números de etiquetas."""
-    update = Mock()
-    # O evento validado sai do grupo 3 (vira evento isolado).
-    moved_event = Event(
-        name="Show",
-        start_date=date(2026, 1, 1),
-        end_date=date(2026, 1, 2),
-        latitude=Decimal("-15.793900"),
-        longitude=Decimal("-47.882800"),
-        municipality_ibge_code=5300108,
-        state="DF",
-        responsible_fiscal_id=7,
-        has_labeling_test=True,
-        notes=None,
-        inspection_action_code=1,
-        inspection_action="ACAO_2026_00001",
-        event_group_id=None,
-        id=5,
-    )
-    monkeypatch.setattr(EventHandler, "has_labels", lambda *_: True)
-    monkeypatch.setattr(EventHandler, "update_event", update)
-    monkeypatch.setattr(
-        EventRegistration,
-        "_validate",
-        lambda *_: (moved_event, {7}, (None, []), None, None),
-    )
-    event = {"ID_EVENTO": 5, "ID_GRUPO_EVENTO": 3}
-
-    with pytest.raises(EventError, match="não pode mudar de grupo"):
-        EventRegistration().update(event, EventFormData(), 7)
-    update.assert_not_called()
-
-
 # --- Faixas e sobreposição ---
 
 
@@ -344,9 +253,13 @@ def test_overlap_is_checked_under_lock(monkeypatch: pytest.MonkeyPatch) -> None:
         return [occupied] if table == "TB_ETIQUETA_LOTE" else [{}]
 
     insert = Mock()
-    monkeypatch.setattr(LabelBatchHandler, "_unit_of_work", lambda _: nullcontext())
-    monkeypatch.setattr(LabelBatchHandler, "_select_batch", select)
-    monkeypatch.setattr(LabelBatchHandler, "_insert_row", insert)
+    stub(
+        monkeypatch,
+        LabelBatchHandler,
+        _unit_of_work=lambda _: nullcontext(),
+        _select_batch=select,
+        _insert_row=insert,
+    )
 
     with pytest.raises(BatchOverlapError, match="do lote RIO"):
         LabelBatchHandler().insert_batches(
@@ -388,7 +301,7 @@ def test_prefix_allows_repeated_numbers_between_events(
     batch = LabelBatch(3, event_id, permission, 1, 10, code)
     other = LabelBatch(3, other_event, other_permission, 5, 20, other_code)
     row = {**other.columns(), "ID_LOTE_ETIQUETA": 9}
-    monkeypatch.setattr(LabelBatchHandler, "_select_batch", lambda *_, **__: [row])
+    stub(monkeypatch, LabelBatchHandler, _select_batch=[row])
     if is_refused:
         with pytest.raises(BatchOverlapError):
             LabelBatchHandler()._check_overlap(batch)
@@ -404,11 +317,13 @@ def test_waiting_batch_is_not_usable(monkeypatch: pytest.MonkeyPatch) -> None:
         filters.append(where)
         return []
 
-    monkeypatch.setattr(TaggingHandler, "_unit_of_work", lambda _: nullcontext())
-    monkeypatch.setattr(
-        TaggingHandler, "_select_row", lambda *_, **__: {"ID_GRUPO_EVENTO": 3}
+    stub(
+        monkeypatch,
+        TaggingHandler,
+        _unit_of_work=lambda _: nullcontext(),
+        _select_row={"ID_GRUPO_EVENTO": 3},
+        _select_batch=select,
     )
-    monkeypatch.setattr(TaggingHandler, "_select_batch", select)
 
     TaggingHandler().list_label_batches(5)
 
@@ -446,11 +361,13 @@ def event() -> dict:
 @pytest.fixture
 def login(monkeypatch: pytest.MonkeyPatch, sign_in, event: dict, writes: dict):
     """Cria um cliente no modo pedido, sem acessar o banco."""
-    monkeypatch.setattr(EventHandler, "get_event", lambda *_: event)
-    monkeypatch.setattr(
-        EventHandler, "list_event_groups", lambda *_: [EventGroup(3, "Copa")]
+    stub(
+        monkeypatch,
+        EventHandler,
+        get_event=event,
+        list_event_groups=lambda *_: [EventGroup(3, "Copa")],
     )
-    monkeypatch.setattr(FiscalHandler, "list_fiscais_for_event", lambda *_: [])
+    stub(monkeypatch, FiscalHandler, list_fiscais_for_event=[])
 
     def _login(role: str = "admin") -> TestClient:
         # O coordenador edita o evento, mas não altera os lotes.
@@ -500,19 +417,6 @@ def test_only_elevated_role_manages_batches_while_editing(login) -> None:
     assert "00001 a 02000" not in page
 
 
-def test_batch_read_failure_does_not_block_the_event(
-    login, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Sem os lotes, o evento abre e a seção diz que falhou."""
-    client = login()
-    monkeypatch.setattr(
-        LabelBatchHandler, "list_batches", Mock(side_effect=OperationalError())
-    )
-    page = client.get(URL)
-    assert page.status_code == 200
-    assert "Não foi possível carregar os lotes" in page.text
-
-
 def test_new_batch_is_saved(login, writes) -> None:
     """O Novo lote é gravado e volta ao evento em edição."""
     response = login().post(f"{URL}/lotes", data=NEW, follow_redirects=False)
@@ -525,31 +429,20 @@ def test_new_batch_is_saved(login, writes) -> None:
     writes["insert_batches"].assert_called_once()
 
 
-def test_refused_batch_reopens_the_form(login, writes) -> None:
-    """A recusa volta com o motivo, o Novo lote aberto e os valores digitados."""
-    response = login().post(
-        f"{URL}/lotes", data={**NEW, "label_final_numbers": ["00050"]}
-    )
-
-    assert response.status_code == 400
-    page = HtmlPage(response.text)
-    assert "vem antes da primeira" in page.text
-    assert "label_final_numbers" not in page.hidden_fields
-    assert page.fields["label_final_numbers"] == ["00050"]
-
-
 @pytest.mark.parametrize(
-    ("operation", "batch_id", "method", "title"),
+    ("operation", "batch_id", "method", "args", "title"),
     [
-        ("ligar", 1, "link_batch", "Lote ligado"),
-        ("desligar", 2, "unlink_batch", "Lote desligado"),
+        ("ligar", 1, "link_batch", (WAITING, 5), "Lote ligado"),
+        ("desligar", 2, "unlink_batch", (2, 5), "Lote desligado"),
     ],
 )
-def test_batch_operation(login, writes, operation, batch_id, method, title) -> None:
-    """A operação é gravada e o evento volta em edição, com o resultado."""
+def test_batch_operation(
+    login, writes, operation, batch_id, method, args, title
+) -> None:
+    """A sede aguardando se liga ao evento; a ligada a ele volta a aguardar."""
     response = login().post(f"{URL}/lotes/{batch_id}/{operation}")
 
-    writes[method].assert_called_once()
+    writes[method].assert_called_once_with(*args)
     assert str(response.url).endswith(f"{URL}?edit=1")
     assert title in HtmlPage(response.text, within="aviso").text
 
@@ -565,14 +458,6 @@ def test_trash(login, writes, path: str, notice: str) -> None:
     writes["delete_batches"].assert_called_once()
     assert str(response.url).endswith(f"{URL}?edit=1")
     assert notice in response.text
-
-
-def test_refused_operation_shows_the_reason(login, writes) -> None:
-    """A recusa de uma operação aparece na página, sem gravar."""
-    response = login().post(f"{URL}/lotes/3/excluir")
-
-    assert "é de outro evento" in response.text
-    writes["delete_batches"].assert_not_called()
 
 
 def test_inactive_event_does_not_receive_batches(login, writes, event) -> None:

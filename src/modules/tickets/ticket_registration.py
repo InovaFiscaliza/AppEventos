@@ -1,10 +1,7 @@
 """Valida, abre e edita tickets."""
 
-from collections.abc import Collection, Iterator, Mapping
-from contextlib import closing, contextmanager
-
-from psycopg import Error
-from psycopg.errors import ForeignKeyViolation
+from collections.abc import Collection, Mapping
+from contextlib import closing
 
 from src.infra.db_handler import DbRow
 from src.modules.common.models import (
@@ -15,36 +12,10 @@ from src.modules.common.models import (
     TicketOperation,
 )
 from src.modules.common.registration import Registration
-from src.modules.tickets.models import TicketError, TicketFormData
+from src.modules.tickets.models import TICKET_FAILURE, TicketError, TicketFormData
 from src.modules.tickets.ticket_handler import TicketHandler
 
 _EDITED = "EDICAO"
-
-
-@contextmanager
-def translate_db_error() -> Iterator[None]:
-    """Traduz falhas do banco em mensagens para as telas de ticket.
-
-    Args:
-        None.
-
-    Returns:
-        Iterator[None]: Contexto da operação.
-
-    Raises:
-        TicketError: Se o banco rejeitar a gravação.
-    """
-    try:
-        yield
-    except ForeignKeyViolation as error:
-        raise TicketError(
-            "Um dos valores escolhidos não existe mais. "
-            "Recarregue a página e tente novamente."
-        ) from error
-    except Error as error:
-        raise TicketError(
-            "Não foi possível gravar o ticket no banco de dados.", unavailable=True
-        ) from error
 
 
 class TicketRegistration(Registration):
@@ -61,6 +32,7 @@ class TicketRegistration(Registration):
     """
 
     error = TicketError
+    failure_message = TICKET_FAILURE
 
     def register(
         self,
@@ -87,7 +59,7 @@ class TicketRegistration(Registration):
             TicketError: Se os dados forem inválidos ou o banco falhar.
         """
         ticket = self._validate(data, event_id, team, options)
-        with translate_db_error(), closing(TicketHandler()) as handler:
+        with self._translate_db_error(), closing(TicketHandler()) as handler:
             return handler.open_ticket(ticket, author_id, automatic=False)
 
     def update(
@@ -120,7 +92,7 @@ class TicketRegistration(Registration):
         operations = self._changes(saved, ticket, author_id)
         if not operations:
             return
-        with translate_db_error(), closing(TicketHandler()) as handler:
+        with self._translate_db_error(), closing(TicketHandler()) as handler:
             found = handler.update_ticket(
                 int(str(saved["ID_TICKET"])), ticket, operations
             )

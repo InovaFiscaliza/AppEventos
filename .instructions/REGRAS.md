@@ -103,12 +103,12 @@ As consultas são públicas, ou seja, todos os usuários podem abrir os registro
 - A exclusão de um evento só poderá ser feita por acesso elevado: `ADMIN` ou `DEV`. Ao excluir um evento atualizamos o campo `IC_ATIVO = 0`; Também desabilitamos os cadastros de incidentes, tickets ou testes e etiquetagens.
 
 ## EVENTO ESCOLHIDO
-O seletor do cabeçalho e a página inicial definem o evento em uso. Qualquer usuário identificado escolhe qualquer evento ativo e consulta os registros e os tickets dele. Cadastrar, editar e tratar tickets exige ser da equipe do evento ou usar um perfil mestre; para os demais, os botões e o menu Cadastro não aparecem, e o servidor recusa a gravação.
+O seletor do cabeçalho e a página de cada evento definem o evento em uso. Qualquer usuário identificado escolhe qualquer evento ativo e consulta os registros e os tickets dele. Cadastrar, editar e tratar tickets exige ser da equipe do evento ou usar um perfil mestre; para os demais, os botões e o menu Cadastro não aparecem, e o servidor recusa a gravação.
 
 Cada página tem um papel só:
 
-- **Início, sem evento escolhido:** é o lugar de escolher o evento ou um grupo de eventos. Mostra primeiro os eventos do usuário, depois os outros e os grupos com algum evento ativo, com os encerrados recolhidos. A pesquisa de eventos (que inclui os desativados), os grupos de eventos e, nos modos Administrador e Desenvolvedor, o cadastro de evento e de grupo partem daqui.
-- **Início, com evento escolhido:** é a página do evento, só com os dados dele: situação, período, local, equipe, etiquetas e grupo. "Trocar evento" volta à escolha. Editar e Excluir aparecem para quem pode.
+- **Início:** é o lugar de escolher o evento ou um grupo de eventos, mesmo com um já escolhido. Mostra primeiro os eventos do usuário, depois os outros e os grupos com algum evento ativo, com os encerrados recolhidos. A pesquisa de eventos (que inclui os desativados), os grupos de eventos e, nos modos Administrador e Desenvolvedor, o cadastro de evento e de grupo partem daqui.
+- **Página do evento:** tem endereço próprio, para que o Voltar do navegador retorne à escolha. Abri-la torna o evento o escolhido. Traz só os dados dele: situação, período, local, equipe, etiquetas e grupo. "Trocar evento" volta à escolha. Editar e Excluir aparecem para quem pode.
 - **Página do grupo de eventos:** período do primeiro início ao último fim, eventos e etiquetas com o uso de cada faixa, para qualquer usuário. Editar aparece nos modos Administrador e Desenvolvedor. O grupo não fica escolhido na sessão, porque todo registro pertence a um evento: dele se entra em um dos eventos.
 - **Cadastro, Consulta e Tickets:** só os registros do evento escolhido. Sem um, pedem a escolha.
 

@@ -7,8 +7,7 @@ from contextlib import closing, contextmanager
 from datetime import date
 from decimal import Decimal
 
-from psycopg import Error
-from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
+from psycopg.errors import CheckViolation, UniqueViolation
 
 from src.infra.db_handler import DbRow
 from src.modules.common.entity_registration import EntityRegistration
@@ -37,6 +36,8 @@ from src.utils.sei_api import fetch_document, is_sei_url
 _FREQUENCY_LINE = re.compile(
     r"(\d{1,7}(?:[.,]\d{1,9})?)\s*[/;\s]\s*(\d{1,9}(?:[.,]\d{1,9})?)"
 )
+# Índice que impede dois cadastros do mesmo ato.
+_UNIQUE_ACT_INDEX = "IX_TB_UTE_01"
 
 
 class UteRegistration(Registration):
@@ -54,6 +55,11 @@ class UteRegistration(Registration):
     """
 
     error = UteError
+    conflict_message = (
+        "Um dos dados acabou de ser gravado em outro cadastro. "
+        "Confira e tente novamente."
+    )
+    failure_message = "Não foi possível acessar as UTEs no banco de dados."
 
     # --- Leitura do ato ---
 
@@ -429,10 +435,9 @@ class UteRegistration(Registration):
         except ValueError as error:
             raise UteError(message) from error
 
-    @staticmethod
     @contextmanager
-    def _translate_db_error() -> Iterator[None]:
-        """Traduz falhas do banco em mensagens para o formulário.
+    def _translate_db_error(self) -> Iterator[None]:
+        """Acrescenta o ato repetido e o documento mal formado às falhas comuns.
 
         Args:
             None.
@@ -441,34 +446,22 @@ class UteRegistration(Registration):
             Iterator[None]: Contexto da operação.
 
         Raises:
-            UteError: Se o banco rejeitar a operação.
+            UteError: Se o banco falhar.
         """
-        try:
-            yield
-        except UniqueViolation as error:
-            if error.diag.constraint_name == "IX_TB_UTE_01":
+        with super()._translate_db_error():
+            try:
+                yield
+            except UniqueViolation as error:
+                if error.diag.constraint_name != _UNIQUE_ACT_INDEX:
+                    raise
                 raise UteError(
-                    "Este ato já está cadastrado, neste ou em outro evento. Se ele "
-                    "vale para vários eventos, deve ser do grupo de eventos."
+                    "Este ato já está cadastrado, neste ou em outro evento. "
+                    "Se ele vale para vários eventos, deve ser do grupo de eventos."
                 ) from error
-            raise UteError(
-                "Um dos dados acabou de ser gravado em outro cadastro. "
-                "Confira e tente novamente."
-            ) from error
-        except CheckViolation as error:
-            raise UteError(
-                "Um dos dados não tem o formato esperado. Confira o CNPJ ou o CPF."
-            ) from error
-        except ForeignKeyViolation as error:
-            raise UteError(
-                "Um dos valores escolhidos não existe mais. "
-                "Recarregue a página e tente novamente."
-            ) from error
-        except Error as error:
-            raise UteError(
-                "Não foi possível acessar as UTEs no banco de dados.",
-                unavailable=True,
-            ) from error
+            except CheckViolation as error:
+                raise UteError(
+                    "Um dos dados não tem o formato esperado. Confira o CNPJ ou o CPF."
+                ) from error
 
 
 def _place_key(place: str) -> str:

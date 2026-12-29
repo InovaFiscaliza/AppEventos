@@ -9,9 +9,9 @@ from src.modules.common.models import (
     TICKET_PENDING,
     TicketOperation,
 )
-from src.modules.tickets.models import TicketError
+from src.modules.common.registration import Registration
+from src.modules.tickets.models import TICKET_FAILURE, TicketError
 from src.modules.tickets.ticket_handler import TicketHandler
-from src.modules.tickets.ticket_registration import translate_db_error
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,7 @@ TICKET_ACTIONS = {
 }
 
 
-class TicketWorkflow:
+class TicketWorkflow(Registration):
     """Aplica as operações de tratamento e grava pelo TicketHandler.
 
     Args:
@@ -86,6 +86,9 @@ class TicketWorkflow:
     Returns:
         TicketWorkflow: Fluxo de tratamento, sem estado próprio.
     """
+
+    error = TicketError
+    failure_message = TICKET_FAILURE
 
     @staticmethod
     def list_available(status: str, can_coordinate: bool) -> set[str]:
@@ -144,7 +147,7 @@ class TicketWorkflow:
         )
         # Só vale na situação que o usuário viu: evita concluir o que já mudou.
         allowed = {status} & set(action.allowed_statuses)
-        with translate_db_error(), closing(TicketHandler()) as handler:
+        with self._translate_db_error(), closing(TicketHandler()) as handler:
             moved = bool(allowed) and handler.move_ticket(
                 ticket_id, allowed, action.new_status, operation
             )
