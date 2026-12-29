@@ -39,27 +39,48 @@ FISCAIS = [
 # --- Regras: troca de perfis ---
 
 
-@pytest.mark.parametrize(
-    ("editor_id", "roles", "message"),
-    [
-        (1, ["root"], "Perfil desconhecido: root."),
-        (9, ["admin"], "Seus próprios perfis só podem ser alterados"),
-    ],
-)
-def test_update_roles_refuses(
-    monkeypatch: pytest.MonkeyPatch, editor_id: int, roles: list[str], message: str
-) -> None:
-    """Perfil desconhecido e o próprio fiscal são recusados sem tocar no banco."""
+def test_update_roles_refuses_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Perfil desconhecido é recusado sem tocar no banco."""
     update = MagicMock()
     stub(monkeypatch, FiscalHandler, update_roles=update)
 
-    with pytest.raises(FiscalRolesError, match=message):
-        FiscalDirectory().update_roles(editor_id, 9, roles)
+    with pytest.raises(FiscalRolesError, match="Perfil desconhecido: root."):
+        FiscalDirectory().update_roles(9, ["root"])
 
     update.assert_not_called()
 
 
 # --- Handler: só grava o que muda ---
+
+
+def stub_roles(
+    monkeypatch: pytest.MonkeyPatch, active: set[int], admins: int
+) -> tuple[MagicMock, MagicMock]:
+    """Banco com os papéis ativos do fiscal 9 e o total de administradores."""
+
+    def select(_, table: str, where: dict | None = None, **options: object) -> list:
+        if table == "TB_FISCAL_ROLE" and "FK_ROLE" in where:
+            assert options["for_update"]
+            return [{"ID_FISCAL": 9 + n} for n in range(admins)]
+        return {
+            "TB_FISCAL": [{"NO_FISCAL": "Célia Souza"}],
+            "TB_ROLES": [
+                {"ID_ROLE": 1, "NA_ROLE": "admin"},
+                {"ID_ROLE": 2, "NA_ROLE": "developer"},
+            ],
+            "TB_FISCAL_ROLE": [{"FK_ROLE": role} for role in active],
+        }[table]
+
+    upsert, update = MagicMock(), MagicMock()
+    stub(
+        monkeypatch,
+        FiscalHandler,
+        _unit_of_work=lambda _: nullcontext(),
+        _select_batch=select,
+        _upsert_row=upsert,
+        _update_row=update,
+    )
+    return upsert, update
 
 
 @pytest.mark.parametrize(
@@ -80,23 +101,7 @@ def test_handler_writes_only_changes(
     revoked: list[int],
 ) -> None:
     """Concede com upsert, retira com IS_ACTIVE falso e não regrava o que já está."""
-    rows = {
-        "TB_FISCAL": [{"NO_FISCAL": "Célia Souza"}],
-        "TB_ROLES": [
-            {"ID_ROLE": 1, "NA_ROLE": "admin"},
-            {"ID_ROLE": 2, "NA_ROLE": "developer"},
-        ],
-        "TB_FISCAL_ROLE": [{"FK_ROLE": role} for role in active],
-    }
-    upsert, update = MagicMock(), MagicMock()
-    stub(
-        monkeypatch,
-        FiscalHandler,
-        _unit_of_work=lambda _: nullcontext(),
-        _select_batch=lambda _, table, *a, **k: rows[table],
-        _upsert_row=upsert,
-        _update_row=update,
-    )
+    upsert, update = stub_roles(monkeypatch, active, admins=2)
 
     name = FiscalHandler().update_roles(9, wanted)
 
@@ -106,7 +111,15 @@ def test_handler_writes_only_changes(
     assert all(call.args[1] == {"IS_ACTIVE": False} for call in update.call_args_list)
 
 
-# --- Regras: filtros ---
+def test_last_admin_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O último administrador não perde o perfil, e nada é gravado."""
+    upsert, update = stub_roles(monkeypatch, {1}, admins=1)
+
+    with pytest.raises(FiscalRolesError, match="ao menos um administrador"):
+        FiscalDirectory().update_roles(9, ["developer"])
+
+    upsert.assert_not_called()
+    update.assert_not_called()
 
 
 # --- Rotas ---
@@ -124,16 +137,17 @@ def login(sign_in, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_directory_lists_fiscais_and_roles(login) -> None:
-    """A lista mostra os perfis e só deixa editar os outros fiscais."""
+    """A lista mostra os perfis e deixa editar todos, inclusive o próprio fiscal."""
     page = HtmlPage(login().get("/fiscais").text)
 
     assert "3 fiscais" in page.statuses[0]
     assert "Bruno Dev" in page.text and "Desenvolvedor" in page.text
     assert page.data_values("data-acao") == [
+        "http://testserver/fiscais/7/perfis",
         "http://testserver/fiscais/8/perfis",
         "http://testserver/fiscais/9/perfis",
     ]
-    assert page.data_values("data-perfis") == ["developer", ""]
+    assert page.data_values("data-perfis") == ["admin", "developer", ""]
 
 
 def test_save_roles_redirects_with_notice(
@@ -155,3 +169,22 @@ def test_save_roles_redirects_with_notice(
     update.assert_called_once_with(9, {"admin", "developer"})
     notice = HtmlPage(client.get(response.headers["location"]).text, within="aviso")
     assert "Célia Souza agora tem: Administrador, Desenvolvedor." in notice.text
+
+
+@pytest.mark.parametrize(
+    ("roles", "path"), [(["admin", "developer"], "/fiscais"), (["developer"], "/")]
+)
+def test_own_roles_change(
+    login, monkeypatch: pytest.MonkeyPatch, roles: list[str], path: str
+) -> None:
+    """Quem perde o perfil do modo em uso vai ao Início, com o aviso."""
+    stub(monkeypatch, FiscalHandler, update_roles=lambda *_: "Ana Admin")
+    client = login()
+
+    response = client.post(
+        f"/fiscais/{OWN_ID}/perfis", data={"roles": roles}, follow_redirects=False
+    )
+
+    assert response.headers["location"] == f"http://testserver{path}"
+    notice = HtmlPage(client.get(path).text, within="aviso")
+    assert "Ana Admin agora tem" in notice.text

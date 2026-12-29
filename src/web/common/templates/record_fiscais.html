@@ -37,8 +37,8 @@
                 <li class="fiscal-linha" data-nome="{{ fiscal.NO_FISCAL }}">
                     <span>{{ fiscal.NO_FISCAL }}</span>
                     <input type="hidden" name="fiscal_ids" value="{{ fiscal.ID_FISCAL }}">
-                    <button type="button" class="btn btn-secondary fiscal-remover teste-remover"
-                            aria-label="Remover {{ fiscal.NO_FISCAL }}" title="Remover {{ fiscal.NO_FISCAL }}">×</button>
+                    <button type="button" class="botao-linha icone-remover fiscal-remover teste-remover"
+                            aria-label="Remover {{ fiscal.NO_FISCAL }}" title="Remover {{ fiscal.NO_FISCAL }}"></button>
                 </li>
                 {%- endfor -%}
             </ul>

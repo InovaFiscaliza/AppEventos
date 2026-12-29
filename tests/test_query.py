@@ -488,6 +488,10 @@ def test_outsider_only_consults_the_event(
     assert "Tipos de cadastro" not in page.menus and "notes" not in page.fields
     assert "só pode consultar" in client.get("/consulta/incidente").text
 
+    # A ficha do evento escolhido volta à página dele, não à escolha.
+    record = HtmlPage(client.get(URL).text)
+    assert record.link_targets["Voltar ao evento"] == "/eventos/5"
+
 
 @pytest.mark.parametrize(
     ("next_route", "path"),

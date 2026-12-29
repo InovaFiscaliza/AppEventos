@@ -25,10 +25,10 @@ from src.modules.tagging.models import LabelBatch
 
 URL = "/consulta/evento/5/lotes/1/arte"
 ART = LabelArt(400, 200, Decimal(25), Decimal(50), Decimal(20), "#FFFFFF", id=8)
-FIRST = LabelBatch(3, 5, "UM_LOCAL", 1, 500, "SAL", id=1)
-SECOND = LabelBatch(3, 5, "UM_LOCAL", 731, 731, "SAL", id=2)
-OTHER_CODE = LabelBatch(3, 5, "UM_LOCAL", 800, 900, "RIO", id=3)
-OTHER_EVENT = LabelBatch(3, 6, "UM_LOCAL", 901, 950, "SAL", id=4)
+# Etiquetas do evento 5, que não é de grupo.
+FIRST = LabelBatch(None, 5, "UM_LOCAL", 1, 500, "SAL", id=1)
+SECOND = LabelBatch(None, 5, "UM_LOCAL", 731, 731, "SAL", id=2)
+OTHER_CODE = LabelBatch(None, 5, "UM_LOCAL", 800, 900, "RIO", id=3)
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {}">{}</svg>'
 
 
@@ -132,11 +132,11 @@ def writes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
 @pytest.fixture
 def login(monkeypatch: pytest.MonkeyPatch, sign_in, writes: dict):
     """Cria um cliente no modo e com a arte pedidos, sem acessar o banco."""
-    event = {"ID_EVENTO": 5, "ID_GRUPO_EVENTO": 3, "IC_ATIVO": 1}
+    event = {"ID_EVENTO": 5, "ID_GRUPO_EVENTO": None, "IC_ATIVO": 1}
     stub(monkeypatch, EventHandler, get_event=event)
 
     def _login(role: str = "admin", art: LabelArt | None = ART) -> TestClient:
-        batches = [replace(FIRST, art=art), SECOND, OTHER_CODE, OTHER_EVENT]
+        batches = [replace(FIRST, art=art), SECOND, OTHER_CODE]
         stub(monkeypatch, LabelBatchHandler, list_batches=batches)
         return sign_in(role, {5: True})
 
@@ -231,16 +231,13 @@ def test_each_prefix_gets_its_own_art(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     art = replace(ART, id=None, content=b"png")
     batches = [replace(item, id=None, art=art) for item in (FIRST, SECOND, OTHER_CODE)]
-    LabelBatchHandler().insert_batches(batches)
+    LabelBatchHandler()._add_label_batches(batches)
     assert saved == [("SAL", 10), ("SAL", 10), ("RIO", 11)]
 
 
-def test_art_of_other_event_is_not_found(login, writes) -> None:
-    """A arte de lote de outro evento, ou inexistente, não se muda por aqui."""
-    for batch_id in (4, 99):
-        assert login().get(URL.replace("/1/", f"/{batch_id}/")).status_code == 404
-    for mock in writes.values():
-        mock.assert_not_called()
+def test_art_of_other_owner_is_not_found(login, writes) -> None:
+    """A arte de lote de outro dono, ou inexistente, não se muda por aqui."""
+    assert login().get(URL.replace("/1/", "/99/")).status_code == 404
 
 
 def test_image_is_delivered_to_identified_users(

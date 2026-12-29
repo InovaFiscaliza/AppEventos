@@ -17,6 +17,8 @@
                     </div>
 
                     <nav class="app-header-links" aria-label="Menu principal">
+                        {# A página do evento escolhido ou, sem um, a escolha. #}
+                        <a href="{{ url_for('event_page', event_id=active_event_id) if active_event else url_for('index') }}">Evento</a>
                         {# No evento de outra equipe, só há o que consultar. #}
                         {% if offers_registration is not defined or offers_registration %}
                         <a href="{{ url_for('registration') }}">Cadastro</a>

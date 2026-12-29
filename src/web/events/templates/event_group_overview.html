@@ -6,13 +6,12 @@
 {% set section_title = "Grupos de eventos" %}
 {% set has_own_title = true %}
 {% from "events/event_card.html" import event_card with context %}
-{% from "events/label_svg.html" import label_svg %}
+{% from "events/label_cards.html" import label_cards with context %}
 {% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
-{% set permission_labels = {"UM_LOCAL": "Permitido em um local", "TODOS": "Permitido em todos", "NAO_PERMITIDO": "Não permitido"} %}
 
 {% block styles %}
 {{ super() }}
-<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-4.css') }}">
+<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-8.css') }}">
 {% endblock %}
 
 {% block query_content %}
@@ -42,16 +41,16 @@
             <progress max="100" value="{{ summary.timeline.percent }}" aria-hidden="true"></progress>
         </div>
         {% endif %}
-        <div class="evento-acoes">
-            <a class="evento-acao evento-acao-trocar" href="{{ url_for('query_event_group') }}">Trocar grupo</a>
+        <div class="evento-acoes acoes">
+            <a class="btn btn-secondary icone-trocar" href="{{ url_for('query_event_group') }}">Trocar grupo</a>
             {% if can_edit %}
-            <a class="evento-acao evento-acao-editar" href="{{ url_for('query_event_group_detail', group_id=group.id) }}?edit=1">Editar</a>
+            <a class="btn btn-secondary icone-editar" href="{{ url_for('query_event_group_detail', group_id=group.id) }}?edit=1">Editar</a>
             {% endif %}
         </div>
     </section>
 
     <section class="wf-panel evento-bloco" aria-labelledby="grupo-eventos-titulo">
-        <h2 id="grupo-eventos-titulo" class="wf-panel-title">Eventos do grupo <span class="consulta-contagem">{{ events | length }}</span></h2>
+        <h2 id="grupo-eventos-titulo" class="wf-panel-title">Eventos do grupo{% if events %} <span class="consulta-contagem">{{ events | length }}</span>{% endif %}</h2>
         {% if events %}
         <ul class="consulta-cartoes">
             {% for event in events %}<li>{{ event_card(event, none, event_permissions.team.get(event.id)) }}</li>{% endfor %}
@@ -76,24 +75,14 @@
         {% elif not label_models %}
         <p>Nenhuma etiqueta cadastrada.</p>
         {% else %}
-        <ul class="evento-etiquetas grupo-etiquetas">
-            {% for model in label_models %}
-            {% set batch = model[0] %}
-            <li>
-                {{ label_svg(batch.acronym, batch.color_code, "%05d" | format(batch.initial_number), batch.permission_code == "NAO_PERMITIDO", batch.art,
-                             url_for("label_art_image", art_id=batch.art.id) if batch.art else "") }}
-                <span>{{ permission_labels.get(batch.permission_code, batch.permission_code) }}
-                    <small>
-                        {%- if batch.is_waiting %}Aguardando o evento da sede
-                        {%- elif batch.event_id %}Vale só em {{ batch.event_name }}
-                        {%- else %}Vale em todo o grupo{% endif -%}
-                    </small>
-                    {% for item in model %}
-                    <small>{{ item.range_text }} · {{ item.used }} de {{ item.final_number - item.initial_number + 1 }} usadas</small>
-                    {% endfor %}</span>
-            </li>
-            {% endfor %}
-        </ul>
+        {# As de um local ficam juntas: a permissão está no título, e o cartão diz o evento. #}
+        {% for title, models in (
+            ("Permitido em um local", label_models | selectattr("0.permission_code", "equalto", "UM_LOCAL") | list),
+            ("Em todo o grupo", label_models | rejectattr("0.permission_code", "equalto", "UM_LOCAL") | list),
+        ) if models %}
+        <h3 class="evento-grupo-titulo">{{ title }} <span class="consulta-contagem">{{ models | length }}</span></h3>
+        {{ label_cards(models, in_group=true) }}
+        {% endfor %}
         {% endif %}
     </section>
 </div>

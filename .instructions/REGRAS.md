@@ -14,7 +14,7 @@ O módulo `src/modules/fiscais/user_profile.py` captura as informações inserid
 
 Uma outra opção é a obtenção de um usuário mínimo através da plataforma `eFiscaliza`. Ao checar uma `acaoInspecao` através do `src/utils/efiscaliza_api.py` o método `_read_participants` obtém da API_REST o `eFiscaliza`os nomes dos participantes. Isto por sua vez deverá gerar um cadastro mínimo na `TB_FISCAL` de um novo `ID_FISCAL` com apenas seu nome na coluna `NO_FISCAL`.
 
-Um fiscal pode ter permissão elevada no sistema através da `TB_FISCAL_ROLE`. Existem apenas dois perfis disponíveis: `ADMIN`, `DEV`, além do acesso convencional de fiscal.
+Um fiscal pode ter permissão elevada no sistema através da `TB_FISCAL_ROLE`. Existem apenas dois perfis disponíveis: `ADMIN`, `DEV`, além do acesso convencional de fiscal. Administradores e Desenvolvedores alteram esses perfis no menu Fiscais, inclusive os próprios. O sistema sempre mantém ao menos um administrador.
 
 # CADASTRO
 
@@ -25,6 +25,8 @@ Falta prever um formulário de cadastro de Grupo de Eventos - disponível apenas
 
 ## EVENTO
 Só Administradores e Desenvolvedores cadastram eventos e grupos de eventos, com o modo correspondente ativado no menu do usuário.
+
+O teste de etiquetagem segue o grupo: se o grupo não tem teste, os eventos dele também não têm. O grupo não pode passar a "sem teste" enquanto houver evento ativo dele com teste.
 
 Utilizamos o eFiscaliza para validar uma `acaoInspecao` através do módulo `src/utils/efiscaliza_api.py`. Após validado obtemos os campos de interesse para alimentar os dados de um evento da `TB_EVENTO`. A `src/utils/efiscaliza_api.py` valida a existência da `acaoInspecao` e pré-preenche o formulário de cadastro de eventos disponível em `src/web/events/templates/event_form.html`. 
 
@@ -89,6 +91,12 @@ As etiquetas são elementos físicos que existem no mundo real, ou seja, não po
 | **Total**         | **25.000** | **00001 a 25000**    |
 
 No exemplo acima: RIO, BHZ, BRS, FTL, PTA, SCF, SAL, SAO, IBC, DRAW são etiquetas disponibilizadas para locais específicos para uso, ou seja, um `ID_EVENTO` associado a um `ID_GRUPO_EVENTO`. Por outro lado `ALL`indica etiquetas que podem ser usadas em todos os eventos do `ID_GRUPO_EVENTOS` enquanto `DO NOT USE` não é permitido usar em nenhum evento do `ID_GRUPO_EVENTOS`.
+
+As etiquetas são cadastradas num lugar só, no evento ou no grupo: escolhe-se a permissão (Permitido em todos, Permitido em um local ou Proibido) e depois o prefixo, a primeira e a última etiqueta. Podem entrar quantas faixas forem necessárias, de permissões diferentes, antes de salvar. Cada permissão tem o seu modelo de etiqueta. A faixa permitida em um local exige o prefixo da sede.
+
+A faixa de um local cadastrada no grupo aguarda até ser ligada a um evento. O cadastro do evento lista as que ainda aguardam no grupo escolhido, e as marcadas passam a ser dele junto com a gravação. Digitar de novo uma faixa que já está no grupo é recusado, com a orientação de marcá-la.
+
+A edição do evento funciona do mesmo jeito e tem um só botão de salvar. Ela mostra, marcadas, as etiquetas do grupo já ligadas ao evento e, desmarcadas, as que aguardam um; as que valem em todo o grupo e as de outros eventos não aparecem para edição. Desmarcar só desliga: a faixa volta a aguardar no grupo e nada é apagado do banco. A já usada em testes não pode ser desmarcada. A arte e a exclusão das etiquetas de um grupo ficam na página do grupo; só o evento fora de grupo muda a arte e exclui as próprias.
 
 Seria também interessente acrescentar um campo opcional na `TB_ETIQUETA_LOTE` com um svg da etiqueta em base64 ou algum outro formato mais enxuto. A ideia é aparecer a etiqueta no formulário e a própria etiqueta ser editável e mostrar os números inseridos.
 

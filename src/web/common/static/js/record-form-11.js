@@ -7,7 +7,7 @@
  * 2. Fiscais: combobox com a equipe do evento.
  * 3. Entidade e responsáveis: uma etapa por vez, das entidades do evento ao
  *    cadastro de uma nova; pessoa física é a própria responsável, com o contato
- *    no painel; os demais, em cartões, com correção pelo ✎.
+ *    no painel; os demais, em cartões, com correção pelo lápis.
  * 4. Frequências emitidas: tabela com a faixa ocupada e o aviso de sobreposição.
  * 5. Anexos: escolhas somadas, conferidas contra os limites, arrastar e soltar
  *    e miniaturas (as dos novos, feitas pelo navegador; as dos gravados, pelo
@@ -50,6 +50,16 @@
         serverError.focus();
     }
 
+    // UTE do teste e da emissão (utes/ute_field.html): a opção traz um texto curto;
+    // a empresa por extenso e o período da escolhida aparecem abaixo do campo.
+    const uteSelect = form.querySelector('select[name="ute_id"]');
+    if (uteSelect) {
+        const uteDetail = document.getElementById(uteSelect.id + "-detalhe");
+        uteSelect.addEventListener("change", function () {
+            uteDetail.textContent = uteSelect.selectedOptions[0].dataset.detalhe;
+        });
+    }
+
     // --- 1. Utilidades ---
 
     /**
@@ -67,22 +77,21 @@
     }
 
     /**
-     * Cria o botão "x" de remover; a ação fica na delegação da lista.
+     * Cria o botão de remover; a ação fica na delegação da lista.
      * @param {string} label Descrição lida pelo leitor de tela.
      * @returns {HTMLButtonElement} Botão de remover.
      */
     function removeButton(label) {
         const button = document.createElement("button");
         button.type = "button";
-        button.className = "teste-remover";
+        button.className = "botao-linha icone-remover teste-remover";
         button.setAttribute("aria-label", label);
         button.title = label;
-        button.textContent = "×";
         return button;
     }
 
     /**
-     * Chama onRemove(item) quando o "x" de um item da lista é clicado.
+     * Chama onRemove(item) quando o remover de um item da lista é clicado.
      * @param {HTMLElement} list Lista (ul ou tbody).
      * @param {string} itemSelector Seletor do item a remover.
      * @param {Function} onRemove Recebe o item, já fora da lista.
@@ -215,6 +224,7 @@
             }
             timer = setTimeout(function () {
                 request = new AbortController();
+                status.textContent = "Pesquisando…";
                 const eventId = input.dataset.evento;
                 const url = input.dataset.url + "?q=" + encodeURIComponent(term)
                     + (eventId ? "&event_id=" + encodeURIComponent(eventId) : "");
@@ -295,12 +305,11 @@
         /**
          * Cria a linha de um fiscal com o botão de incluir ou remover.
          * @param {string} name Nome exibido.
-         * @param {string} text Texto do botão ("+" ou "×").
          * @param {string} label Rótulo acessível do botão.
          * @param {string} className Classes do botão.
          * @returns {HTMLLIElement} Linha.
          */
-        const fiscalRow = function (name, text, label, className) {
+        const fiscalRow = function (name, label, className) {
             const item = document.createElement("li");
             item.className = "fiscal-linha";
             item.dataset.nome = name;
@@ -308,8 +317,7 @@
             span.textContent = name;
             const button = document.createElement("button");
             button.type = "button";
-            button.className = "btn btn-secondary " + className;
-            button.textContent = text;
+            button.className = "botao-linha " + className;
             button.title = label;
             button.setAttribute("aria-label", label);
             item.append(span, button);
@@ -317,7 +325,7 @@
         };
 
         const addFiscal = function (fiscal) {
-            const item = fiscalRow(fiscal.name, "×", "Remover " + fiscal.name, "fiscal-remover teste-remover");
+            const item = fiscalRow(fiscal.name, "Remover " + fiscal.name, "icone-remover fiscal-remover teste-remover");
             item.insertBefore(hiddenInput("fiscal_ids", fiscal.id), item.lastChild);
             fiscalList.append(item);
             refreshFiscais();
@@ -340,7 +348,7 @@
                 return !chosen.has(fiscal.id) && fiscal.key.includes(term);
             });
             matches.slice(0, MAX_FISCAL_RESULTS).forEach(function (fiscal) {
-                const row = fiscalRow(fiscal.name, "+", "Adicionar " + fiscal.name, "fiscal-adicionar");
+                const row = fiscalRow(fiscal.name, "Adicionar " + fiscal.name, "icone-adicionar fiscal-adicionar");
                 row.lastChild.addEventListener("click", function () { addFiscal(fiscal); });
                 fiscalResults.append(row);
             });
@@ -394,6 +402,7 @@
         PJ: "CNPJ",
         ESTRANGEIRO: "Passaporte ou documento estrangeiro",
     };
+    const DEFAULT_PROFILE = "PJ"; // O caso mais comum; o fiscal troca se precisar.
     // Contato da pessoa física, que é a própria responsável.
     const ownContact = document.getElementById("entidade-contato");
     const ownLinked = document.getElementById("entidade-contato-vinculado");
@@ -625,12 +634,15 @@
         setEntityStep(step, true);
     }
 
-    /** Abre os campos de uma entidade nova, já com o texto buscado. */
+    /**
+     * Abre os campos de uma entidade nova, já com o texto buscado. Sem perfil marcado,
+     * sugere pessoa física para um CPF e o perfil padrão para o resto.
+     */
     function openNewEntity() {
         fillFromSearch(entitySearch.value.trim(), entityInputs);
         const length = plainDocument(entityInputs.document.value).length;
-        const guess = { 11: "PF", 14: "PJ" }[length];
-        if (!entityProfile() && guess) {
+        const guess = length === 11 ? "PF" : DEFAULT_PROFILE;
+        if (!entityProfile()) {
             entityProfiles.forEach(function (radio) { radio.checked = radio.value === guess; });
         }
         setEntityStep("nova", true);
@@ -830,7 +842,7 @@
     // Responsáveis
     // Quem representa a entidade no evento. Cada cartão leva inputs hidden nas listas
     // paralelas responsible_* (responsible_ids vazio = pessoa nova), no formato da
-    // macro responsible_item do template. O ✎ leva o cartão aos campos para corrigir;
+    // macro responsible_item do template. O lápis leva o cartão aos campos para corrigir;
     // nome e contato corrigidos de uma pessoa cadastrada atualizam o cadastro dela.
 
     /** @returns {HTMLElement[]} Cartões dos responsáveis. */
@@ -954,7 +966,7 @@
             hiddenInput("responsible_emails", person.email),
             hiddenInput("responsible_phone_codes", person.phone),
         );
-        const edit = textElement("button", "✎", "teste-editar");
+        const edit = textElement("button", "", "botao-linha icone-editar teste-editar");
         edit.type = "button";
         edit.title = "Editar responsável " + person.name;
         edit.setAttribute("aria-label", edit.title);
@@ -1067,7 +1079,7 @@
         }
         responsibleStatus.textContent = person.name + (isListed
             ? " já está na lista de responsáveis."
-            : " foi adicionado. Use ✎ para corrigir os dados.");
+            : " foi adicionado. Use o lápis para corrigir os dados.");
         leaveResponsibleFields();
     }
 
@@ -1426,16 +1438,37 @@
             rangeCell.className = "teste-emissao-faixa";
             row.children[1].after(rangeCell);
             const actions = document.createElement("td");
-            actions.append(removeButton("Remover " + itemName + " " + frequency.value + " MHz"));
+            const name = itemName + " " + frequency.value + " MHz";
+            actions.append(window.EditableList.editButton("Editar " + name), " ", removeButton("Remover " + name));
             row.append(actions);
-            emissionList.append(row);
+            editor.place(row, emissionList);
             refreshEmissions();
-
-            // O tipo de aplicação costuma se repetir; frequência e largura mudam a cada linha.
-            frequency.value = "";
-            bandwidth.value = "";
+            clearEmission();
             frequency.focus();
         }
+
+        /** Esvazia frequência e largura; o tipo de aplicação costuma se repetir. */
+        function clearEmission() {
+            frequency.value = "";
+            bandwidth.value = "";
+            emissionError.textContent = "";
+        }
+
+        const editor = window.EditableList.setup({
+            list: emissionList,
+            itemSelector: "tr[data-emissao]",
+            getEntry: function () { return frequency.closest(".teste-emissao-linha"); },
+            getAddButton: function () { return document.getElementById("emissao-adicionar"); },
+            fill: function (row) {
+                const value = function (name) { return row.querySelector('input[name="' + name + '"]').value; };
+                frequency.value = value("frequencies_mhz").replace(",", ".");
+                bandwidth.value = value("bandwidths_khz");
+                applicationType.value = value("application_type_ids");
+                emissionError.textContent = "";
+                frequency.focus();
+            },
+            clear: clearEmission,
+        });
 
         document.getElementById("emissao-adicionar").addEventListener("click", addEmission);
         addOnEnter([frequency, bandwidth, applicationType], addEmission);

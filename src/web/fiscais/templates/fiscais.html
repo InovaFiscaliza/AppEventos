@@ -3,12 +3,12 @@
 {# Diretório de fiscais: filtros, lista e troca dos perfis elevados. #}
 {# Recebe denied (texto da recusa, fora do modo elevado) ou: fiscais, total, departments, #}
 {# filters (FiscalFilters), role_options (filtro de perfil), role_labels (perfis editáveis), #}
-{# own_fiscal_id (o próprio fiscal, que não se edita) e notice. #}
+{# own_fiscal_id (o próprio fiscal, avisado de que pode perder o acesso) e notice. #}
 
 {% block title %}Fiscais - AppEventos{% endblock %}
 
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('fiscais_static', path='css/fiscais-2.css') }}">
+<link rel="stylesheet" href="{{ url_for('fiscais_static', path='css/fiscais-3.css') }}">
 {% endblock %}
 
 {% block content %}
@@ -69,9 +69,9 @@
             </div>
             <div class="acoes fiscais-filtros-acoes">
                 {% if filters.is_applied %}
-                <a class="btn btn-secondary" href="{{ url_for('fiscais') }}">Limpar</a>
+                <a class="btn btn-secondary icone-limpar" href="{{ url_for('fiscais') }}">Limpar</a>
                 {% endif %}
-                <button type="submit" class="btn btn-primary">Pesquisar</button>
+                <button type="submit" class="btn btn-primary icone-pesquisar">Pesquisar</button>
             </div>
         </form>
 
@@ -109,17 +109,11 @@
                             </ul>
                         </td>
                         <td class="fiscais-acoes">
-                            {% if fiscal.id == own_fiscal_id %}
-                            <span class="fiscais-editar fiscais-editar-bloqueado"
-                                  title="Seus perfis são alterados por outro administrador ou desenvolvedor."
-                                  aria-label="Seus perfis são alterados por outro administrador ou desenvolvedor."></span>
-                            {% else %}
-                            {# fiscais.js preenche o diálogo com os data-*; app.js o abre. #}
-                            <button type="button" class="fiscais-editar" data-abre-dialogo="fiscal-perfis"
+                            {# fiscais-<n>.js preenche o diálogo com os data-*; app-<n>.js o abre. #}
+                            <button type="button" class="botao-icone icone-editar" data-abre-dialogo="fiscal-perfis"
                                     data-acao="{{ url_for('save_fiscal_roles', fiscal_id=fiscal.id) }}" data-nome="{{ fiscal.name }}"
-                                    data-perfis="{{ fiscal.roles | sort | join(' ') }}"
+                                    data-perfis="{{ fiscal.roles | sort | join(' ') }}"{% if fiscal.id == own_fiscal_id %} data-proprio{% endif %}
                                     aria-label="Alterar perfis de {{ fiscal.name }}" title="Alterar perfis"></button>
-                            {% endif %}
                         </td>
                     </tr>
                     {% endfor %}
@@ -134,7 +128,7 @@
     </section>
 
     <dialog id="fiscal-perfis" class="wf-panel dialogo-confirmacao" aria-labelledby="fiscal-perfis-titulo">
-        {# fiscais.js troca o action pelo endereço do fiscal escolhido. #}
+        {# fiscais-<n>.js troca o action pelo endereço do fiscal escolhido. #}
         <form method="post" action="">
             <h2 id="fiscal-perfis-titulo" class="wf-panel-title">Perfis de <span id="fiscal-perfis-nome">fiscal</span></h2>
             {# Os filtros voltam no redirecionamento, para a lista continuar como estava. #}
@@ -148,13 +142,14 @@
                 {% endfor %}
             </fieldset>
             <p class="fiscais-observacao">Sem nenhum perfil marcado, fica só o acesso de fiscal.</p>
+            <p id="fiscal-perfis-proprio" class="fiscais-observacao" hidden>Estes são os seus perfis. Se retirar o do modo em uso, você volta ao modo Fiscal e sai desta página.</p>
             <div class="acoes">
                 <button type="submit" formmethod="dialog" formnovalidate class="btn btn-secondary">Cancelar</button>
                 <button type="submit" class="btn btn-primary">Salvar perfis</button>
             </div>
         </form>
     </dialog>
-    <script src="{{ url_for('fiscais_static', path='js/fiscais.js') }}?v=1"></script>
+    <script src="{{ url_for('fiscais_static', path='js/fiscais-2.js') }}"></script>
     {% endif %}
 </div>
 

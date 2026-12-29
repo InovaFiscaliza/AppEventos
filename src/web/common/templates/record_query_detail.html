@@ -5,7 +5,7 @@
 {% block styles %}
 {{ super() }}
 {% if ute_comparison is defined %}
-<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-5.css') }}">
+<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-13.css') }}">
 {% endif %}
 {% endblock %}
 
@@ -13,20 +13,15 @@
 {% set detail_url = url_for(page.routes.detail, **{page.id_name: record_id}) %}
 <div class="consulta-barra">
     <a class="consulta-voltar" href="{{ url_for(page.routes.query) }}">Tod{{ page.gender }}s {{ page.gender }}s {{ page.plural }} de {{ work_event.NO_EVENTO }}</a>
-    {# Botões de ícone com dica (data-dica) ao passar o mouse ou focar. #}
-    <div class="consulta-ferramentas">
+    <div class="consulta-ferramentas acoes">
         {% if read_only and not can_register %}
         <span class="consulta-leitura" tabindex="0"
               data-dica="Só a equipe do evento edita os registros dele.">Somente leitura</span>
         {% elif read_only %}
-        <a class="consulta-icone consulta-editar" href="{{ detail_url }}?edit=1"
-           aria-label="Editar {{ page.singular }}" data-dica="Editar {{ page.singular }}"></a>
+        <a class="btn btn-secondary icone-editar" href="{{ detail_url }}?edit=1"
+           aria-label="Editar {{ page.singular }}">Editar</a>
         {% else %}
         <span class="consulta-modo">Editando</span>
-        <a class="consulta-icone consulta-cancelar" href="{{ detail_url }}"
-           aria-label="Cancelar edição" data-dica="Cancelar edição"></a>
-        <button type="submit" form="formulario-{{ page.prefix }}" class="consulta-icone consulta-salvar"
-                aria-label="Salvar alterações" data-dica="Salvar alterações"></button>
         {% endif %}
     </div>
 </div>

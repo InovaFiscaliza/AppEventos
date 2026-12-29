@@ -1,12 +1,11 @@
 """Consulta e grava os lotes de etiquetas dos eventos e grupos."""
 
 from collections.abc import Sequence
-from dataclasses import replace
 
 from src.infra.db_handler import DbRow
 from src.modules.arts.models import LabelArt
 from src.modules.tagging.label_batch_writer import LabelBatchWriter
-from src.modules.tagging.models import LabelBatch, TaggingLabel
+from src.modules.tagging.models import SINGLE_PLACE, LabelBatch, TaggingLabel
 
 
 class LabelBatchHandler(LabelBatchWriter):
@@ -71,90 +70,29 @@ class LabelBatchHandler(LabelBatchWriter):
             for row in rows
         ]
 
-    def insert_batches(self, batches: Sequence[LabelBatch]) -> None:
-        """Grava os lotes de um evento ou grupo, todos ou nenhum.
+    def list_waiting_batches(self) -> list[LabelBatch]:
+        """Lista os lotes de sede de todos os grupos que ainda aguardam evento.
 
         Args:
-            batches (Sequence[LabelBatch]): Lotes validados, do mesmo dono.
-
-        Returns:
             None.
 
-        Raises:
-            BatchOverlapError: Se parte de uma faixa já for de outro lote.
-            psycopg.Error: Se a gravação falhar.
-        """
-        self._add_label_batches(batches)
-
-    def link_batch(self, batch: LabelBatch, event_id: int) -> bool:
-        """Liga um lote que aguarda ao evento da sede.
-
-        Args:
-            batch (LabelBatch): Lote de grupo lido por list_batches.
-            event_id (int): Evento da sede.
-
         Returns:
-            bool: False se o lote não existir mais ou já estiver ligado.
+            list[LabelBatch]: Lotes em ordem de numeração, com a arte.
 
         Raises:
-            BatchOverlapError: Se o evento já tiver um lote com os mesmos números.
-            psycopg.Error: Se a gravação falhar.
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
         with self._unit_of_work():
-            self._select_batch(
-                "TB_GRUPO_EVENTO",
-                {"ID_GRUPO_EVENTO": batch.event_group_id},
-                columns=("ID_GRUPO_EVENTO",),
-                for_update=True,
-            )
-            self._check_overlap(replace(batch, event_id=event_id))
-            return bool(
-                self._update_row(
-                    LabelBatch.TABLE,
-                    {"ID_EVENTO": event_id},
-                    {
-                        "ID_LOTE_ETIQUETA": batch.id,
-                        "ID_GRUPO_EVENTO": batch.event_group_id,
-                        "ID_EVENTO": None,
-                    },
-                )
-            )
-
-    def unlink_batch(self, batch_id: int, event_id: int) -> bool:
-        """Desliga o lote do evento, se nenhuma etiqueta dele tiver sido usada.
-
-        Args:
-            batch_id (int): Lote de sede.
-            event_id (int): Evento a que o lote está ligado.
-
-        Returns:
-            bool: False se o lote já tiver etiquetas usadas ou não estiver mais
-                ligado ao evento.
-
-        Raises:
-            psycopg.Error: Se a gravação falhar.
-        """
-        with self._unit_of_work():
-            # O bloqueio segura a gravação de testes com etiquetas do lote.
-            self._select_batch(
+            rows = self._select_batch(
                 LabelBatch.TABLE,
-                {"ID_LOTE_ETIQUETA": batch_id},
-                columns=("ID_LOTE_ETIQUETA",),
-                for_update=True,
+                {"ID_EVENTO": None, "CO_PERMISSAO": SINGLE_PLACE},
+                order_by=(("NU_INICIAL", "ASC"),),
             )
-            if self._select_row(
-                TaggingLabel.TABLE,
-                {"ID_LOTE_ETIQUETA": batch_id},
-                columns=("ID_LOTE_ETIQUETA",),
-            ):
-                return False
-            return bool(
-                self._update_row(
-                    LabelBatch.TABLE,
-                    {"ID_EVENTO": None},
-                    {"ID_LOTE_ETIQUETA": batch_id, "ID_EVENTO": event_id},
-                )
-            )
+            arts = self._read_label_arts(row["ID_ARTE_ETIQUETA"] for row in rows)
+        return [
+            LabelBatch.from_row(row, art=arts.get(row["ID_ARTE_ETIQUETA"]))
+            for row in rows
+        ]
 
     def delete_batches(self, batch_ids: Sequence[int]) -> bool:
         """Apaga vários lotes e as artes que ficarem sem uso, tudo ou nada.

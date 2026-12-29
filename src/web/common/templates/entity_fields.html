@@ -54,11 +54,11 @@ data-etapas="{{ steps }}"{% if current not in steps.split() %} hidden{% endif %}
         <input type="hidden" name="responsible_emails" value="{{ email }}">
         <input type="hidden" name="responsible_phone_codes" value="{{ phone }}">
     </div>
-    <button type="button" class="teste-editar" aria-label="Editar responsável {{ name }}"
-            title="Editar responsável {{ name }}">✎</button>
+    <button type="button" class="botao-linha icone-editar teste-editar" aria-label="Editar responsável {{ name }}"
+            title="Editar responsável {{ name }}"></button>
     {% if not linked %}
-    <button type="button" class="teste-remover" aria-label="Remover responsável {{ name }}"
-            title="Remover responsável {{ name }}">×</button>
+    <button type="button" class="botao-linha icone-remover teste-remover" aria-label="Remover responsável {{ name }}"
+            title="Remover responsável {{ name }}"></button>
     {% endif %}
 </li>
 {%- endmacro %}
@@ -96,7 +96,7 @@ data-etapas="{{ steps }}"{% if current not in steps.split() %} hidden{% endif %}
                 <div id="entidade-resultados"></div>
                 <p id="entidade-status" class="equipe-status" role="status"></p>
                 <div class="acoes entidade-acoes">
-                    <button type="button" id="entidade-cadastrar" class="btn btn-secondary">+ Cadastrar nova entidade</button>
+                    <button type="button" id="entidade-cadastrar" class="btn btn-secondary icone-adicionar">Cadastrar nova entidade</button>
                     {% if not entity_required %}
                     <button type="button" class="btn btn-secondary" data-sem-entidade>Deixar sem entidade</button>
                     {% endif %}
@@ -218,7 +218,7 @@ data-etapas="{{ steps }}"{% if current not in steps.split() %} hidden{% endif %}
             </div>
 
             <div class="acoes entidade-acoes teste-entrada" {{ shown_in("lista", "lista") }}>
-                <button type="button" id="responsavel-novo" class="btn btn-secondary">+ Adicionar responsável</button>
+                <button type="button" id="responsavel-novo" class="btn btn-secondary icone-adicionar">Adicionar responsável</button>
             </div>
 
             {# Reaproveitar uma pessoa já cadastrada, de qualquer evento. #}
@@ -231,12 +231,12 @@ data-etapas="{{ steps }}"{% if current not in steps.split() %} hidden{% endif %}
                 </div>
                 <ul id="responsavel-resultados" class="entidade-opcoes" aria-label="Pessoas encontradas"></ul>
                 <div class="acoes entidade-acoes">
-                    <button type="button" id="responsavel-cadastrar" class="btn btn-secondary">+ Cadastrar pessoa nova</button>
+                    <button type="button" id="responsavel-cadastrar" class="btn btn-secondary icone-adicionar">Cadastrar pessoa nova</button>
                     <button type="button" id="responsavel-fechar" class="btn btn-secondary" hidden>Cancelar</button>
                 </div>
             </div>
 
-            {# Pessoa nova, ou a correção de um cartão (✎). Sem name: o JS leva os valores ao cartão. #}
+            {# Pessoa nova, ou a correção de um cartão. Sem name: o JS leva os valores ao cartão. #}
             <div class="entidade-caixa teste-entrada" {{ shown_in("dados", "lista") }}>
                 <div class="form-grade entidade-grade">
                     <div class="form-field">

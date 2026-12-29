@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import MagicMock, Mock
 from urllib.parse import urljoin
 
@@ -52,6 +53,21 @@ def test_page_files_are_served(client: TestClient) -> None:
     for stylesheet in stylesheets:
         for font in re.findall(r'url\("([^"]+\.woff2)"\)', client.get(stylesheet).text):
             assert client.get(urljoin(stylesheet, font)).status_code == 200, font
+
+
+def test_styles_follow_the_visual_standard() -> None:
+    """Tamanhos de texto e códigos de ícone só existem no catálogo do layout."""
+    problems = []
+    for path in (Path(__file__).parents[1] / "src/web").rglob("*.*"):
+        if path.suffix not in {".css", ".html", ".js"} or "tema_" in path.name:
+            continue
+        comments = r"/\*.*?\*/|\{#.*?#\}|(?m:^ *//.*?$)"
+        text = re.sub(comments, "", path.read_text(), flags=re.DOTALL)
+        pattern = r"[✎⚠✕✖]|>[×+]\s*<|\"[×+]\"|font-size: *[\d.]+(?:px|rem|em);"
+        if not path.name.startswith("layout-"):
+            pattern += r"|\"\\f[0-9a-f]{3}\""
+        problems += [f"{path.name}: {found}" for found in re.findall(pattern, text)]
+    assert not problems
 
 
 def test_background_request_keeps_the_session_cookie(sign_in) -> None:

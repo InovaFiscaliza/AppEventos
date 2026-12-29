@@ -15,7 +15,7 @@ _CHANGED_BATCH = "O lote mudou enquanto a página estava aberta. Abra a arte de 
 
 
 class LabelArtRegistration(LabelModels):
-    """Aplica as regras da arte a partir da página de um evento.
+    """Aplica as regras da arte a partir da página do evento ou do grupo.
 
     A arte vale para todos os lotes do mesmo modelo: os que têm o mesmo dono, a
     mesma permissão e a mesma sigla, como os trechos de uma numeração não
@@ -37,21 +37,18 @@ class LabelArtRegistration(LabelModels):
 
         Args:
             batch_id (int): Lote cuja arte é aberta.
-            event_id (int | None): Evento de cuja página partiu o pedido; None
-                na página do grupo, que alcança os lotes de todas as sedes.
-            group_id (int | None): Grupo do evento, ou o grupo consultado.
+            event_id (int | None): Evento fora de grupo, dono dos lotes.
+            group_id (int | None): Grupo dono dos lotes, de todas as sedes.
 
         Returns:
             list[LabelBatch]: O lote pedido e, depois dele, os do mesmo modelo.
 
         Raises:
-            TaggingError: Se o lote não existir, for de outro evento ou o banco
+            TaggingError: Se o lote não existir, for de outro dono ou o banco
                 falhar (`unavailable`).
         """
         with self._translate_db_error(), closing(LabelBatchHandler()) as handler:
-            return self._find_model(
-                handler, batch_id, event_id, group_id, "Mude a arte na página dele."
-            )
+            return self._find_model(handler, batch_id, event_id, group_id)
 
     def save(self, identity: str, content: bytes, batches: list[LabelBatch]) -> None:
         """Grava a aparência escolhida em todos os lotes do modelo.

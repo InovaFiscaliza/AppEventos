@@ -1,10 +1,11 @@
-{# Menu de módulos aberto pelo botão hambúrguer. app.js controla a abertura. #}
+{# Menu de módulos aberto pelo botão hambúrguer. app-<n>.js controla a abertura. #}
 {# Cada módulo define sua variável, vazia na página inicial do módulo. #}
 {% set in_registration = registration_type is defined %}
-{# As páginas de eventos e de grupos fazem parte do Início. #}
+{# As páginas de eventos e de grupos fazem parte do Início; só a do evento escolhido tem opção própria. #}
 {% set in_query = query_type is defined and query_type != "evento" %}
 {% set in_tickets = tickets_page is defined %}
 {% set in_fiscais = fiscais_page is defined %}
+{% set in_event = is_event_home is defined %}
 <dialog id="menu-lateral" class="menu-lateral" aria-labelledby="menu-lateral-titulo">
     <div class="menu-lateral-topo">
         <div>
@@ -14,7 +15,9 @@
         <button id="menu-lateral-fechar" class="menu-lateral-fechar" type="button" aria-label="Fechar menu"></button>
     </div>
     <nav class="menu-lateral-links" aria-label="Módulos do sistema">
-        <a class="icone-inicio" href="{{ url_for('index') }}"{% if not (in_registration or in_query or in_tickets or in_fiscais) %} aria-current="page"{% endif %}>Início</a>
+        <a class="icone-inicio" href="{{ url_for('index') }}"{% if not (in_registration or in_query or in_tickets or in_fiscais or in_event) %} aria-current="page"{% endif %}>Início</a>
+        {# Sem evento escolhido, leva à escolha. #}
+        <a class="icone-evento" href="{{ url_for('event_page', event_id=active_event_id) if active_event else url_for('index') }}"{% if in_event %} aria-current="page"{% endif %}>Evento</a>
         {% if offers_registration is not defined or offers_registration %}
         <a class="icone-cadastro" href="{{ url_for('registration') }}"{% if in_registration %} aria-current="page"{% endif %}>Cadastro</a>
         {% endif %}

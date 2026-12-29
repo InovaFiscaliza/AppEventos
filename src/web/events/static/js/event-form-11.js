@@ -13,7 +13,8 @@
  * 5. Ação de inspeção: verificação do código no eFiscaliza e sugestões de
  *    nome, datas e equipe a partir da ação.
  * 6. Confirmação: resumo exibido antes do envio.
- * 7. Grupo de eventos: campo que só aparece com a resposta Sim.
+ * 7. Grupo de eventos: campo que só aparece com a resposta Sim. O grupo decide se
+ *    o evento pode ter teste e oferece as etiquetas dele: as do evento e as sem evento.
  * 8. Inicialização: registra os eventos e restaura o estado devolvido pelo
  *    servidor quando o formulário volta com erro.
  *
@@ -40,6 +41,14 @@ const longitudeInput = document.getElementById("longitude");
 const inGroupSelect = document.getElementById("in_group");
 const eventGroupField = document.getElementById("campo-grupo-evento");
 const eventGroupSelect = document.getElementById("event_group_id");
+const labelingTestSelect = document.getElementById("has_labeling_test");
+const labelingTestNotice = document.getElementById("aviso-teste-grupo");
+
+// Etiquetas, no cadastro e na edição de quem pode mudá-las (events/label_fields.html, controlado por label-fields-10.js)
+const labelBlock = eventForm.querySelector(".etiquetas-bloco");
+const labelRangesBox = labelBlock?.querySelector(".etiquetas-faixas");
+const groupBatches = document.getElementById("etiquetas-grupo-evento");
+const groupBatchesError = document.getElementById("etiquetas-grupo-erro");
 
 // Município
 /** Somente leitura. `data-consulta-url` traz o endereço da consulta. */
@@ -296,16 +305,16 @@ function createFiscalItem(key) {
 /**
  * Cria o item de um fiscal com um botão de ação.
  * @param {string} key ID do fiscal ou chave `novo:<nome>`.
- * @param {{text: string, label: string, className: string, onClick: () => void}} button
- *     Conteúdo, rótulo acessível, classe e ação do botão.
+ * @param {{label: string, className: string, onClick: () => void}} button
+ *     Rótulo acessível e dica, classe e ação do botão.
  * @returns {HTMLLIElement} Item pronto para inserir na lista.
  */
-function createFiscalRow(key, { text, label, className, onClick }) {
+function createFiscalRow(key, { label, className, onClick }) {
     const item = createFiscalItem(key);
     const action = document.createElement("button");
     action.type = "button";
-    action.className = `btn btn-secondary ${className}`;
-    action.textContent = text;
+    action.className = `botao-linha ${className}`;
+    action.title = label;
     action.setAttribute("aria-label", label);
     action.addEventListener("click", onClick);
     item.append(action);
@@ -325,9 +334,8 @@ function renderSearchResults() {
 
     for (const [id, fiscal] of matches.slice(0, MAX_SEARCH_RESULTS)) {
         searchResults.append(createFiscalRow(id, {
-            text: "+",
             label: `Adicionar ${fiscal.name}`,
-            className: "fiscal-adicionar",
+            className: "icone-adicionar fiscal-adicionar",
             onClick: () => addFiscal(id),
         }));
     }
@@ -414,9 +422,8 @@ function updateTeam() {
             teamList.append(item);
         } else {
             teamList.append(createFiscalRow(id, {
-                text: "×",
                 label: `Remover ${name}`,
-                className: "fiscal-remover",
+                className: "icone-remover fiscal-remover",
                 onClick: () => removeFiscal(id),
             }));
         }
@@ -784,12 +791,9 @@ function fillEventSummary() {
         teste: fields.namedItem("has_labeling_test").value === "1" ? "Sim" : "Não",
         observacao: fields.namedItem("notes").value.trim(),
     };
-    // As etiquetas só existem no cadastro; label-fields-7.js desativa os blocos escondidos.
+    // Sem o bloco, não há o que mudar nas etiquetas; label-fields-10.js desativa o bloco escondido.
     if (document.getElementById("resumo-etiquetas-evento")) {
-        values.etiquetas = [...eventForm.querySelectorAll(".etiquetas-bloco:not(:disabled)")]
-            .map(summarizeLabels)
-            .filter(Boolean)
-            .join("; ");
+        values.etiquetas = summarizeLabels();
     }
     for (const [key, value] of Object.entries(values)) {
         document.getElementById(`resumo-${key}-evento`).textContent = value || "Não informado";
@@ -798,16 +802,25 @@ function fillEventSummary() {
 }
 
 /**
- * Descreve as faixas de um bloco de etiquetas.
- * @param {HTMLFieldSetElement} block Bloco de events/label_fields.html.
- * @returns {string} Ex.: "permitidas: RIO00001 a RIO02000", ou vazio sem faixas.
+ * Descreve as etiquetas do evento: as escolhidas do grupo, as que deixam de ser
+ * dele e as faixas novas.
+ * @returns {string} Ex.: "Do grupo: RIO (00001 a 02000); Proibido: …", ou vazio
+ *     sem etiquetas.
  */
-function summarizeLabels(block) {
-    const ranges = Array.from(block.querySelectorAll("tr[data-faixa]"), (row) => {
-        const [code, first, last] = Array.from(row.querySelectorAll("input"), (input) => input.value);
-        return last && last !== first ? `${code}${first} a ${code}${last}` : code + first;
-    });
-    return ranges.length ? `${block.dataset.titulo}: ${ranges.join(", ")}` : "";
+function summarizeLabels() {
+    if (labelBlock.disabled) return "";
+    const parts = [];
+    const listBatches = (inputs) => inputs.map((input) => window.LabelFields.describe(readBatch(input))).join(", ");
+    const linked = checkedBatches();
+    if (linked.length) parts.push(`Do grupo: ${listBatches(linked)}`);
+    const unlinked = offeredBatches().filter((input) => "doEvento" in input.dataset && !input.checked);
+    if (unlinked.length) parts.push(`Voltam ao grupo: ${listBatches(unlinked)}`);
+    const ranges = window.LabelFields.readRanges(labelRangesBox);
+    for (const { value, text } of labelRangesBox.querySelector("select").options) {
+        const typed = ranges.filter(({ scope }) => scope === value).map(window.LabelFields.describe);
+        if (typed.length) parts.push(`${text}: ${typed.join(", ")}`);
+    }
+    return parts.join("; ");
 }
 
 /**
@@ -844,12 +857,109 @@ function confirmSubmit() {
 // 7. Grupo de eventos
 // =============================================================================
 
-/** Sincroniza o campo de grupo com a resposta do usuário. */
-function toggleEventGroup() {
+/** True se o Sim do teste foi desfeito pelo grupo; volta com outro grupo. */
+let isTestSuspended = false;
+
+/** Sincroniza o campo de grupo, o teste e as etiquetas com a resposta do usuário. */
+function syncEventGroup() {
     const inGroup = inGroupSelect.value === "1";
     eventGroupField.hidden = !inGroup;
     eventGroupSelect.disabled = !inGroup;
     eventGroupSelect.required = inGroup;
+    syncLabelingTest(inGroup && eventGroupSelect.selectedOptions[0].dataset.teste === "0");
+    if (labelBlock) syncGroupBatches(inGroup ? eventGroupSelect.value : "", inGroup);
+}
+
+/**
+ * Trava a resposta do teste em Não quando o grupo não tem teste de etiquetagem.
+ * @param {boolean} isBlocked Se o grupo escolhido não tem teste.
+ */
+function syncLabelingTest(isBlocked) {
+    const yes = labelingTestSelect.querySelector('option[value="1"]');
+    yes.disabled = isBlocked;
+    labelingTestNotice.hidden = !isBlocked;
+    if (isBlocked && yes.selected) {
+        labelingTestSelect.value = "0";
+        isTestSuspended = true;
+    } else if (!isBlocked && isTestSuspended) {
+        labelingTestSelect.value = "1";
+        isTestSuspended = false;
+    }
+}
+
+/**
+ * Oferece as etiquetas do grupo: as deste evento e as que aguardam um. As proibidas são do grupo:
+ * só o evento fora de um as cadastra.
+ * @param {string} groupId Grupo escolhido, ou vazio.
+ * @param {boolean} inGroup Se o evento faz parte de um grupo.
+ */
+function syncGroupBatches(groupId, inGroup) {
+    labelRangesBox.setScopes(inGroup ? ["event"] : ["event", "forbidden"]);
+    groupBatches.hidden = !groupId;
+    groupBatchesError.textContent = "";
+    let count = 0;
+    for (const item of groupBatches.querySelectorAll("li[data-grupo]")) {
+        item.hidden = item.dataset.grupo !== groupId;
+        const input = item.querySelector('input[type="checkbox"]');
+        // A já usada em testes fica à mostra, sem poder ser desmarcada.
+        input.disabled = item.hidden || "usada" in input.dataset;
+        if (!item.hidden) count += 1;
+    }
+    document.getElementById("etiquetas-grupo-vazia").hidden = count > 0;
+    document.getElementById("etiquetas-grupo-dica").hidden = count === 0;
+}
+
+/**
+ * Lê uma etiqueta do grupo no formato das faixas (LabelFields.readRanges).
+ * @param {HTMLInputElement} input Caixa de seleção do lote.
+ * @returns {object} Faixa, como ficará depois de ligada ao evento.
+ */
+function readBatch(input) {
+    const { prefixo: code, primeira: first, ultima: last } = input.dataset;
+    return { scope: "event", event: "", code, first, last };
+}
+
+/** @returns {HTMLInputElement[]} Etiquetas oferecidas do grupo escolhido. */
+function offeredBatches() {
+    return [...groupBatches.querySelectorAll('li:not([hidden]) input[type="checkbox"]')];
+}
+
+/** @returns {HTMLInputElement[]} Etiquetas do grupo marcadas para o evento. */
+function checkedBatches() {
+    return offeredBatches().filter((input) => input.checked);
+}
+
+/**
+ * Desmarca a etiqueta do grupo que repete números de outra do evento.
+ * @param {Event} event Mudança em uma das caixas de seleção.
+ */
+function checkGroupBatch({ target }) {
+    groupBatchesError.textContent = "";
+    if (!target.checked) return;
+    const batch = readBatch(target);
+    const others = checkedBatches().filter((input) => input !== target).map(readBatch);
+    const conflict = [...others, ...window.LabelFields.readRanges(labelRangesBox)]
+        .find((other) => window.LabelFields.conflicts(batch, other));
+    if (!conflict) return;
+    target.checked = false;
+    groupBatchesError.textContent =
+        `${window.LabelFields.describe(batch)} repete números de ${window.LabelFields.describe(conflict)}, já escolhida neste evento.`;
+}
+
+/**
+ * Recusa a faixa digitada que já está no grupo, escolhida ou à espera de um evento.
+ * @param {object} range Faixa digitada.
+ * @returns {string|null} Mensagem, ou null se ela pode entrar.
+ */
+function findGroupConflict(range) {
+    const { conflicts, describe } = window.LabelFields;
+    const chosen = checkedBatches().map(readBatch).find((batch) => conflicts(range, batch));
+    if (chosen) return `Há números repetidos em ${describe(chosen)}, já escolhida do grupo.`;
+    // Sem marcar, só o mesmo prefixo impede: sedes diferentes podem repetir números.
+    const waiting = offeredBatches()
+        .map((input) => ({ ...readBatch(input), scope: "waiting" }))
+        .find((batch) => conflicts(range, batch));
+    return waiting ? `${describe(waiting)} já está no grupo: marque-a na lista acima em vez de digitá-la.` : null;
 }
 
 // =============================================================================
@@ -857,8 +967,14 @@ function toggleEventGroup() {
 // =============================================================================
 
 // O seletor de grupo é inicializado antes da equipe.
-inGroupSelect.addEventListener("change", toggleEventGroup);
-toggleEventGroup();
+inGroupSelect.addEventListener("change", syncEventGroup);
+eventGroupSelect.addEventListener("change", syncEventGroup);
+labelingTestSelect.addEventListener("change", () => { isTestSuspended = false; });
+if (labelBlock) {
+    groupBatches.addEventListener("change", checkGroupBatch);
+    labelRangesBox.findConflict = findGroupConflict;
+}
+syncEventGroup();
 
 // Município: limpa enquanto o usuário digita e consulta quando ele conclui a edição.
 for (const input of [latitudeInput, longitudeInput]) {

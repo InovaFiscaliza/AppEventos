@@ -1,22 +1,32 @@
-"""Monta os lotes informados nos cadastros de evento e de grupo."""
+"""Monta os lotes a partir das faixas informadas nos formulários."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import replace
 
 from src.modules.arts.label_identity import LabelIdentity
-from src.modules.arts.models import ArtError
+from src.modules.arts.models import ArtError, LabelArt
 from src.modules.tagging.label_ranges import LabelRanges
 from src.modules.tagging.models import (
     BATCH_SCOPES,
-    GroupLabelFieldsData,
     LabelBatch,
     LabelFieldsData,
+    LabelRangesData,
     TaggingError,
 )
 
+# Lote de sede do grupo cujo evento ainda não foi cadastrado.
+_WAITING = "waiting"
+# Aparência de cada escopo: os campos <prefixo>_identity e <prefixo>_image.
+_ART_PREFIXES = {
+    "event": "label",
+    "all": "label",
+    _WAITING: "local",
+    "forbidden": "forbidden",
+}
+
 
 class LabelBatchBuilder:
-    """Junta as faixas e a aparência das etiquetas nos lotes a gravar.
+    """Valida as faixas de um formulário e monta um lote para cada uma.
 
     Args:
         None.
@@ -27,99 +37,93 @@ class LabelBatchBuilder:
 
     @staticmethod
     def build(
+        data: LabelRangesData,
+        group_id: int | None,
+        scopes: Collection[str],
+    ) -> list[LabelBatch]:
+        """Valida as faixas e monta os lotes, na ordem do formulário.
+
+        A sobreposição com os lotes já gravados é conferida na gravação.
+
+        Args:
+            data (LabelRangesData): Valores recebidos do formulário.
+            group_id (int | None): Grupo dono da numeração, se houver.
+            scopes (Collection[str]): Chaves de BATCH_SCOPES aceitas no formulário.
+
+        Returns:
+            list[LabelBatch]: Um lote por faixa, ainda sem evento. Vazia sem faixas.
+
+        Raises:
+            TaggingError: Se uma faixa ou o lugar em que ela vale for inválido,
+                ou se duas repetirem números onde se confundiriam.
+        """
+        ranges = LabelRanges.parse(
+            data.label_acronyms, data.label_initial_numbers, data.label_final_numbers
+        )
+        if len(data.label_scopes) != len(ranges) or not set(data.label_scopes) <= set(
+            scopes
+        ):
+            raise TaggingError("Informe onde cada faixa de etiquetas vale.")
+        items = list(zip(data.label_scopes, ranges, strict=True))
+        seats = [item for scope, item in items if scope == _WAITING]
+        if any(item.code is None for item in seats):
+            raise TaggingError(
+                "Informe o prefixo da sede em cada faixa permitida em um local."
+            )
+        # Sedes diferentes podem repetir números; as outras faixas, não.
+        shared = [item for scope, item in items if scope != _WAITING]
+        LabelRanges.check_disjoint(shared)
+        for item in seats:
+            LabelRanges.check_disjoint([*shared, item])
+        return [
+            LabelBatch(
+                event_group_id=group_id,
+                event_id=None,
+                permission_code=BATCH_SCOPES[scope],
+                initial_number=item.first,
+                final_number=item.last,
+                acronym=item.code,
+            )
+            for scope, item in items
+        ]
+
+    @staticmethod
+    def build_with_art(
         data: LabelFieldsData,
         images: Mapping[str, bytes],
         group_id: int | None,
-        scope: str,
-        *,
-        has_forbidden: bool = True,
+        scopes: Collection[str],
     ) -> list[LabelBatch]:
-        """Valida os campos de etiquetas e monta um lote por faixa.
-
-        As faixas são opcionais e podem ser completadas na página do evento.
+        """Monta os lotes de um evento ou de um grupo novo, com a aparência escolhida.
 
         Args:
             data (LabelFieldsData): Valores recebidos do formulário.
             images (Mapping[str, bytes]): Arquivos enviados, pelas chaves
                 `label_image`, `local_image` e `forbidden_image`.
             group_id (int | None): Grupo do evento, se houver.
-            scope (str): Onde valem as etiquetas permitidas; chave de BATCH_SCOPES.
-            has_forbidden (bool): Se as de uso não permitido são aceitas.
-
-        Com GroupLabelFieldsData, monta também os lotes locais, que aguardam o
-        evento da sede do prefixo.
+            scopes (Collection[str]): Chaves de BATCH_SCOPES aceitas no formulário.
 
         Returns:
-            list[LabelBatch]: Lotes ainda sem o evento ou o grupo novo. Os de uma
+            list[LabelBatch]: Lotes ainda sem o evento e sem o grupo novo. Os de uma
                 mesma aparência têm o mesmo objeto em `art`.
 
         Raises:
             TaggingError: Se uma faixa ou a aparência for inválida.
         """
-        blocks = [
-            (
-                LabelBatch(group_id, None, BATCH_SCOPES[scope], 0, 0),
-                LabelRanges.parse(
-                    data.label_acronyms,
-                    data.label_initial_numbers,
-                    data.label_final_numbers,
-                ),
-                data.label_identity,
-                images.get("label_image", b""),
-            )
-        ]
-        if has_forbidden:
-            blocks.append(
-                (
-                    LabelBatch(group_id, None, BATCH_SCOPES["forbidden"], 0, 0),
-                    LabelRanges.parse(
-                        data.forbidden_acronyms,
-                        data.forbidden_initial_numbers,
-                        data.forbidden_final_numbers,
-                    ),
-                    data.forbidden_identity,
-                    images.get("forbidden_image", b""),
-                )
-            )
-        shared = [item for _, ranges, *_ in blocks for item in ranges]
-        LabelRanges.check_disjoint(shared)
-        if isinstance(data, GroupLabelFieldsData):
-            local = LabelRanges.parse(
-                data.local_acronyms,
-                data.local_initial_numbers,
-                data.local_final_numbers,
-            )
-            if any(item.code is None for item in local):
-                raise TaggingError("Informe o prefixo da sede em cada faixa local.")
-            # Sedes diferentes podem repetir números; as faixas gerais, não.
-            for item in local:
-                LabelRanges.check_disjoint([*shared, item])
-            blocks.append(
-                (
-                    LabelBatch(group_id, None, BATCH_SCOPES["waiting"], 0, 0),
-                    local,
-                    data.local_identity,
-                    images.get("local_image", b""),
-                )
-            )
-        batches = []
-        for model, ranges, identity, image in blocks:
+        batches = LabelBatchBuilder.build(data, group_id, scopes)
+        prefixes = [_ART_PREFIXES[scope] for scope in data.label_scopes]
+        arts: dict[str, LabelArt | None] = {}
+        for prefix in dict.fromkeys(_ART_PREFIXES[scope] for scope in scopes):
             try:
-                art = LabelIdentity.parse(identity).build_art(image)
+                identity = LabelIdentity.parse(getattr(data, f"{prefix}_identity"))
+                arts[prefix] = identity.build_art(images.get(f"{prefix}_image", b""))
             except ArtError as error:
                 raise TaggingError(str(error)) from error
-            if art is not None and not ranges:
+            if arts[prefix] is not None and prefix not in prefixes:
                 raise TaggingError(
                     "Adicione ao menos uma faixa para usar a etiqueta escolhida."
                 )
-            batches += [
-                replace(
-                    model,
-                    initial_number=item.first,
-                    final_number=item.last,
-                    acronym=item.code,
-                    art=art,
-                )
-                for item in ranges
-            ]
-        return batches
+        return [
+            replace(batch, art=arts[prefix])
+            for batch, prefix in zip(batches, prefixes, strict=True)
+        ]

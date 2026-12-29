@@ -17,14 +17,14 @@
     {# As linhas de painéis (teste-linha) ficam lado a lado e, sem espaço, empilham na ordem. #}
     {% block fields %}{% endblock %}
 
-    {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
-    {% if not is_saved %}
+    {% if not read_only %}
     <div class="acoes-pagina acoes">
-        <a class="btn btn-secondary" href="{{ url_for('registration') }}">Cancelar</a>
-        <button type="submit" class="btn btn-primary">Salvar {{ page.singular }}</button>
+        <a class="btn btn-secondary" href="{{ url_for(page.routes.detail, **{page.id_name: record_id}) if is_saved else url_for('registration') }}">Cancelar</a>
+        <button type="submit" class="btn btn-primary">{{ "Salvar alterações" if is_saved else "Salvar " ~ page.singular }}</button>
     </div>
     {% endif %}
 </form>
-<script src="{{ url_for('common_static', path='js/record-form-6.js') }}" defer></script>
+<script src="{{ url_for('layout_static', path='js/editable-list-1.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/record-form-11.js') }}" defer></script>
 {# O JS próprio do módulo, depois do comum. #}
 {% block scripts %}{% endblock %}

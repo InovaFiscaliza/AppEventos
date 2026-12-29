@@ -18,7 +18,6 @@ from src.modules.events.models import (
 )
 from src.modules.tagging.label_batch_builder import LabelBatchBuilder
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
-from src.modules.tagging.label_batch_registration import LabelBatchRegistration
 from src.modules.tagging.label_ranges import LabelRanges
 from src.modules.tagging.models import (
     SINGLE_PLACE,
@@ -30,8 +29,9 @@ from src.modules.tagging.models import (
 
 logger = logging.getLogger(__name__)
 _CHANGED_GROUP = "O grupo mudou enquanto a página estava aberta. Abra-o de novo."
-# Escopo do Novo lote regional: vale num evento do grupo, ou aguarda o cadastro dele.
-_REGIONAL = "regional"
+# Onde valem as etiquetas de um grupo: em todos os eventos, em nenhum ou na sede
+# do prefixo, que pode aguardar o cadastro do evento dela.
+_SCOPES = ("all", "waiting", "forbidden")
 
 
 class EventGroupRegistration:
@@ -67,7 +67,7 @@ class EventGroupRegistration:
         has_labeling_test = self._validate_labeling_test(data.has_labeling_test)
         try:
             batches = (
-                LabelBatchBuilder.build(data, images, None, "all")
+                LabelBatchBuilder.build_with_art(data, images, None, _SCOPES)
                 if has_labeling_test
                 else []
             )
@@ -109,7 +109,7 @@ class EventGroupRegistration:
 
         Raises:
             EventError: Se um campo for inválido, o nome for de outro
-                grupo, uma faixa se sobrepuser a outra ou deixar de fora
+                grupo, o teste for retirado com eventos que o têm, uma faixa se sobrepuser a outra ou deixar de fora
                 etiquetas usadas, o grupo ou um lote tiver mudado, ou se o
                 banco falhar (`unavailable`).
         """
@@ -127,6 +127,13 @@ class EventGroupRegistration:
                 # O mesmo grupo pode só trocar maiúsculas e minúsculas.
                 if existing is not None and existing.id != group_id:
                     raise EventError(self._describe_duplicate(existing.name))
+                if not group.has_labeling_test and (
+                    tested := handler.list_tested_events(group_id)
+                ):
+                    raise EventError(
+                        "O grupo não pode ficar sem teste de etiquetagem enquanto "
+                        f"houver evento dele com teste: {', '.join(tested)}."
+                    )
                 changes = self._validate_batch_changes(
                     group_id,
                     data,
@@ -211,20 +218,16 @@ class EventGroupRegistration:
             )
             if changed != batch:
                 updated.append(changed)
-        added = (
-            EventGroupRegistration._validate_new_batches(group_id, data, event_ids)
-            if data.label_initial_numbers
-            else []
-        )
+        added = EventGroupRegistration._validate_new_batches(group_id, data, event_ids)
         return LabelBatchChanges(updated, sorted(deleted), added)
 
     @staticmethod
     def _validate_new_batches(
         group_id: int, data: EventGroupEditData, event_ids: set[int]
     ) -> list[LabelBatch]:
-        """Monta os lotes do Novo lote; o regional vale num evento do grupo.
+        """Monta os lotes das faixas novas; as de um local valem num evento do grupo.
 
-        O lote regional sem evento fica aguardando o cadastro dele. A
+        A faixa de um local sem evento fica aguardando o cadastro dele. A
         sobreposição com os outros lotes do grupo é conferida na gravação.
 
         Args:
@@ -233,20 +236,25 @@ class EventGroupRegistration:
             event_ids (set[int]): Eventos ativos do grupo.
 
         Returns:
-            list[LabelBatch]: Um lote por faixa.
+            list[LabelBatch]: Um lote por faixa. Vazia sem faixas novas.
 
         Raises:
             TaggingError: Se um campo for inválido ou o evento não for do grupo.
         """
-        if data.scope != _REGIONAL:
-            return LabelBatchRegistration().validate(data, None, group_id)
-        event_id = int(data.seat_event_id) if data.seat_event_id.isdigit() else None
-        if data.seat_event_id and event_id not in event_ids:
-            raise TaggingError("Escolha um evento ativo do grupo para o lote regional.")
-        scope = "event" if event_id else "waiting"
-        return LabelBatchRegistration().validate(
-            data.model_copy(update={"scope": scope}), event_id, group_id
-        )
+        batches = LabelBatchBuilder.build(data, group_id, _SCOPES)
+        if len(data.label_event_ids) != len(batches):
+            raise TaggingError("As faixas de etiquetas chegaram incompletas.")
+        added = []
+        for batch, event in zip(batches, data.label_event_ids, strict=True):
+            if event and batch.is_waiting:
+                event_id = int(event) if event.isdigit() else None
+                if event_id not in event_ids:
+                    raise TaggingError(
+                        f"Escolha um evento ativo do grupo para a faixa {batch.title}."
+                    )
+                batch = replace(batch, event_id=event_id)
+            added.append(batch)
+        return added
 
     @staticmethod
     def _validate_labeling_test(flag: str) -> bool:

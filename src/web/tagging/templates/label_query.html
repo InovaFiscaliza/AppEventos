@@ -6,7 +6,7 @@
 
 {% block styles %}
 {{ super() }}
-<link rel="stylesheet" href="{{ url_for('tagging_static', path='css/label-query-2.css') }}">
+<link rel="stylesheet" href="{{ url_for('tagging_static', path='css/label-query-6.css') }}">
 {% endblock %}
 
 {% macro number_with_prefix(match) %}{{ match.batch.acronym ~ " " if match.batch.acronym else "" }}{{ match.number }}{% endmacro %}
@@ -65,7 +65,7 @@
 <div class="acoes"><a class="btn btn-secondary" href="{{ url_for('query_tagging_detail', test_id=equipment.test_id) }}">Ver o teste completo</a></div>
 {% elif equipment.event_name %}
 {# O detalhe só abre no evento dele: o botão troca o evento escolhido e segue para o teste. #}
-<form method="post" action="{{ url_for('select_context') }}" class="acoes">
+<form method="post" data-carregando="Carregando" action="{{ url_for('select_context') }}" class="acoes">
     <input type="hidden" name="event_id" value="{{ equipment.event_id }}">
     <input type="hidden" name="test_id" value="{{ equipment.test_id }}">
     <button type="submit" class="btn btn-secondary">Ver o teste em {{ equipment.event_name }}</button>
@@ -85,8 +85,7 @@
 <div class="etiqueta-pagina">
 <section class="wf-panel etiqueta-busca" aria-labelledby="busca-etiqueta-titulo">
     <h2 id="busca-etiqueta-titulo" class="consulta-titulo">De qual equipamento é esta etiqueta?</h2>
-    {# No celular, a resposta fica abaixo da busca: #resultado rola a página até ela. #}
-    <form method="get" action="{{ url_for('query_label') }}#resultado">
+    <form method="get" action="{{ url_for('query_label') }}">
         <div class="form-field">
             <label for="numero-etiqueta">Número da etiqueta</label>
             <input id="numero-etiqueta" name="number" class="form-control" type="text" inputmode="numeric" maxlength="60"
@@ -105,13 +104,14 @@
             </div>
         </div>
         {% endif %}
-        <div class="acoes"><button type="submit" class="btn btn-primary">Consultar</button></div>
+        <div class="acoes"><button type="submit" class="btn btn-primary icone-pesquisar">Pesquisar</button></div>
     </form>
     {% if error %}<p class="form-erro" role="alert">{{ error }}</p>{% endif %}
 </section>
 
 {% if matches is defined %}
-<div id="resultado" role="status" class="etiqueta-resultados">
+{# No celular, a resposta fica abaixo da busca: o foco leva a página até ela. #}
+<div class="etiqueta-resultados" role="status" tabindex="-1" autofocus>
     {% if not matches %}
     <section class="wf-panel etiqueta-resultado">
         <div class="etiqueta-resposta etiqueta-erro">
@@ -147,7 +147,7 @@
                 <strong>{{ batch.acronym or "Sem prefixo" }}</strong>
                 {% for item in model %}<span>{{ item.range_text }}</span>{% endfor %}
                 <small>
-                    {%- if batch.permission_code == "NAO_PERMITIDO" %}Uso não permitido
+                    {%- if batch.permission_code == "NAO_PERMITIDO" %}Proibido
                     {%- elif batch.event_id %}Só neste evento
                     {%- else %}Vale em todo o grupo{% endif -%}
                 </small>

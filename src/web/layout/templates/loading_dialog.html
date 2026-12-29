@@ -1,0 +1,12 @@
+{# Carregamento de qualquer envio de formulário. app-<n>.js o abre até a página seguinte #}
+{# chegar e escolhe o texto. No formulário: data-carregando troca o título, data-carregando-texto #}
+{# explica o que está sendo feito, e data-carregando-cancela oferece Cancelar (nada é gravado). #}
+<dialog id="carregando" class="wf-panel aviso aviso-carregando" tabindex="-1"
+        aria-labelledby="carregando-titulo" aria-describedby="carregando-texto">
+    <span class="aviso-icone" aria-hidden="true"></span>
+    <h2 id="carregando-titulo">Carregando</h2>
+    <p id="carregando-texto" role="status">Aguarde um instante…</p>
+    <div class="acoes" hidden>
+        <button type="button" id="carregando-cancelar" class="btn btn-secondary">Cancelar</button>
+    </div>
+</dialog>

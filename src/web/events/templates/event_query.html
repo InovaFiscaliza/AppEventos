@@ -10,12 +10,12 @@
         {# Pesquisa única para as duas seções. Limpar fica à esquerda da lupa, que assim não muda de lugar. #}
         <div class="consulta-ferramentas">
             {% if filters.is_applied %}
-            <a class="consulta-icone consulta-limpar" href="{{ url_for('query_event_list') }}"
+            <a class="botao-icone icone-limpar" href="{{ url_for('query_event_list') }}"
                aria-label="Limpar filtros" data-dica="Limpar filtros"></a>
             {% endif %}
-            {# <details> abre o painel sem JS; app.js o fecha com Esc ou clique fora (data-fecha-fora). #}
+            {# <details> abre o painel sem JS; app-<n>.js o fecha com Esc ou clique fora (data-fecha-fora). #}
             <details class="consulta-busca" data-fecha-fora{% if filter_error %} open{% endif %}>
-                <summary class="consulta-icone consulta-pesquisar{% if filters.is_applied %} consulta-icone-ativo{% endif %}"
+                <summary class="botao-icone icone-pesquisar{% if filters.is_applied %} botao-icone-ativo{% endif %}"
                          aria-label="Pesquisar eventos" data-dica="Pesquisar eventos"></summary>
                 {# GET: os filtros ficam na URL. #}
                 <form class="wf-panel consulta-busca-painel" method="get" action="{{ url_for('query_event_list') }}"
@@ -73,7 +73,7 @@
                     </div>
                     {% if filter_error %}<p class="form-erro" role="alert">{{ filter_error }}</p>{% endif %}
                     <div class="acoes consulta-busca-acoes">
-                        <button type="submit" class="btn btn-primary">Pesquisar</button>
+                        <button type="submit" class="btn btn-primary icone-pesquisar">Pesquisar</button>
                     </div>
                 </form>
             </details>

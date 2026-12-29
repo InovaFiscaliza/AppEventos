@@ -1,0 +1,437 @@
+/* Telas de UTE: o que não é comum a outras telas (prefixo ute-). Cartões e
+   selos vêm de query-<n>.css; painéis de formulário, de forms-<n>.css. */
+
+/* ===== Painéis ===== */
+
+.ute-painel,
+.ute-leitura,
+.ute-conferencia {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+    padding: 1.25rem;
+}
+
+.ute-painel > *,
+.ute-leitura > *,
+.ute-conferencia > * {
+    margin: 0;
+}
+
+/* ===== Conferência da leitura ===== */
+
+.ute-conferencia {
+    border-inline-start: 4px solid var(--wf-accent);
+}
+
+.ute-avisos {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0;
+    list-style: none;
+}
+
+.ute-avisos > li {
+    padding-inline-start: 0.75rem;
+    border-inline-start: 4px solid var(--color-warning);
+}
+
+/* ===== Estações do formulário ===== */
+
+.ute-estacoes {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* O remover fica ao lado do título do cartão, também com ele fechado. */
+.ute-estacao {
+    position: relative;
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+}
+
+.ute-estacao > .teste-remover {
+    position: absolute;
+    inset: 0 0 auto auto;
+    width: 44px;
+    height: 44px;
+    color: var(--wf-accent);
+    font-size: var(--fonte-titulo);
+}
+
+.ute-estacao summary {
+    min-height: 44px;
+    padding: 12px 3rem 12px 0.875rem;
+    box-sizing: border-box;
+    color: var(--azul);
+    font-size: var(--fonte-base);
+    line-height: 20px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.ute-estacao summary > span {
+    margin-inline-start: 0.5rem;
+    color: var(--wf-text-muted);
+}
+
+/* Dados da estação em cima e, abaixo, as frequências, na largura toda como as
+   emissões de RF dos outros registros. */
+.ute-estacao-corpo {
+    display: grid;
+    gap: 1.25rem;
+    padding: 0.25rem 0.875rem 0.875rem;
+}
+
+.ute-estacao-corpo > * {
+    min-width: 0;
+}
+
+/* Celular: latitude e longitude lado a lado; os demais ocupam a linha. */
+.ute-estacao-dados {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+.ute-estacao-dados > .form-field {
+    margin: 0;
+}
+
+.ute-estacao-subtitulo {
+    margin: 0 0 0.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--wf-border);
+    color: var(--azul);
+    font-size: var(--fonte-base);
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.ute-frequencia-linha {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 600px) {
+    .ute-estacao-dados > .form-field:nth-child(-n + 2) {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (min-width: 601px) {
+    .ute-frequencia-linha {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    }
+
+    .ute-frequencia-linha > .teste-emissao-botao {
+        grid-column: auto;
+    }
+}
+
+/* Com espaço, número, local, ponto e município cabem numa linha. */
+@media (min-width: 1100px) {
+    .ute-estacao-dados {
+        grid-template-columns: 12rem minmax(0, 2fr) repeat(2, minmax(0, 1fr)) minmax(0, 1.75fr);
+    }
+
+    .ute-estacao-dados > .form-field {
+        grid-column: auto;
+    }
+}
+
+/* Uma estação pode ter dezenas de frequências: a tabela rola dentro do cartão. */
+.ute-frequencias-rolagem {
+    max-block-size: 20rem;
+    overflow: auto;
+}
+
+.ute-estacoes + .teste-erro:not(:empty) {
+    margin-top: 0.75rem;
+}
+
+.teste-form .ute-estacoes ~ .teste-linha-direita {
+    margin-top: 0.75rem;
+}
+
+/* ===== Consulta ===== */
+
+/* Resultado da pesquisa, acima dos cartões. */
+.consulta-filtros-ativos + .ute-painel {
+    margin-bottom: 1rem;
+}
+
+.ute-sinal::before { content: var(--icone-sinal); }
+
+.ute-dados {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+    gap: 1rem;
+}
+
+.ute-dados dt {
+    color: var(--wf-text-muted);
+    font-size: var(--fonte-pequena);
+    font-weight: 600;
+}
+
+.ute-dados dd {
+    margin: 0.125rem 0 0;
+    overflow-wrap: anywhere;
+}
+
+.ute-registros {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+}
+
+/* Mantém as quebras de linha digitadas. */
+.ute-texto {
+    white-space: pre-line;
+}
+
+/* Estações em sanfona: uma linha por estação, e as frequências abrem abaixo dela. */
+.ute-sanfona {
+    border: 1px solid var(--wf-border);
+    border-radius: var(--raio);
+    font-size: var(--fonte-base);
+    font-variant-numeric: tabular-nums;
+    overflow: clip;
+}
+
+.ute-sanfona > details + details {
+    border-top: 1px solid var(--wf-border);
+}
+
+.ute-sanfona summary {
+    position: relative;
+    display: grid;
+    grid-template-columns: 9rem 10rem minmax(0, 1fr);
+    gap: 0.125rem 1rem;
+    align-items: center;
+    min-height: 48px;
+    box-sizing: border-box;
+    padding: 0.5rem 3rem 0.5rem 1rem;
+    color: var(--wf-text-muted);
+    list-style: none;
+    cursor: pointer;
+    /* O cabeçalho fixo não cobre a linha ao rolar até ela. */
+    scroll-margin-top: 8rem;
+}
+
+.ute-sanfona summary::-webkit-details-marker {
+    display: none;
+}
+
+.ute-sanfona summary::after {
+    content: var(--icone-avancar);
+    position: absolute;
+    right: 1.25rem;
+    color: var(--wf-accent);
+    font: var(--fonte-pequena)/1 FontAwesome;
+}
+
+.ute-sanfona details[open] > summary::after {
+    transform: rotate(90deg);
+}
+
+.ute-sanfona summary:hover {
+    background: var(--wf-surface-soft);
+}
+
+.ute-sanfona details[open] > summary {
+    background: var(--fundo-destaque);
+}
+
+.ute-sanfona summary:focus-visible {
+    outline: 2px solid var(--wf-accent);
+    outline-offset: -2px;
+}
+
+.ute-sanfona summary > strong {
+    color: var(--wf-accent);
+}
+
+.ute-sanfona summary > small {
+    grid-column: 1 / -1;
+    font-size: var(--fonte-pequena);
+}
+
+.ute-frequencias {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(34rem, 1fr));
+    gap: 1rem 3rem;
+    align-items: start;
+    padding: 0.75rem 1rem 1rem;
+}
+
+.ute-frequencias > table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+/* Números à direita, com as vírgulas alinhadas, e o título em cima deles. */
+.ute-frequencias :is(th, td) {
+    padding: 0.5rem 0 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--wf-border);
+    text-align: right;
+    vertical-align: top;
+}
+
+.ute-frequencias :is(th, td):first-child {
+    width: 30%;
+    padding-left: 0;
+}
+
+.ute-frequencias th:last-child {
+    width: 44%;
+}
+
+.ute-frequencias th {
+    color: var(--azul);
+    font-weight: 600;
+    vertical-align: bottom;
+}
+
+/* Sem espaço para duas colunas, elas viram uma lista só, com um cabeçalho. */
+@media (max-width: 940px) {
+    .ute-frequencias {
+        display: block;
+    }
+
+    .ute-frequencias > table + table > thead {
+        visibility: collapse;
+    }
+}
+
+/* Celular: a faixa da estação abaixo do nome, e a quantidade à direita. */
+@media (max-width: 600px) {
+    .ute-sanfona summary {
+        grid-template-columns: minmax(0, 1fr) auto;
+        padding-block: 0.75rem;
+    }
+
+    .ute-sanfona summary > span:last-of-type {
+        grid-column: 1 / -1;
+    }
+
+    .ute-frequencias :is(th, td) {
+        padding-left: 0.375rem;
+    }
+
+    .ute-frequencias :is(th, td):first-child {
+        width: 28%;
+    }
+
+    .ute-frequencias th:last-child {
+        width: 48%;
+    }
+}
+
+@media (max-width: 380px) {
+    .ute-frequencias {
+        font-size: var(--fonte-pequena);
+    }
+}
+
+.ute-local {
+    margin: 0;
+    color: var(--wf-text-muted);
+    font-size: var(--fonte-base);
+}
+
+/* ===== Tabelas ===== */
+
+/* A moldura arredondada pede bordas separadas (collapse ignora o raio). */
+.ute-tabela {
+    width: 100%;
+    border: 1px solid var(--wf-border);
+    border-radius: var(--raio);
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--fonte-base);
+    overflow: hidden;
+}
+
+.ute-tabela th,
+.ute-tabela td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--wf-border);
+    text-align: left;
+    vertical-align: top;
+}
+
+.ute-tabela > tbody > tr:last-child > td {
+    border-bottom: 0;
+}
+
+.ute-tabela th {
+    background: var(--wf-surface-soft);
+    color: var(--azul);
+    font-weight: 600;
+}
+
+/* No celular, cada linha vira um bloco, com o nome da coluna ao lado do valor. */
+@media (max-width: 999px) {
+    .ute-tabela-empilhada thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .ute-tabela-empilhada,
+    .ute-tabela-empilhada tbody,
+    .ute-tabela-empilhada tr {
+        display: block;
+    }
+
+    .ute-tabela-empilhada td {
+        display: grid;
+        grid-template-columns: 10rem minmax(0, 1fr);
+        gap: 0 0.75rem;
+        padding: 0.375rem 0;
+        overflow-wrap: anywhere;
+    }
+
+    .ute-tabela-empilhada td > * {
+        grid-column: 2;
+    }
+
+    .ute-tabela-empilhada td::before {
+        color: var(--wf-text-muted);
+        font-weight: 600;
+        content: attr(data-rotulo);
+    }
+
+    .ute-tabela-empilhada {
+        border: 0;
+        border-radius: 0;
+    }
+
+    .ute-tabela-empilhada > tbody > tr > td:not(:last-child) {
+        border-bottom: 1px solid var(--wf-border);
+    }
+
+    .ute-tabela-empilhada tr + tr {
+        margin-top: 1rem;
+        border-top: 2px solid var(--wf-accent);
+    }
+}
+
+/* A UTE indicada no registro não autoriza alguma frequência medida. */
+.ute-divergencia {
+    padding-inline-start: 0.75rem;
+    border-inline-start: 4px solid var(--color-warning);
+}
+
+.ute-ressalva {
+    display: block;
+    color: var(--color-warning);
+}

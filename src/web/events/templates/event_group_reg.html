@@ -2,7 +2,7 @@
 
 {# Formulário de um novo grupo de eventos. Recebe form (EventGroupFormData) e error. #}
 {% block event_content %}
-{% from "events/label_fields.html" import label_blocks %}
+{% from "events/label_fields.html" import label_block %}
 <form method="post" enctype="multipart/form-data" class="form-registro" action="{{ url_for('save_event_group') }}">
     {% if error %}
     <p class="form-erro" role="alert" tabindex="-1" autofocus>{{ error }}</p>
@@ -24,17 +24,17 @@
                         <option value="1"{% if form.has_labeling_test == "1" %} selected{% endif %}>Sim</option>
                     </select>
                 </div>
-                <small id="teste-grupo-dica">Com Sim, o grupo pode ter etiquetas que valem em todos os eventos dele.</small>
+                <small id="teste-grupo-dica">Com Não, os eventos do grupo também ficam sem teste de etiquetagem.</small>
             </div>
         </div>
     </fieldset>
-    {{ label_blocks(form, url_for("preview_label"),
-                    "Valem em todos os eventos do grupo. As que valem em um evento só são informadas no cadastro dele.",
-                    has_local=true) }}
+    {{ label_block(form, (("all", "Permitido em todos"), ("waiting", "Permitido em um local"), ("forbidden", "Proibido")), url_for("preview_label"),
+                   "Permitido em todos vale em cada evento do grupo; Permitido em um local, só na sede do prefixo, como RIO ou SAL, e aguarda até ser escolhido no cadastro do evento dela; Proibido marca equipamento reprovado.") }}
     <div class="acoes-pagina acoes">
         <a class="btn btn-secondary" href="{{ url_for('registration_event') }}">Cancelar</a>
         <button type="submit" class="btn btn-primary">Salvar grupo</button>
     </div>
 </form>
-<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-7.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('layout_static', path='js/editable-list-1.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-10.js') }}"></script>
 {% endblock %}

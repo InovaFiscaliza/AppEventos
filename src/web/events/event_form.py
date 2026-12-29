@@ -14,28 +14,38 @@ from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import EventFormData
 from src.modules.fiscais.fiscal_handler import FiscalHandler
+from src.modules.tagging.label_batch_handler import LabelBatchHandler
 
 logger = logging.getLogger(__name__)
 
 
-def event_form_data() -> dict | None:
+def event_form_data(*, with_batches: bool = False) -> dict | None:
     """Coleta: lê do banco o que o formulário de evento exibe.
 
     Não decide o que fazer se o banco falhar: quem chama recebe None e
     escolhe a resposta.
 
     Args:
-        None.
+        with_batches (bool): Lê também as etiquetas dos grupos que aguardam um
+            evento, oferecidas a quem pode escolher as do evento.
 
     Returns:
-        dict | None: `fiscais` (para responsável e equipe) e `event_groups`
-            (grupos que o evento pode integrar); None se o banco falhar.
+        dict | None: `fiscais` (para responsável e equipe), `event_groups`
+            (grupos que o evento pode integrar) e `waiting_batches`; None se o
+            banco falhar.
     """
     try:
-        with closing(FiscalHandler()) as fiscais, closing(EventHandler()) as events:
+        with (
+            closing(FiscalHandler()) as fiscais,
+            closing(EventHandler()) as events,
+            closing(LabelBatchHandler()) as batches,
+        ):
             return {
                 "fiscais": fiscais.list_fiscais_for_event(),
                 "event_groups": events.list_event_groups(),
+                "waiting_batches": (
+                    batches.list_waiting_batches() if with_batches else []
+                ),
             }
     except Error:
         logger.exception("Falha ao carregar os dados do formulário de evento.")
@@ -52,8 +62,8 @@ def event_form_context(request: Request, form: dict | None) -> dict:
             formulário sem fiscais.
 
     Returns:
-        dict: `fiscais`, `event_groups`, `municipality_lookup_url` e
-            `action_lookup_url`.
+        dict: `fiscais`, `event_groups`, `waiting_batches`,
+            `municipality_lookup_url` e `action_lookup_url`.
     """
     # O navegador resolve o caminho relativo mesmo quando o proxy remove
     # o prefixo público antes de encaminhar a requisição ao FastAPI.
@@ -62,6 +72,7 @@ def event_form_context(request: Request, form: dict | None) -> dict:
     return {
         "fiscais": form["fiscais"] if form else [],
         "event_groups": form["event_groups"] if form else [],
+        "waiting_batches": form["waiting_batches"] if form else [],
         "municipality_lookup_url": relpath(
             url_path_for("lookup_municipality"), start=origin
         ),

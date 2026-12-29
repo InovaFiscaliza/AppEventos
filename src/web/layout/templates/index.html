@@ -7,7 +7,7 @@
 {% from "events/event_group_card.html" import event_group_card with context %}
 
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query.css') }}?v=19">
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query-5.css') }}">
 {% endblock %}
 
 {% block content %}
@@ -91,10 +91,10 @@
     {% if event_permissions is defined %}
     <nav class="inicio-atalhos" aria-label="Mais sobre os eventos">
         <a class="icone-pesquisar" href="{{ url_for('query_event_list') }}">Pesquisar eventos</a>
-        <a class="icone-grupo" href="{{ url_for('query_event_group') }}">Grupos de eventos</a>
+        <a class="icone-grupo-de-eventos" href="{{ url_for('query_event_group') }}">Grupos de eventos</a>
         {# O cadastro de evento só aparece aqui: exige o modo elevado. #}
         {% if event_permissions.can_create_event() %}
-        <a class="icone-novo" href="{{ url_for('registration_event') }}">Cadastrar evento ou grupo</a>
+        <a class="icone-adicionar" href="{{ url_for('registration_event') }}">Cadastrar evento ou grupo</a>
         {% endif %}
     </nav>
     {% endif %}

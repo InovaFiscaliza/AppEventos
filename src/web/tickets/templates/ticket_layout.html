@@ -1,13 +1,13 @@
 {# Moldura das telas de ticket. Quem estende define page_title e preenche ticket_content. #}
-{# A rota envia tickets_page, work_event, work_events, return_route e notice. #}
+{# is_new_ticket: a tela é a de abertura. A rota envia tickets_page, can_register, work_event, work_events, return_route e notice. #}
 {% extends "layout/base.html" %}
 
 {% block title %}{% if page_title %}{{ page_title }} - {% endif %}Tickets - AppEventos{% endblock %}
 
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-12.css') }}">
-<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query.css') }}?v=19">
-<link rel="stylesheet" href="{{ url_for('tickets_static', path='css/tickets-1.css') }}">
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-20.css') }}">
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query-5.css') }}">
+<link rel="stylesheet" href="{{ url_for('tickets_static', path='css/tickets-2.css') }}">
 {% endblock %}
 
 {% block content %}
@@ -25,6 +25,27 @@
         <span aria-current="page">Tickets</span>
         {% endif %}
     </nav>
+
+    {# Mesmo painel de opções do Cadastro e da Consulta: sem evento, a página só pede a escolha. #}
+    {% if work_event %}
+    <section class="modulo-tipos wf-panel" aria-labelledby="modulo-tipos-titulo">
+        <h1 id="modulo-tipos-titulo" class="wf-panel-title">Tickets do evento</h1>
+        <nav class="modulo-opcoes" aria-label="Opções de tickets">
+            <a class="modulo-opcao" href="{{ url_for('tickets') }}"{% if not is_new_ticket %} aria-current="page"{% endif %}>
+                <span class="icone icone-tickets" aria-hidden="true"></span>
+                Acompanhar tickets
+            </a>
+            {% if can_register %}
+            <a class="modulo-opcao" href="{{ url_for('new_ticket') }}"{% if is_new_ticket %} aria-current="page"{% endif %}>
+                <span class="icone icone-adicionar" aria-hidden="true"></span>
+                Abrir ticket
+            </a>
+            {% endif %}
+        </nav>
+    </section>
+    {% else %}
+    <h1 class="sr-only">Tickets</h1>
+    {% endif %}
 
     {% include "layout/work_event_picker.html" %}
     {% if work_event and form_unavailable %}

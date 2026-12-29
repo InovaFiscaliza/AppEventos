@@ -19,7 +19,7 @@ from src.web.common.record_form import TIMEZONE
 
 logger = logging.getLogger(__name__)
 
-# Classe CSS do selo de cada situação (as cores de query.css).
+# Classe CSS do selo de cada situação (as cores de query-<n>.css).
 _STATUS_CLASSES = {
     TICKET_PENDING: "previsto",
     TICKET_DONE_BY_FISCAL: "andamento",

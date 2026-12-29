@@ -23,7 +23,7 @@
     <p id="cadastro-evento-bloqueado">
         Há um evento de trabalho selecionado. Para cadastrar um novo evento ou grupo, deixe a seleção vazia.
     </p>
-    <form method="post" action="{{ url_for('select_context') }}" class="evento-trabalho-form">
+    <form method="post" data-carregando="Carregando" action="{{ url_for('select_context') }}" class="evento-trabalho-form acoes">
         <input type="hidden" name="event_id" value="">
         <input type="hidden" name="next_route" value="registration_event">
         <button type="submit" class="btn btn-primary">Limpar seleção e continuar</button>

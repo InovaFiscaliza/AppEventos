@@ -1,7 +1,10 @@
 {# Formulário de evento, compartilhado por events/event_reg.html e events/event_query_detail.html. #}
 {# Quem inclui define mode ("cadastro" ou "consulta"), form_action, failure_title, confirmation_title e confirmation_label. #}
-{% from "events/label_fields.html" import label_blocks %}
-<form id="formulario-evento" method="post"{% if mode == "cadastro" %} enctype="multipart/form-data"{% endif %} data-modo="{{ mode }}"
+{% from "events/label_fields.html" import label_block %}
+{% from "events/label_svg.html" import label_svg %}
+{# As etiquetas são escolhidas no cadastro e, na edição, por quem pode mudá-las. #}
+{% set edits_labels = mode == "cadastro" or (can_manage_batches and not read_only) %}
+<form id="formulario-evento" method="post"{% if edits_labels %} enctype="multipart/form-data"{% endif %} data-modo="{{ mode }}"
       {%- if event_id %} data-id-evento="{{ event_id }}"{% endif %}
       class="form-registro{% if read_only %} form-somente-leitura{% endif %}"
       action="{{ form_action }}">
@@ -14,7 +17,7 @@
             <legend>Dados do evento</legend>
             <div class="form-grade">
                 <div class="form-field">
-                    <label for="codigo-acao-evento">Código da ação de fiscalização</label>
+                    <label for="codigo-acao-evento">Código da ação</label>
                     {# data-estado é controlado por evento.js e define a cor e o ícone da verificação. #}
                     <div id="campo-acao-evento" class="form-campo-com-icone">
                         <input id="codigo-acao-evento" name="inspection_action_code" class="form-control" type="text"
@@ -71,11 +74,13 @@
                         <select class="form-control" id="event_group_id" name="event_group_id">
                             <option value="">Selecione o grupo</option>
                             {% for group in event_groups %}
-                            <option value="{{ group.id }}"
+                            <option value="{{ group.id }}" data-teste="{{ group.has_labeling_test | int }}"
                                     {%- if event_group_id == group.id | string %} selected{% endif %}>{{ group.name }}</option>
                             {% endfor %}
                         </select>
                     </div>
+                    {# event-form-11.js o mostra e trava em Não a resposta do teste. #}
+                    <small id="aviso-teste-grupo" role="status" hidden>Este grupo não tem teste de etiquetagem, por isso o evento também não tem.</small>
                     {% if not event_groups %}
                     <p class="equipe-status">Nenhum grupo cadastrado. Um administrador pode cadastrá-lo em Cadastro &gt; Evento &gt; Grupo de eventos.</p>
                     {% endif %}
@@ -190,11 +195,43 @@
                   rows="3">{{ notes or '' }}</textarea>
     </fieldset>
 
-    {# Só no cadastro: depois, os lotes são mantidos na página do evento, na Consulta. #}
     {# Fica abaixo da grade: antes da equipe, tiraria dela o lugar à direita. #}
-    {% if mode == "cadastro" %}
-    {{ label_blocks(label_data or {}, url_for("preview_label"),
-                    "Podem ficar em branco e ser informadas depois, na consulta do evento.") }}
+    {% if edits_labels %}
+    {% call label_block(label_data or {}, (("event", "Permitido neste evento"), ("forbidden", "Proibido")), url_for("preview_label"),
+                        "Podem ficar em branco e ser informadas depois, na edição do evento." if mode == "cadastro" else
+                        "O que mudar aqui só vale depois de Salvar alterações.") %}
+    {# Etiquetas do grupo: as já ligadas ao evento, marcadas, e as sem evento. Só as do grupo #}
+    {# escolhido ficam à mostra (event-form-11.js). own_batch_ids diz ao servidor quais eram do #}
+    {# evento: a desmarcada só é desligada dele. A usada em teste fica travada e não é enviada. #}
+    <section id="etiquetas-grupo-evento" class="etiquetas-grupo" hidden>
+        <h3 class="etiquetas-subtitulo">{{ "Etiquetas do grupo ainda sem evento" if mode == "cadastro" else "Etiquetas do grupo para este evento" }}</h3>
+        {% if label_batches is defined and label_batches is none %}
+        <p class="form-erro" role="alert">Não foi possível carregar as etiquetas já ligadas a este evento. Elas não serão alteradas.</p>
+        {% endif %}
+        <p id="etiquetas-grupo-dica">Marque as que serão usadas neste evento.
+            {%- if mode != "cadastro" %} Desmarcar não exclui: a etiqueta volta para o grupo, sem evento.{% endif %} As que valem em todo o grupo já valem aqui e não precisam ser marcadas.</p>
+        <p id="etiquetas-grupo-vazia" hidden>Nenhuma etiqueta deste grupo aguarda um evento.</p>
+        <p class="teste-erro" id="etiquetas-grupo-erro" role="alert"></p>
+        <ul class="etiquetas-grupo-lista">
+            {% for batch in (own_batches or []) + waiting_batches %}
+            <li data-grupo="{{ batch.event_group_id }}" hidden>
+                {% if batch.event_id and not batch.used %}<input type="hidden" name="own_batch_ids" value="{{ batch.id }}">{% endif %}
+                <label>
+                    <input type="checkbox" name="linked_batch_ids" value="{{ batch.id }}" disabled{% if batch.event_id %} data-do-evento{% endif %}{% if batch.used %} data-usada{% endif %} data-prefixo="{{ batch.acronym or '' }}"
+                           data-primeira="{{ batch.initial_number }}" data-ultima="{{ batch.final_number }}"
+                           {%- if batch.used or batch.id | string in (linked_batch_ids or []) %} checked{% endif %}>
+                    <span class="etiquetas-grupo-desenho" aria-hidden="true">
+                        {{ label_svg(batch.acronym, batch.color_code, "%05d" | format(batch.initial_number), false, batch.art,
+                                     url_for("label_art_image", art_id=batch.art.id) if batch.art else "") }}
+                    </span>
+                    <span><strong>{{ batch.acronym or "Sem prefixo" }}</strong> {{ batch.range_text }}
+                        {%- if batch.used %} <small>Já usada em testes: não pode ser desmarcada</small>{% endif %}</span>
+                </label>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endcall %}
     {% endif %}
 
     {# O cadastro termina com Cancelar e Salvar. Na consulta, eles ficam no fim da #}
@@ -212,7 +249,7 @@
 {% include "layout/notice_dialog.html" %}
 {% endif %}
 
-{# Aberto por event-form-8.js quando a ação verificada já pertence a outro evento ativo. #}
+{# Aberto por event-form-11.js quando a ação verificada já pertence a outro evento ativo. #}
 <dialog id="acao-cadastrada-evento" class="wf-panel aviso aviso-alerta"
         aria-labelledby="titulo-acao-cadastrada-evento" aria-describedby="texto-acao-cadastrada-evento">
     <form method="dialog">
@@ -224,20 +261,20 @@
         <span id="mensagem-acao-cadastrada-evento"></span>
         Deseja abrir a consulta desse evento?
     </p>
-    <form method="dialog" class="aviso-acoes">
+    <form method="dialog" class="acoes">
         <button class="btn btn-secondary">Voltar</button>
         <a id="consultar-acao-cadastrada-evento" class="btn btn-primary" href="" autofocus>Consultar evento</a>
     </form>
 </dialog>
 
-{# Aberto por event-form-8.js durante a consulta da ação: bloqueia o formulário até a resposta. #}
+{# Aberto por event-form-11.js durante a consulta da ação: bloqueia o formulário até a resposta. #}
 {# Esc ou Cancelar interrompem a consulta. #}
 <dialog id="carregando-acao-evento" class="wf-panel aviso aviso-carregando"
         aria-labelledby="titulo-carregando-acao-evento" aria-describedby="texto-carregando-acao-evento">
     <span class="aviso-icone" aria-hidden="true"></span>
     <h2 id="titulo-carregando-acao-evento">Consultando o eFiscaliza</h2>
     <p id="texto-carregando-acao-evento">Buscando a ação e a equipe das atividades de inspeção…</p>
-    <div class="aviso-acoes">
+    <div class="acoes">
         <button type="button" id="cancelar-consulta-acao-evento" class="btn btn-secondary" autofocus>Cancelar</button>
     </div>
 </dialog>
@@ -256,7 +293,7 @@
         <dt>Fiscal responsável</dt><dd id="resumo-responsavel-evento"></dd>
         <dt>Demais fiscais</dt><dd id="resumo-equipe-evento"></dd>
         <dt>Teste de etiquetagem</dt><dd id="resumo-teste-evento"></dd>
-        {% if mode == "cadastro" %}<dt>Etiquetas</dt><dd id="resumo-etiquetas-evento"></dd>{% endif %}
+        {% if edits_labels %}<dt>Etiquetas</dt><dd id="resumo-etiquetas-evento"></dd>{% endif %}
         <dt>Observações</dt><dd id="resumo-observacao-evento"></dd>
     </dl>
 
@@ -272,7 +309,8 @@
 
 {# Mapa (componente compartilhado) e comportamento do formulário. #}
 {% include "layout/map_picker.html" %}
-{% if mode == "cadastro" %}
-<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-7.js') }}"></script>
+{% if edits_labels %}
+<script data-cfasync="false" defer src="{{ url_for('layout_static', path='js/editable-list-1.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/label-fields-10.js') }}"></script>
 {% endif %}
-<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/event-form-8.js') }}"></script>
+<script data-cfasync="false" defer src="{{ url_for('events_static', path='js/event-form-11.js') }}"></script>

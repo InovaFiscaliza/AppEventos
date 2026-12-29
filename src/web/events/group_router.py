@@ -338,7 +338,7 @@ def _event_group_context(
         batches (list[LabelBatch] | None): Lotes do grupo; None se falharam.
         permissions (EventPermissions): Permissões vigentes.
         **values (object): `form`, na edição, e, se houver, `error`, `notice`,
-            `edit_rows` (faixas digitadas) e `batch_form` (Novo lote).
+            `edit_rows` (faixas digitadas) e `batch_form` (faixas novas).
 
     Returns:
         dict: Contexto da página do grupo, de leitura ou de edição.

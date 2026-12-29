@@ -193,32 +193,42 @@ class EventRegistration(Registration):
 
         Raises:
             EventError: Se os dados forem inválidos ou uma dependência falhar.
-            psycopg.Error: Se a leitura do cadastro de municípios falhar.
+            psycopg.Error: Se a leitura do grupo ou dos municípios falhar.
             RuntimeError: Se a gravação não retornar o ID do evento.
         """
         event, team, new_team, municipality, action = self._validate(
             data, fiscal_id, None
         )
         batches = self._validate_label_batches(data, images, event, municipality)
+        linked_ids, _ = self._validate_linked_batches(data, event, municipality)
         with self._translate_event_error(municipality):
             event = self._insert_new_fiscais(event, team, new_team)
             with closing(EventHandler()) as handler:
-                try:
-                    event_id = handler.insert_event(event, team, batches)
-                except BatchOverlapError as error:
-                    raise EventError(str(error), municipality) from error
+                event_id = handler.insert_event(event, team, batches, linked_ids)
         self._complete_responsible(event.responsible_fiscal_id, action)
         return event_id
 
-    def update(self, current: DbRow, data: EventFormData, fiscal_id: int) -> None:
-        """Valida os dados e atualiza o evento e a equipe em uma transação.
+    def update(
+        self,
+        current: DbRow,
+        data: EventFormData,
+        fiscal_id: int,
+        images: Mapping[str, bytes],
+        *,
+        can_manage_labels: bool,
+    ) -> None:
+        """Valida os dados e atualiza o evento, a equipe e as etiquetas.
 
-        A autorização do fiscal deve ser conferida antes.
+        Tudo é gravado em uma transação. A autorização do fiscal deve ser
+        conferida antes.
 
         Args:
             current (DbRow): Evento lido por EventHandler.get_event.
             data (EventFormData): Valores recebidos do formulário.
             fiscal_id (int): Fiscal da sessão.
+            images (Mapping[str, bytes]): Arquivos das etiquetas, pelo campo.
+            can_manage_labels (bool): Se o usuário pode mudar as etiquetas. Sem
+                isso, as que vierem no formulário são ignoradas.
 
         Returns:
             None.
@@ -226,7 +236,7 @@ class EventRegistration(Registration):
         Raises:
             EventError: Se os dados forem inválidos, o evento não existir
                 mais ou uma dependência falhar.
-            psycopg.Error: Se a leitura do cadastro de municípios falhar.
+            psycopg.Error: Se a leitura do grupo ou dos municípios falhar.
         """
         event, team, new_team, municipality, action = self._validate(
             data, fiscal_id, current
@@ -241,10 +251,18 @@ class EventRegistration(Registration):
                     "O evento já tem lote ou etiquetas e não pode mudar de grupo.",
                     municipality,
                 )
+        batches, linked_ids, unlinked_ids = [], [], []
+        if can_manage_labels:
+            batches = self._validate_label_batches(data, images, event, municipality)
+            linked_ids, unlinked_ids = self._validate_linked_batches(
+                data, event, municipality
+            )
         with self._translate_event_error(municipality):
             event = self._insert_new_fiscais(event, team, new_team)
             with closing(EventHandler()) as handler:
-                found = handler.update_event(event, team)
+                found = handler.update_event(
+                    event, team, batches, linked_ids, unlinked_ids
+                )
         if not found:
             raise EventError("O evento não existe mais.", municipality)
         self._complete_responsible(event.responsible_fiscal_id, action)
@@ -327,7 +345,7 @@ class EventRegistration(Registration):
         Raises:
             EventError: Se os dados forem inválidos ou uma consulta externa
                 falhar.
-            psycopg.Error: Se a leitura do cadastro de municípios falhar.
+            psycopg.Error: Se a leitura do grupo ou dos municípios falhar.
         """
         name = self._validate_name(data.name)
         start, end = self._validate_period(data.start_date, data.end_date)
@@ -341,6 +359,8 @@ class EventRegistration(Registration):
             raise EventError("Selecione o fiscal responsável.")
         labeling_test = self._validate_labeling_test(data.has_labeling_test)
         group_id = self._validate_group(data.in_group, data.event_group_id)
+        if labeling_test == 1 and group_id is not None:
+            self._check_group_test(group_id)
 
         # As consultas externas só ocorrem depois que os campos locais são válidos.
         latitude, longitude, municipality_code, state, municipality = (
@@ -547,11 +567,11 @@ class EventRegistration(Registration):
         event: Event,
         municipality: str | None,
     ) -> list[LabelBatch]:
-        """Monta os lotes de etiquetas de um evento novo.
+        """Monta os lotes das faixas digitadas no formulário do evento.
 
         A numeração é opcional: o evento de um grupo pode usar só as etiquetas
-        gerais, e a faixa pode ser definida depois, na página do evento. Num
-        grupo, as etiquetas de uso não permitido são do grupo inteiro.
+        gerais, e a faixa pode ser definida depois, na edição do evento. Num
+        grupo, as etiquetas proibidas são do grupo inteiro.
 
         Args:
             data (EventFormData): Valores recebidos do formulário.
@@ -569,12 +589,70 @@ class EventRegistration(Registration):
         if not event.has_labeling_test:
             return []
         group_id = event.event_group_id
+        scopes = ("event", "forbidden") if group_id is None else ("event",)
         try:
-            return LabelBatchBuilder.build(
-                data, images, group_id, "event", has_forbidden=group_id is None
-            )
+            return LabelBatchBuilder.build_with_art(data, images, group_id, scopes)
         except TaggingError as error:
             raise EventError(str(error), municipality) from error
+
+    @staticmethod
+    def _validate_linked_batches(
+        data: EventFormData, event: Event, municipality: str | None
+    ) -> tuple[list[int], list[int]]:
+        """Compara os lotes marcados com os que já eram do evento.
+
+        A gravação confere se os novos são do grupo e ainda aguardam um evento, e
+        se os desmarcados ainda são deste.
+
+        Args:
+            data (EventFormData): Valores recebidos do formulário.
+            event (Event): Evento já validado.
+            municipality (str | None): Município a reapresentar em caso de erro.
+
+        Returns:
+            tuple[list[int], list[int]]: ID_LOTE_ETIQUETA dos lotes a ligar e dos
+                a desligar, sem repetição. Vazias fora de um grupo ou sem teste de
+                etiquetagem.
+
+        Raises:
+            EventError: Se um identificador for inválido.
+        """
+        if not event.has_labeling_test or event.event_group_id is None:
+            return [], []
+        try:
+            chosen = dict.fromkeys(int(text) for text in data.linked_batch_ids)
+            own = dict.fromkeys(int(text) for text in data.own_batch_ids)
+        except ValueError as error:
+            raise EventError(
+                "Escolha etiquetas válidas do grupo.", municipality
+            ) from error
+        linked_ids = [batch_id for batch_id in chosen if batch_id not in own]
+        unlinked_ids = [batch_id for batch_id in own if batch_id not in chosen]
+        return linked_ids, unlinked_ids
+
+    @staticmethod
+    def _check_group_test(group_id: int) -> None:
+        """Recusa o teste de etiquetagem no evento de um grupo que não o tem.
+
+        Args:
+            group_id (int): Grupo do evento.
+
+        Returns:
+            None.
+
+        Raises:
+            EventError: Se o grupo não existir mais ou não tiver o teste.
+            psycopg.Error: Se a consulta falhar.
+        """
+        with closing(EventHandler()) as handler:
+            group = handler.get_event_group(group_id)
+        if group is None:
+            raise EventError("O grupo de eventos escolhido não está mais disponível.")
+        if not group.has_labeling_test:
+            raise EventError(
+                f'O grupo "{group.name}" não tem teste de etiquetagem, por isso os '
+                "eventos dele também não têm."
+            )
 
     def _validate_group(self, in_group: str, group_id: str) -> int | None:
         """Valida se o evento faz parte de um grupo de eventos, e de qual.
@@ -619,7 +697,7 @@ class EventRegistration(Registration):
         Raises:
             EventError: Se faltar uma coordenada, se elas forem inválidas, se
                 o município não for único ou se a consulta geográfica falhar.
-            psycopg.Error: Se a leitura do cadastro de municípios falhar.
+            psycopg.Error: Se a leitura do grupo ou dos municípios falhar.
         """
         if not data.latitude or not data.longitude:
             raise EventError("Informe a latitude e a longitude.")
@@ -827,10 +905,21 @@ class EventRegistration(Registration):
 
         Raises:
             EventError: Se um fiscal não existir mais, outro evento gravar a
-                mesma ação antes ou a gravação falhar.
+                mesma ação antes, as etiquetas forem recusadas ou a gravação
+                falhar.
         """
         try:
             yield
+        except BatchOverlapError as error:
+            hint = (
+                " Ela já está no grupo, sem evento: marque-a na lista em vez de "
+                "digitá-la."
+                if error.existing.is_waiting
+                else ""
+            )
+            raise EventError(f"{error}{hint}", municipality) from error
+        except TaggingError as error:
+            raise EventError(str(error), municipality) from error
         except Error as error:
             fixable = None
             if isinstance(error, ForeignKeyViolation):

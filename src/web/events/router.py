@@ -93,7 +93,7 @@ def new_event(request: Request) -> HTMLResponse:
     """
     if denied := deny_event_creation(request):
         return denied
-    form = event_form_data()
+    form = event_form_data(with_batches=True)
     if form is None:
         raise HTTPException(503, "Não foi possível carregar o formulário.")
     context = _event_registration_context(request, form, {})
@@ -240,7 +240,9 @@ def save_event(
             "municipality": error.municipality,
             "error": str(error),
         }
-        context = _event_registration_context(request, event_form_data(), values)
+        context = _event_registration_context(
+            request, event_form_data(with_batches=True), values
+        )
         return render_page(
             request,
             "events/event_reg.html",
@@ -255,7 +257,9 @@ def save_event(
             **recover_action(data, fiscal_id),
             "error": "Não foi possível concluir o cadastro. Tente novamente.",
         }
-        context = _event_registration_context(request, event_form_data(), values)
+        context = _event_registration_context(
+            request, event_form_data(with_batches=True), values
+        )
         return render_page(request, "events/event_reg.html", context, status_code=503)
 
     _select_new_event(request, fiscal_id, event_id)
@@ -419,7 +423,10 @@ def show_event(request: Request, event_id: PathId, edit: bool = False) -> HTMLRe
     "/consulta/evento/{event_id}", response_model=None, name="save_query_event"
 )
 def save_event_changes(
-    request: Request, event_id: PathId, data: Annotated[EventFormData, Form()]
+    request: Request,
+    event_id: PathId,
+    data: Annotated[EventFormData, Form()],
+    images: LabelImages,
 ) -> HTMLResponse | RedirectResponse:
     """Valida e grava as alterações de um evento.
 
@@ -429,6 +436,7 @@ def save_event_changes(
         request (Request): Requisição com a sessão fiscal já sincronizada.
         event_id (int): Identificador do evento.
         data (EventFormData): Campos enviados pelo formulário.
+        images (dict[str, bytes]): Arquivos das etiquetas.
 
     Returns:
         HTMLResponse | RedirectResponse: Formulário com o erro encontrado, ou
@@ -447,9 +455,12 @@ def save_event_changes(
         raise HTTPException(403, "Seu perfil não permite editar este evento.")
 
     fiscal_id = request.session["fiscal_id"]
+    can_manage_labels = permissions.can_manage_label_batches()
     registration = EventRegistration()
     try:
-        registration.update(event, data, fiscal_id)
+        registration.update(
+            event, data, fiscal_id, images, can_manage_labels=can_manage_labels
+        )
     except (EventError, Error) as error:
         if isinstance(error, EventError):
             message, municipality, unavailable = (
@@ -465,16 +476,26 @@ def save_event_changes(
             action = saved_action(event, fiscal_id)
         else:
             action = recover_action(data, fiscal_id)
+        labels = label_batch_values(event)
+        # A etiqueta do evento que não veio no formulário, como com o teste em Não,
+        # não foi desmarcada: volta marcada.
+        labels["linked_batch_ids"] = data.linked_batch_ids + [
+            batch_id
+            for batch_id in labels["linked_batch_ids"]
+            if batch_id not in data.own_batch_ids
+        ]
         values = {
             **data.model_dump(),
             **action,
             **event_detail_flags(event, permissions),
-            **label_batch_values(event, permissions.can_manage_label_batches()),
+            **labels,
+            "label_data": data,
             "event_id": event_id,
             "municipality": municipality,
             "error": message,
         }
-        context = event_query_context(request, event_form_data(), values)
+        form = event_form_data(with_batches=can_manage_labels)
+        context = event_query_context(request, form, values)
         return render_page(
             request,
             "events/event_query_detail.html",

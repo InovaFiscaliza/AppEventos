@@ -50,7 +50,13 @@ UNCHANGED = (
 @pytest.fixture
 def handlers(monkeypatch: pytest.MonkeyPatch) -> Mock:
     """Substitui as leituras e a gravação; devolve o mock da gravação."""
-    stub(monkeypatch, EventHandler, find_event_group=None, list_group_event_ids={5, 6})
+    stub(
+        monkeypatch,
+        EventHandler,
+        find_event_group=None,
+        list_group_event_ids={5, 6},
+        list_tested_events=[],
+    )
     stub(monkeypatch, LabelBatchHandler, list_batches=[SEAT, WAITING, SHARED])
     update = Mock(return_value=True)
     stub(monkeypatch, EventHandler, update_event_group=update)
@@ -99,43 +105,50 @@ def test_changed_ranges_seats_and_deletions(handlers: Mock) -> None:
     assert changes.deleted_ids == [3] and changes.added == []
 
 
-@pytest.mark.parametrize(
-    ("scope", "seat_event_id", "event_id", "permission"),
-    [
-        ("all", "", None, "TODOS"),
-        ("forbidden", "", None, "NAO_PERMITIDO"),
-        # O regional vale num evento do grupo, ou aguarda o cadastro dele.
-        ("regional", "5", 5, "UM_LOCAL"),
-        ("regional", "", None, "UM_LOCAL"),
-    ],
-)
-def test_new_batches_come_with_the_edit(
-    handlers: Mock, scope: str, seat_event_id: str, event_id, permission: str
+def new_ranges(*rows: tuple[str, str, str]) -> dict[str, list[str]]:
+    """Faixas novas (permissão, evento, prefixo), cada uma com dez números."""
+    return {
+        "label_scopes": [row[0] for row in rows],
+        "label_event_ids": [row[1] for row in rows],
+        "label_acronyms": [row[2] for row in rows],
+        "label_initial_numbers": [str(2001 + 10 * i) for i in range(len(rows))],
+        "label_final_numbers": [str(2010 + 10 * i) for i in range(len(rows))],
+    }
+
+
+def test_new_ranges_of_any_permission_come_with_the_edit(handlers: Mock) -> None:
+    """Numa edição entram faixas de todas as permissões, cada uma no lugar dela."""
+    rows = [
+        ("all", "", "ALL"),
+        ("forbidden", "", "NAO"),
+        # A de um local vale num evento do grupo, ou aguarda o cadastro dele.
+        ("waiting", "5", "BHZ"),
+        ("waiting", "", "BRS"),
+        ("waiting", "6", "BHZ"),
+    ]
+
+    EventGroupRegistration().update(3, edit(*UNCHANGED, **new_ranges(*rows)))
+
+    added = saved_changes(handlers).added
+    assert {batch.event_group_id for batch in added} == {3}
+    assert [(b.event_id, b.permission_code, b.acronym) for b in added] == [
+        (None, "TODOS", "ALL"),
+        (None, "NAO_PERMITIDO", "NAO"),
+        (5, "UM_LOCAL", "BHZ"),
+        (None, "UM_LOCAL", "BRS"),
+        (6, "UM_LOCAL", "BHZ"),
+    ]
+
+
+def test_group_keeps_the_test_its_events_have(
+    handlers: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """O Novo lote do formulário é gravado junto, no evento escolhido."""
-    data = edit(
-        *UNCHANGED,
-        scope=scope,
-        seat_event_id=seat_event_id,
-        label_acronyms=["BHZ"],
-        label_initial_numbers=["02001"],
-        label_final_numbers=["04000"],
-    )
+    """O grupo não perde o teste enquanto um evento dele o tiver."""
+    stub(monkeypatch, EventHandler, list_tested_events=["Copa - Salvador"])
 
-    EventGroupRegistration().update(3, data)
-
-    (added,) = saved_changes(handlers).added
-    assert (
-        added.event_group_id,
-        added.event_id,
-        added.permission_code,
-        added.acronym,
-    ) == (
-        3,
-        event_id,
-        permission,
-        "BHZ",
-    )
+    with pytest.raises(EventError, match="evento dele com teste: Copa - Salvador"):
+        EventGroupRegistration().update(3, edit(*UNCHANGED, has_labeling_test="0"))
+    handlers.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -148,18 +161,10 @@ def test_new_batches_come_with_the_edit(
         (edit((9, "X", "1", "2", "")), "O grupo mudou"),
         (edit(*UNCHANGED, deleted_batch_ids=["7"]), "O grupo mudou"),
         (edit(*UNCHANGED, batch_event_ids=[""]), "chegaram incompletas"),
+        (edit(*UNCHANGED, **new_ranges(("event", "", "X"))), "onde cada faixa"),
         (
-            edit(*UNCHANGED, scope="event", label_initial_numbers=["1"]),
-            "onde o lote vale",
-        ),
-        (
-            edit(
-                *UNCHANGED,
-                scope="regional",
-                seat_event_id="8",
-                label_initial_numbers=["1"],
-            ),
-            "Escolha um evento ativo do grupo para o lote regional",
+            edit(*UNCHANGED, **new_ranges(("waiting", "8", "X"))),
+            "Escolha um evento ativo do grupo para a faixa X",
         ),
     ],
 )
@@ -206,6 +211,8 @@ class FakeDb:
 
     def select(self, table, where=None, **_options):
         where = dict(where or {})
+        if table == "TB_EVENTO":
+            return [{"ID_FISCAL_RESPONSAVEL": 1}] if "IC_ATIVO" in where else []
         if table == "TB_GRUPO_EVENTO":
             return [{"ID_GRUPO_EVENTO": 3}]
         if table == "TB_ETIQUETA":
@@ -281,6 +288,33 @@ def test_new_group_is_written_with_its_batches(fake) -> None:
     assert [(r["ID_GRUPO_EVENTO"], r["NU_INICIAL"]) for r in db.inserted[1:]] == [
         (9, 30001)
     ]
+
+
+def test_new_event_takes_the_waiting_batches(fake, monkeypatch) -> None:
+    """O lote escolhido passa ao evento novo; se já tiver um, nada é gravado."""
+    db = fake()
+    stub(monkeypatch, EventHandler, _insert_returning=7, _insert_team=None)
+    event = Mock(event_group_id=3)
+
+    EventHandler().insert_event(event, {1}, [], [2])
+    assert db.updated == [(2, {"ID_EVENTO": 7})]
+    with pytest.raises(TaggingError, match="já é de outro evento"):
+        EventHandler().insert_event(event, {1}, [], [2])
+
+
+def test_edited_event_returns_batches_to_the_group(fake, monkeypatch) -> None:
+    """O lote desmarcado só é desligado; o já usado em testes não sai do evento."""
+    stub(monkeypatch, EventHandler, _list_team_ids=[1], _insert_team=None)
+    event = Mock(id=5, event_group_id=3, responsible_fiscal_id=1)
+    db = fake()
+    assert EventHandler().update_event(event, {1}, [], [2], [1])
+    assert db.updated == [(1, {"ID_EVENTO": None}), (2, {"ID_EVENTO": 5})]
+    assert not db.deleted
+
+    db = fake({1: ["00015"]})
+    with pytest.raises(TaggingError, match="já tem etiquetas usadas"):
+        EventHandler().update_event(event, {1}, [], [], [1])
+    assert not db.updated
 
 
 def test_prefix_of_used_batch_can_be_corrected(fake) -> None:

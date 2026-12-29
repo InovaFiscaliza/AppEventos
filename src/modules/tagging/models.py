@@ -30,7 +30,7 @@ UTE_LICENSE = "UTE"
 # CO_PERMISSAO do lote de sede: a etiqueta só vale no evento ligado ao lote.
 SINGLE_PLACE = "UM_LOCAL"
 MAX_BATCH_CODE_LENGTH = 30  # SG_LOTE
-# Onde um lote novo vale (campo scope) e o CO_PERMISSAO gravado. "waiting" é o
+# Onde uma faixa nova vale (label_scopes) e o CO_PERMISSAO gravado. "waiting" é o
 # lote de uma sede do grupo cujo evento ainda não foi cadastrado.
 BATCH_SCOPES = {
     "event": SINGLE_PLACE,
@@ -248,6 +248,7 @@ class LabelRangesData(BaseModel):
     """Faixas de etiquetas adicionadas num formulário, em listas paralelas.
 
     Args:
+        label_scopes (list[str]): Onde cada faixa vale; chaves de BATCH_SCOPES.
         label_acronyms (list[str]): Prefixos (SG_LOTE); vazio na faixa sem prefixo.
         label_initial_numbers (list[str]): Primeira etiqueta de cada faixa.
         label_final_numbers (list[str]): Última etiqueta de cada faixa.
@@ -256,64 +257,30 @@ class LabelRangesData(BaseModel):
         LabelRangesData: Valores recebidos, ainda sem validação.
     """
 
+    label_scopes: list[str] = []
     label_acronyms: list[str] = []
     label_initial_numbers: list[str] = []
     label_final_numbers: list[str] = []
 
 
-class LabelBatchFormData(LabelRangesData):
-    """Campos do formulário Novo lote de etiquetas; cada faixa vira um lote.
-
-    Args:
-        scope (str): Onde o lote vale; uma das chaves de BATCH_SCOPES.
-
-    Returns:
-        LabelBatchFormData: Valores recebidos, ainda sem validação.
-    """
-
-    scope: str = ""
-
-
 class LabelFieldsData(LabelRangesData):
     """Campos de etiquetas dos cadastros de evento e de grupo.
 
-    Só valem quando há teste de etiquetagem. Os arquivos enviados vêm à parte.
+    Só valem quando há teste de etiquetagem. Cada permissão tem a aparência
+    dela, em JSON (LabelIdentity); os arquivos enviados vêm à parte.
 
     Args:
-        label_identity (str): Aparência das etiquetas, em JSON (LabelIdentity).
-        forbidden_acronyms (list[str]): Prefixos das etiquetas de uso não permitido.
-        forbidden_initial_numbers (list[str]): Primeira etiqueta de cada faixa delas.
-        forbidden_final_numbers (list[str]): Última etiqueta de cada faixa delas.
-        forbidden_identity (str): Aparência delas, em JSON.
+        label_identity (str): Aparência das permitidas no evento ou em todos.
+        local_identity (str): Aparência das que aguardam o evento da sede.
+        forbidden_identity (str): Aparência das proibidas.
 
     Returns:
         LabelFieldsData: Valores recebidos, ainda sem validação.
     """
 
     label_identity: str = ""
-    forbidden_acronyms: list[str] = []
-    forbidden_initial_numbers: list[str] = []
-    forbidden_final_numbers: list[str] = []
-    forbidden_identity: str = ""
-
-
-class GroupLabelFieldsData(LabelFieldsData):
-    """Campos de etiquetas do cadastro de grupo, com as etiquetas locais.
-
-    Args:
-        local_acronyms (list[str]): Prefixo de cada faixa local: a sigla da sede.
-        local_initial_numbers (list[str]): Primeira etiqueta de cada faixa local.
-        local_final_numbers (list[str]): Última etiqueta de cada faixa local.
-        local_identity (str): Aparência delas, em JSON (LabelIdentity).
-
-    Returns:
-        GroupLabelFieldsData: Valores recebidos, ainda sem validação.
-    """
-
-    local_acronyms: list[str] = []
-    local_initial_numbers: list[str] = []
-    local_final_numbers: list[str] = []
     local_identity: str = ""
+    forbidden_identity: str = ""
 
 
 @dataclass(frozen=True)
@@ -533,7 +500,8 @@ class BatchOverlapError(ValueError):
 
     Args:
         batch (LabelBatch): Lote que seria gravado.
-        existing (LabelBatch): Lote que já ocupa parte da faixa.
+        existing (LabelBatch): Lote que já ocupa parte da faixa; fica no atributo
+            de mesmo nome.
 
     Returns:
         BatchOverlapError: Erro com a mensagem exibida ao usuário.
@@ -543,3 +511,4 @@ class BatchOverlapError(ValueError):
         super().__init__(
             f"A faixa {batch.range_text} se sobrepõe à do lote {existing.title}."
         )
+        self.existing = existing

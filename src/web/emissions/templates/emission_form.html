@@ -39,7 +39,7 @@
         <legend>Detalhes</legend>
         <div class="teste-grade">
             {# CO_IDENTIFICACAO: TB_EMISSAO_SUSPEITA_IDENTIFICACAO. #}
-            <div class="form-field">
+            <div class="form-field form-campo-largo">
                 <label for="emissao-identificacao">Identificação <span class="obrigatorio">*</span></label>
                 <div class="select-shell">
                     <select id="emissao-identificacao" name="identification_code" class="form-control" required>
@@ -64,13 +64,13 @@
                     </select>
                 </div>
             </div>
+            {% include "common/record_status_field.html" %}
             {# ID_UTE: autorização apresentada para a emissão, quando houver. #}
-            <div class="form-field">
+            <div class="form-field form-campo-largo">
                 {% with field_id = "emissao-ute", empty_text = "Nenhuma" %}
                 {% include "utes/ute_field.html" %}
                 {% endwith %}
             </div>
-            {% include "common/record_status_field.html" %}
         </div>
     </fieldset>
 </div>

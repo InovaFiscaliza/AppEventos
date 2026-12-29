@@ -23,7 +23,8 @@ from src.modules.events.event_registration import EventRegistration
 from src.modules.events.models import EventGroup, EventPermissions, SuggestedTeam
 from src.modules.events.team_suggestion import TeamSuggestion
 from src.modules.fiscais.fiscal_handler import FiscalHandler
-from src.modules.tagging.models import LabelBatch
+from src.modules.tagging.label_batch_handler import LabelBatchHandler
+from src.modules.tagging.models import BatchOverlapError, LabelBatch, TaggingError
 from src.utils import efiscaliza_api
 from src.utils.efiscaliza_api import InspectionAction
 
@@ -50,22 +51,28 @@ FORM = {
 }
 OTHER_EVENT = ('Esta ação já está cadastrada no evento "São João" (nº 5).', 5)
 MODEL = json.dumps({"source": "design", "design": {"model": "top", "color": "#B3261E"}})
-# 1 a 500 e 731 permitidas; 900 a 950 de uso não permitido.
+# 1 a 500 e 731 permitidas; 900 a 950 proibidas.
 RANGES = {
-    "label_acronyms": ["RIO", ""],
-    "label_initial_numbers": ["00001", "731"],
-    "label_final_numbers": ["500", ""],
-    "forbidden_acronyms": [""],
-    "forbidden_initial_numbers": ["900"],
-    "forbidden_final_numbers": ["950"],
+    "label_scopes": ["event", "event", "forbidden"],
+    "label_acronyms": ["RIO", "", ""],
+    "label_initial_numbers": ["00001", "731", "900"],
+    "label_final_numbers": ["500", "", "950"],
 }
-LOCAL = {
-    "local_acronyms": ["SAL", "REC"],
-    "local_initial_numbers": ["1001", "1001"],
-    "local_final_numbers": ["1500", "1500"],
+# Só as permitidas: num grupo, as proibidas são dele.
+ALLOWED = {key: values[:2] for key, values in RANGES.items()}
+# No grupo, as permissões se misturam na mesma lista.
+GROUP_RANGES = {
+    "label_scopes": ["all", "waiting", "forbidden", "all", "waiting"],
+    "label_acronyms": ["RIO", "SAL", "", "", "REC"],
+    "label_initial_numbers": ["00001", "1001", "900", "731", "1001"],
+    "label_final_numbers": ["500", "1500", "950", "", "1500"],
     "local_identity": MODEL,
 }
 GROUP_FORM = {"name": "Copa", "has_labeling_test": "1"}
+COPA = EventGroup(id=3, name="Copa do Mundo", has_labeling_test=True)
+IN_GROUP = {"in_group": "1", "event_group_id": "3", "has_labeling_test": "1"}
+# Lote do grupo que aguarda o evento da sede.
+WAITING = LabelBatch(3, None, "UM_LOCAL", 1, 2000, "RIO", id=8)
 
 
 @pytest.fixture
@@ -93,9 +100,11 @@ def client(
     stub(
         monkeypatch,
         EventHandler,
-        list_event_groups=[EventGroup(id=3, name="Copa do Mundo")],
+        list_event_groups=[COPA],
+        get_event_group=COPA,
         find_event_group=None,
     )
+    stub(monkeypatch, LabelBatchHandler, list_waiting_batches=[WAITING])
     stub(monkeypatch, EventRegistration, identify_municipality=BRASILIA)
     return sign_in("admin", fiscal_id=FISCAL_ID)
 
@@ -261,7 +270,7 @@ def test_save_builds_the_event(client: TestClient, insert: Mock) -> None:
 
     assert response.status_code == 303
     assert urljoin(FORM_URL, response.headers["location"]) == "/"
-    event, team, batches = insert.call_args.args
+    event, team, batches, _ = insert.call_args.args
     assert (event.name, event.start_date, event.end_date) == (
         "Carnaval 2027",
         date(2027, 2, 6),
@@ -406,7 +415,7 @@ def test_new_fiscais_of_the_action_are_registered(
     client.post(FORM_URL, data=form)
 
     register.assert_called_once_with(["novo responsável", "Fiscal Novo"])
-    event, team, _ = insert.call_args.args
+    event, team, *_ = insert.call_args.args
     assert (event.responsible_fiscal_id, set(team)) == (50, {8, 50, 51})
 
 
@@ -425,9 +434,8 @@ def test_new_fiscais_of_the_action_are_registered(
                 ("NAO_PERMITIDO", 900, 950, None),
             ],
         ),
-        # Num grupo, as etiquetas de uso não permitido são do grupo.
         (
-            {"in_group": "1", "event_group_id": "3"},
+            {**IN_GROUP, **ALLOWED},
             3,
             [("UM_LOCAL", 1, 500, "RIO"), ("UM_LOCAL", 731, 731, None)],
         ),
@@ -452,7 +460,7 @@ def test_each_range_becomes_a_batch(
     form = {**FORM, "has_labeling_test": "1", **RANGES, **changes}
     client.post(FORM_URL, data=form)
 
-    event, _, batches = insert.call_args.args
+    event, _, batches, _ = insert.call_args.args
     assert event.event_group_id == group_id
     assert batch_fields(batches) == expected
 
@@ -468,19 +476,18 @@ def batch_fields(batches: list[LabelBatch]) -> list[tuple]:
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"label_initial_numbers": ["1", "x"]}, "só com números"),
-        ({"forbidden_initial_numbers": ["500"]}, "00500 está em mais de uma faixa"),
+        ({"label_initial_numbers": ["1", "x", "900"]}, "só com números"),
+        (
+            {"label_initial_numbers": ["1", "731", "500"]},
+            "00500 está em mais de uma faixa",
+        ),
+        ({"label_scopes": ["event", "event", "all"]}, "onde cada faixa"),
+        # Num grupo, as etiquetas proibidas são dele.
+        (IN_GROUP, "onde cada faixa"),
+        ({**IN_GROUP, **ALLOWED, "linked_batch_ids": ["x"]}, "etiquetas válidas"),
         ({"forbidden_identity": "{}x"}, "valor inválido"),
         ({"label_identity": '{"source": "image"}'}, "Escolha o arquivo"),
-        (
-            {
-                "forbidden_identity": MODEL,
-                "forbidden_acronyms": [],
-                "forbidden_initial_numbers": [],
-                "forbidden_final_numbers": [],
-            },
-            "ao menos uma faixa",
-        ),
+        ({**ALLOWED, "forbidden_identity": MODEL}, "ao menos uma faixa"),
     ],
 )
 def test_invalid_labels_block_the_event(
@@ -494,6 +501,54 @@ def test_invalid_labels_block_the_event(
     assert message in response.text
     assert "RIO" in HtmlPage(response.text).fields["label_acronyms"]
     insert.assert_not_called()
+
+
+def test_waiting_group_labels_are_linked_to_the_event(
+    client: TestClient, insert: Mock
+) -> None:
+    """O cadastro oferece as etiquetas do grupo sem evento e liga as marcadas."""
+    page = HtmlPage(client.get(FORM_URL).text)
+    assert "00001 a 02000" in page.options["linked_batch_ids"]["8"]
+
+    client.post(FORM_URL, data={**FORM, **IN_GROUP, "linked_batch_ids": ["8", "8"]})
+    assert insert.call_args.args[2:] == ([], [8])
+    # Fora de um grupo, a escolha que sobrou não vale.
+    form = {**FORM, "has_labeling_test": "1", "linked_batch_ids": ["8"]}
+    client.post(FORM_URL, data=form)
+    assert insert.call_args.args[2:] == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (BatchOverlapError(WAITING, WAITING), "marque-a na lista em vez de digitá-la"),
+        (TaggingError("já é de outro evento"), "já é de outro evento"),
+    ],
+)
+def test_group_labels_refused_by_the_database(
+    client: TestClient, insert: Mock, failure: Exception, message: str
+) -> None:
+    """A recusa volta ao formulário com as etiquetas ainda marcadas."""
+    insert.side_effect = failure
+    form = {**FORM, **IN_GROUP, "linked_batch_ids": ["8"]}
+    response = client.post(FORM_URL, data=form)
+
+    assert response.status_code == 400 and message in response.text
+    assert "checked" in response.text.split('name="linked_batch_ids"')[1].split(">")[0]
+
+
+def test_event_follows_the_labeling_test_of_its_group(
+    client: TestClient, insert: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sem teste no grupo, o evento dele também não tem."""
+    stub(monkeypatch, EventHandler, get_event_group=EventGroup(3, "Copa", False))
+    response = client.post(FORM_URL, data={**FORM, **IN_GROUP})
+
+    assert response.status_code == 400
+    assert "não tem teste de etiquetagem, por isso" in HtmlPage(response.text).text
+    insert.assert_not_called()
+    client.post(FORM_URL, data={**FORM, **IN_GROUP, "has_labeling_test": "0"})
+    assert insert.call_args.args[0].event_group_id == 3
 
 
 # --- Grupo de eventos ---
@@ -517,8 +572,7 @@ def test_group_batches_carry_the_art(client: TestClient, insert_group: Mock) -> 
     Image.new("RGB", (300, 100), "red").save(buffer, "PNG")
     form = {
         **GROUP_FORM,
-        **RANGES,
-        **LOCAL,
+        **GROUP_RANGES,
         "label_identity": '{"source": "image"}',
         "forbidden_identity": MODEL,
     }
@@ -528,15 +582,15 @@ def test_group_batches_carry_the_art(client: TestClient, insert_group: Mock) -> 
     _, batches = insert_group.call_args.args
     assert batch_fields(batches) == [
         ("TODOS", 1, 500, "RIO"),
-        ("TODOS", 731, 731, None),
-        ("NAO_PERMITIDO", 900, 950, None),
         # Sedes diferentes repetem números.
         ("UM_LOCAL", 1001, 1500, "SAL"),
+        ("NAO_PERMITIDO", 900, 950, None),
+        ("TODOS", 731, 731, None),
         ("UM_LOCAL", 1001, 1500, "REC"),
     ]
     assert {batch.event_id for batch in batches} == {None}
     # Uma arte por modelo: o arquivo nas gerais, e o desenho nas outras.
-    allowed, same, forbidden, seat, _ = (batch.art for batch in batches)
+    allowed, seat, forbidden, same, _ = (batch.art for batch in batches)
     assert allowed is same and (allowed.width, allowed.height) == (300, 100)
     assert allowed.content.startswith(b"\x89PNG")
     assert seat.design is not None and forbidden.content is None
@@ -545,7 +599,8 @@ def test_group_batches_carry_the_art(client: TestClient, insert_group: Mock) -> 
     response = client.post(GROUP_URL, data=form)
     assert response.status_code == 400 and "Escolha o arquivo" in response.text
     fields = HtmlPage(response.text).fields
-    assert fields["label_acronyms"] == ["RIO", ""]
+    assert fields["label_scopes"] == GROUP_RANGES["label_scopes"]
+    assert fields["label_acronyms"] == GROUP_RANGES["label_acronyms"]
     assert json.loads(fields["forbidden_identity"][0])["source"] == "design"
 
 
@@ -555,15 +610,19 @@ def test_group_batches_carry_the_art(client: TestClient, insert_group: Mock) -> 
         ({"name": "   "}, "Informe o nome"),
         ({"name": "x" * 201}, "até 200 caracteres"),
         ({"has_labeling_test": "2"}, "Informe se o grupo possui teste"),
-        ({"local_acronyms": ["", "REC"]}, "Informe o prefixo da sede"),
-        ({"local_initial_numbers": ["400", "1001"]}, "está em mais de uma faixa"),
+        ({"label_acronyms": ["RIO", "", "", "", "REC"]}, "Informe o prefixo da sede"),
+        (
+            {"label_initial_numbers": ["1", "400", "900", "731", "1001"]},
+            "está em mais de uma faixa",
+        ),
+        ({"label_scopes": ["all"]}, "onde cada faixa"),
     ],
 )
 def test_invalid_group_is_not_saved(
     client: TestClient, insert_group: Mock, changes: dict, message: str
 ) -> None:
     """Nome, resposta ou faixa inválida é recusada antes do banco."""
-    form = {**GROUP_FORM, **RANGES, **LOCAL, **changes}
+    form = {**GROUP_FORM, **GROUP_RANGES, **changes}
     response = client.post(GROUP_URL, data=form)
 
     assert response.status_code == 400

@@ -7,14 +7,13 @@
 {% set confirmation_title = "Confirmar alterações do evento" %}
 {% set confirmation_label = "Salvar alterações" %}
 <div class="consulta-barra">
-    {# O evento escolhido é mostrado no Início; os outros vieram da pesquisa. #}
+    {# O evento escolhido volta à própria página; os outros vieram da pesquisa. #}
     {% if active_event_id == event_id %}
-    <a class="consulta-voltar" href="{{ url_for('index') }}">Voltar ao evento</a>
+    <a class="consulta-voltar" href="{{ url_for('event_page', event_id=event_id) }}">Voltar ao evento</a>
     {% else %}
     <a class="consulta-voltar" href="{{ url_for('query_event_list') }}">Todos os eventos</a>
     {% endif %}
-    {# Botões de ícone com dica (data-dica) ao passar o mouse ou focar. #}
-    <div class="consulta-ferramentas">
+    <div class="consulta-ferramentas acoes">
         {% if not is_active %}
         <span class="consulta-leitura" tabindex="0"
               data-dica="Evento desativado: fica disponível só para consulta.">Desativado</span>
@@ -25,26 +24,29 @@
               data-dica="A edição exige ser coordenador deste evento ou usar o modo Administrador ou Desenvolvedor.">Somente leitura</span>
         {% endif %}
         {% if can_reactivate %}
-        <button type="button" class="consulta-icone consulta-reativar" data-abre-dialogo="reativar-evento" data-sem-confirmacao
-                aria-label="Reativar evento" data-dica="Reativar evento"></button>
+        <button type="button" class="btn btn-secondary icone-reativar" data-abre-dialogo="reativar-evento" data-sem-confirmacao
+                aria-label="Reativar evento">Reativar</button>
         {% endif %}
         {% if read_only and can_delete %}
-        <button type="button" class="consulta-icone consulta-excluir" data-abre-dialogo="excluir-evento" data-sem-confirmacao
-                aria-label="Excluir evento" data-dica="Excluir evento"></button>
+        <button type="button" class="btn btn-secondary icone-excluir" data-abre-dialogo="excluir-evento" data-sem-confirmacao
+                aria-label="Excluir evento">Excluir</button>
         {% endif %}
         {% if read_only and can_edit %}
-        <a class="consulta-icone consulta-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1"
-           aria-label="Editar evento" data-dica="Editar evento"></a>
+        <a class="btn btn-secondary icone-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1"
+           aria-label="Editar evento">Editar</a>
         {% endif %}
     </div>
 </div>
 {% include "events/event_form.html" %}
+{# Na edição, as etiquetas de um evento de grupo se escolhem no próprio formulário. #}
+{% if read_only or not can_manage_batches or not has_group %}
 {% include "events/event_label_batches.html" %}
-{# Os lotes têm formulários próprios e ficam fora do formulário do evento; o Salvar #}
-{# vem depois deles e envia o do evento pelo atributo form. #}
+{% endif %}
+{# A arte e as lixeiras dos lotes têm formulários próprios e ficam fora do formulário do #}
+{# evento; o Salvar vem depois deles e envia o do evento pelo atributo form. #}
 {% if not read_only %}
 <div id="acoes-evento" class="acoes-pagina acoes">
-    <a class="btn btn-secondary" href="{{ url_for('index') if active_event_id == event_id else url_for('query_event_detail', event_id=event_id) }}">Cancelar</a>
+    <a class="btn btn-secondary" href="{{ url_for('event_page', event_id=event_id) if active_event_id == event_id else url_for('query_event_detail', event_id=event_id) }}">Cancelar</a>
     <button type="submit" form="formulario-evento" class="btn btn-primary">Salvar alterações</button>
 </div>
 {% endif %}

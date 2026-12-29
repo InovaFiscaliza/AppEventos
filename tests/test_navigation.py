@@ -93,3 +93,14 @@ def test_registration_link_only_for_the_team(
 
     for menu in ("Menu principal", "Módulos do sistema"):
         assert ("Cadastro" in page.menus[menu]) is is_offered
+
+
+def test_event_option_opens_the_chosen_event(sign_in) -> None:
+    """Evento abre a página do escolhido; sem um, leva à escolha."""
+    client = client_of(sign_in, "fiscal", False)
+    for chosen, target in ((False, "/"), (True, "/eventos/5")):
+        if chosen:
+            client.post("/contexto", data={"event_id": 5})
+        page = HtmlPage(client.get("/consulta").text)
+        for menu in ("Menu principal", "Módulos do sistema"):
+            assert page.menus[menu]["Evento"].endswith(target)

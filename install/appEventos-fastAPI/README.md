@@ -59,7 +59,7 @@ criado pelo deploy se não existir. `APPEVENTOS_ATTACHMENTS_DIR` troca esse
 caminho. No container, a pasta aparece em `/var/lib/appeventos/anexos`, montada
 com `:Z` porque só este container a usa, e a aplicação a usa por padrão
 (`APPEVENTOS_ATTACHMENTS_PATH` troca o caminho dentro do container). O NGINX
-aceita envios de até 100 MB.
+aceita envios de até 100 MB e comprime páginas, CSS, JavaScript, JSON e SVG.
 
 ## Acessos
 

@@ -5,6 +5,10 @@ from typing import cast
 
 from src.infra.db_handler import DbRow
 from src.infra.events_db import EventsDb
+from src.modules.fiscais.models import FiscalRolesError
+
+# TB_ROLES.NA_ROLE do administrador: ao menos um fiscal mantém este papel.
+_ADMIN_ROLE = "admin"
 
 
 class FiscalHandler(EventsDb):
@@ -206,6 +210,8 @@ class FiscalHandler(EventsDb):
 
         Raises:
             ValueError: Se um papel pedido não existir em TB_ROLES.
+            FiscalRolesError: Se o fiscal for o último administrador e perderia
+                o papel.
             psycopg.Error: Se a consulta ou a gravação falhar.
         """
         with self._unit_of_work():
@@ -233,6 +239,21 @@ class FiscalHandler(EventsDb):
                 )
             }
             wanted = {role_ids[role] for role in roles}
+            admin_id = role_ids[_ADMIN_ROLE]
+            if admin_id in active - wanted:
+                # O bloqueio impede que dois administradores saiam ao mesmo tempo.
+                admins = self._select_batch(
+                    "TB_FISCAL_ROLE",
+                    {"FK_ROLE": admin_id, "IS_ACTIVE": True},
+                    columns=("ID_FISCAL",),
+                    order_by=(("ID_FISCAL", "ASC"),),
+                    for_update=True,
+                )
+                if len(admins) == 1:
+                    raise FiscalRolesError(
+                        "O sistema precisa de ao menos um administrador. Dê o perfil "
+                        "a outro fiscal antes de retirar este."
+                    )
             for role_id in sorted(wanted - active):
                 self._upsert_row(
                     "TB_FISCAL_ROLE",

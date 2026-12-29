@@ -25,50 +25,55 @@
     <p class="form-erro" role="alert">{{ error }}</p>
     {% endif %}
 
-    <fieldset class="wf-panel">
-        <legend>Problema</legend>
-        <div class="form-grade">
-            {# CO_PRIORIDADE. #}
-            <div class="form-field">
-                <label for="ticket-prioridade">Prioridade <span class="obrigatorio">*</span></label>
-                <div class="select-shell">
-                    <select id="ticket-prioridade" name="priority_code" class="form-control" required>
-                        {% for code, label in priorities.items() %}
-                        <option value="{{ code }}"{% if form.priority_code == code %} selected{% endif %}>{{ label }}</option>
-                        {% endfor %}
-                    </select>
+    <div class="teste-linha">
+        {# A descrição cresce até a altura do painel de fiscais (registro-identificacao). #}
+        <fieldset class="wf-panel registro-identificacao">
+            <legend>Problema</legend>
+            <div class="form-grade">
+                {# CO_PRIORIDADE. #}
+                <div class="form-field form-campo-largo">
+                    <label for="ticket-prioridade">Prioridade <span class="obrigatorio">*</span></label>
+                    <div class="select-shell">
+                        <select id="ticket-prioridade" name="priority_code" class="form-control" required>
+                            {% for code, label in priorities.items() %}
+                            <option value="{{ code }}"{% if form.priority_code == code %} selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                {# TX_OBSERVACAO: dispensada quando há um registro vinculado. #}
+                <div class="form-field form-campo-largo registro-descricao-campo">
+                    <label for="ticket-descricao">Descrição</label>
+                    <textarea id="ticket-descricao" name="notes" class="form-control" rows="4"
+                              placeholder="O que precisa ser tratado">{{ form.notes }}</textarea>
+                    <p class="teste-ajuda">Opcional quando houver uma emissão ou um incidente vinculado.</p>
                 </div>
             </div>
-            {# TX_OBSERVACAO: dispensada quando há um registro vinculado. #}
-            <div class="form-field form-campo-largo">
-                <label for="ticket-descricao">Descrição</label>
-                <textarea id="ticket-descricao" name="notes" class="form-control" rows="4"
-                          placeholder="O que precisa ser tratado">{{ form.notes }}</textarea>
-                <p class="teste-ajuda">Opcional quando houver uma emissão ou um incidente vinculado.</p>
-            </div>
-        </div>
-    </fieldset>
+        </fieldset>
 
-    <fieldset class="wf-panel">
-        <legend>Emissões suspeitas</legend>
-        {% set items = [] %}
-        {% for row in records.emissions %}{% set _ = items.append({"value": row.id, "label": row.label, "status": row.status}) %}{% endfor %}
-        {{ checklist("emission_ids", items, form.emission_ids, "Nenhuma emissão cadastrada neste evento.") }}
-    </fieldset>
+        <fieldset class="wf-panel">
+            <legend>Fiscais designados <span class="obrigatorio">*</span></legend>
+            {% set items = [] %}
+            {% for fiscal in team %}{% set _ = items.append({"value": fiscal.ID_FISCAL, "label": fiscal.NO_FISCAL}) %}{% endfor %}
+            {{ checklist("fiscal_ids", items, form.fiscal_ids, "O evento ainda não tem equipe cadastrada.") }}
+        </fieldset>
+    </div>
 
-    <fieldset class="wf-panel">
-        <legend>Incidentes</legend>
-        {% set items = [] %}
-        {% for row in records.issues %}{% set _ = items.append({"value": row.id, "label": row.label, "status": row.status}) %}{% endfor %}
-        {{ checklist("issue_ids", items, form.issue_ids, "Nenhum incidente cadastrado neste evento.") }}
-    </fieldset>
+    <div class="teste-linha">
+        <fieldset class="wf-panel">
+            <legend>Emissões suspeitas</legend>
+            {% set items = [] %}
+            {% for row in records.emissions %}{% set _ = items.append({"value": row.id, "label": row.label, "status": row.status}) %}{% endfor %}
+            {{ checklist("emission_ids", items, form.emission_ids, "Nenhuma emissão cadastrada neste evento.") }}
+        </fieldset>
 
-    <fieldset class="wf-panel">
-        <legend>Fiscais designados <span class="obrigatorio">*</span></legend>
-        {% set items = [] %}
-        {% for fiscal in team %}{% set _ = items.append({"value": fiscal.ID_FISCAL, "label": fiscal.NO_FISCAL}) %}{% endfor %}
-        {{ checklist("fiscal_ids", items, form.fiscal_ids, "O evento ainda não tem equipe cadastrada.") }}
-    </fieldset>
+        <fieldset class="wf-panel">
+            <legend>Incidentes</legend>
+            {% set items = [] %}
+            {% for row in records.issues %}{% set _ = items.append({"value": row.id, "label": row.label, "status": row.status}) %}{% endfor %}
+            {{ checklist("issue_ids", items, form.issue_ids, "Nenhum incidente cadastrado neste evento.") }}
+        </fieldset>
+    </div>
 
     <div class="acoes-pagina acoes">
         <a class="btn btn-secondary" href="{{ cancel_url }}">Cancelar</a>

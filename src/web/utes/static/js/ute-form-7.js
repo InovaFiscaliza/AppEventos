@@ -1,6 +1,6 @@
 /**
- * Cadastro e edição de UTE: a espera da leitura do ato e as estações, em cartões
- * que abrem e fecham, cada um com a tabela das frequências autorizadas.
+ * Cadastro e edição de UTE: as estações, em cartões que abrem e fecham, cada um
+ * com a tabela das frequências autorizadas.
  *
  * O município de cada estação vem do ponto, por common/static/js/municipality-<n>.js.
  *
@@ -24,24 +24,6 @@
     /** Distingue os ids das estações incluídas na tela. */
     let added = 0;
 
-    // --- Leitura do ato ---
-
-    // Só no cadastro. A leitura é um envio comum, que troca a página: o diálogo
-    // mostra que ela está em curso e permite interrompê-la.
-    const readingForm = document.getElementById("ute-leitura");
-    if (readingForm) {
-        const dialog = document.getElementById("ute-lendo");
-        const cancelReading = () => {
-            window.stop();
-            dialog.close();
-        };
-        readingForm.addEventListener("submit", () => dialog.showModal());
-        dialog.addEventListener("cancel", cancelReading);
-        document.getElementById("ute-lendo-cancelar").addEventListener("click", cancelReading);
-        // Ao voltar pelo histórico, a página pode reaparecer com o diálogo aberto.
-        window.addEventListener("pageshow", () => dialog.close());
-    }
-
     // --- Estações ---
 
     /** @returns {HTMLElement[]} Cartões das estações. */
@@ -63,7 +45,7 @@
     const frequencyRows = (station) => [...station.querySelectorAll("tr[data-mhz]")];
 
     /**
-     * Refaz o que depende dos campos: o resumo do cartão, o rótulo do × e as
+     * Refaz o que depende dos campos: o resumo do cartão, o rótulo do remover e as
      * frequências a enviar.
      * @param {HTMLElement} station Cartão.
      */
@@ -139,7 +121,7 @@
         const inputs = [station.querySelector("[data-frequencia]"), station.querySelector("[data-largura]")];
         const [mhz, khz] = inputs.map(measure);
         const isListed = frequencyRows(station)
-            .some((row) => row.dataset.mhz === mhz && row.dataset.khz === khz);
+            .some((row) => row !== editor.current() && row.dataset.mhz === mhz && row.dataset.khz === khz);
         const error = (!mhz && "Informe a frequência maior que zero.")
             || (!khz && "Informe a largura de banda em kHz, maior que zero.")
             || (isListed && "Esta frequência já está na lista, com a mesma largura.")
@@ -150,17 +132,39 @@
         const row = document.createElement("tr");
         row.dataset.mhz = mhz;
         row.dataset.khz = khz;
-        for (const content of [mhz, khz, removeButton(`Remover frequência ${mhz} MHz`)]) {
+        const actions = [
+            window.EditableList.editButton(`Editar frequência ${mhz} MHz`), " ", removeButton(`Remover frequência ${mhz} MHz`),
+        ];
+        for (const contents of [[mhz], [khz], actions]) {
             const cell = document.createElement("td");
-            cell.append(content);
+            cell.append(...contents);
             row.append(cell);
         }
-        station.querySelector("tbody").append(row);
+        editor.place(row, station.querySelector("tbody"));
         refreshStation(station);
         // A largura costuma se repetir; a frequência muda a cada linha.
         inputs[0].value = "";
         inputs[0].focus();
     }
+
+    const editor = window.EditableList.setup({
+        list,
+        itemSelector: "tr[data-mhz]",
+        getEntry: (row) => row.closest("[data-estacao]"),
+        getAddButton: (station) => station.querySelector("[data-frequencia-adicionar]"),
+        fill(row, station) {
+            const frequency = station.querySelector("[data-frequencia]");
+            frequency.value = row.dataset.mhz.replace(",", ".");
+            station.querySelector("[data-largura]").value = row.dataset.khz;
+            showError(station, "");
+            frequency.focus();
+        },
+        clear(station) {
+            station.querySelector("[data-frequencia]").value = "";
+            station.querySelector("[data-largura]").value = "";
+            showError(station, "");
+        },
+    });
 
     // --- Eventos ---
 

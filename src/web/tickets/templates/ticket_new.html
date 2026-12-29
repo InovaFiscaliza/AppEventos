@@ -1,6 +1,7 @@
 {# Abertura manual de ticket. Recebe o contexto de tickets/ticket_form.html. #}
 {% extends "tickets/ticket_layout.html" %}
 {% set page_title = "Abrir ticket" %}
+{% set is_new_ticket = true %}
 
 {% block ticket_content %}
 {% set form_action = url_for("save_ticket") %}

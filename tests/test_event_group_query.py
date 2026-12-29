@@ -67,7 +67,7 @@ def test_group_page_shows_events_and_batches(login) -> None:
     assert "01/06/2027" in page.text and "01/07/2027" in page.text
     assert "Copa - Salvador" in page.text and "Eventos desativados (1)" in page.text
     assert "Copa - Recife" in html and "São João" not in html
-    assert "Vale em todo o grupo" in page.text
+    assert "Em todo o grupo 1" in page.text and "0 de 500 usadas" in page.text
     assert not [path for path in page.links if path.endswith("/arte")]
 
 
@@ -113,7 +113,6 @@ def test_group_art_is_saved_for_the_batch(
 def batch_writes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
     """Substitui as gravações dos lotes, aceitas por padrão."""
     mocks = {
-        "insert_batches": Mock(),
         "delete_batches": Mock(return_value=True),
     }
     for name, mock in mocks.items():

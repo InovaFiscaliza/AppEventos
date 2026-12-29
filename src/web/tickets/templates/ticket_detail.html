@@ -7,9 +7,9 @@
 <div class="consulta-barra">
     <a class="consulta-voltar" href="{{ url_for('tickets') }}">Todos os tickets de {{ work_event.NO_EVENTO }}</a>
     {% if can_edit %}
-    <div class="consulta-ferramentas">
-        <a class="consulta-icone consulta-editar" href="{{ url_for('ticket_detail', ticket_id=ticket.ID_TICKET) }}?edit=1"
-           aria-label="Editar ticket" data-dica="Editar ticket"></a>
+    <div class="consulta-ferramentas acoes">
+        <a class="btn btn-secondary icone-editar" href="{{ url_for('ticket_detail', ticket_id=ticket.ID_TICKET) }}?edit=1"
+           aria-label="Editar ticket">Editar</a>
     </div>
     {% endif %}
 </div>
@@ -23,7 +23,7 @@
 
 <section class="wf-panel ticket-painel" aria-labelledby="ticket-titulo">
     <div class="ticket-topo">
-        <h1 id="ticket-titulo" class="wf-panel-title">Ticket {{ ticket.ID_TICKET }}</h1>
+        <h2 id="ticket-titulo" class="wf-panel-title">Ticket {{ ticket.ID_TICKET }}</h2>
         <span class="consulta-situacao consulta-{{ ticket.status_class }}">{{ ticket.status }}</span>
     </div>
     <dl class="ticket-dados">

@@ -1,4 +1,4 @@
-{# Resultado de uma operação. Recebe notice com kind ("sucesso" ou "falha", que compõe a classe CSS), title, text e, opcionalmente, offer_new. app.js o abre. #}
+{# Resultado de uma operação. Recebe notice com kind ("sucesso" ou "falha", que compõe a classe CSS), title, text e, opcionalmente, offer_new. app-<n>.js o abre. #}
 <dialog id="aviso" class="wf-panel aviso aviso-{{ notice.kind }}"
         aria-labelledby="aviso-titulo" aria-describedby="aviso-texto">
     <form method="dialog">
@@ -9,7 +9,7 @@
     <p id="aviso-texto">{{ notice.text }}</p>
     {% if notice.kind == "sucesso" and notice.offer_new %}
     {# O evento criado vira o de trabalho; cadastrar outro exige limpar a seleção. #}
-    <form method="post" action="{{ url_for('select_context') }}" class="aviso-acoes acoes">
+    <form method="post" data-carregando="Carregando" action="{{ url_for('select_context') }}" class="acoes">
         <input type="hidden" name="event_id" value="">
         <input type="hidden" name="next_route" value="new_event">
         <button type="submit" class="btn btn-primary" autofocus>Cadastrar outro evento</button>

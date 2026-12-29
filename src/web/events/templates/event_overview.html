@@ -1,11 +1,12 @@
 {# Página de um evento ativo, que passa a ser o escolhido. Recebe overview (event_overview.py), ou #}
 {# None se a leitura falhou, notice e, do cabeçalho, active_event e event_permissions. #}
 {% extends "layout/base.html" %}
-{% from "events/label_svg.html" import label_svg %}
+{% set is_event_home = true %}{# marca a opção Evento no menu #}
+{% from "events/label_cards.html" import label_cards with context %}
 
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query.css') }}?v=19">
-<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-4.css') }}">
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/query-5.css') }}">
+<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-8.css') }}">
 {% endblock %}
 
 {% block content %}
@@ -47,15 +48,15 @@
         </div>
         {% endif %}
         {# Limpa o evento, como a opção vazia do seletor do topo, e volta à escolha. #}
-        <form method="post" action="{{ url_for('select_context') }}" class="evento-acoes">
+        <form method="post" data-carregando="Carregando" action="{{ url_for('select_context') }}" class="evento-acoes acoes">
             <input type="hidden" name="event_id" value="">
             <input type="hidden" name="next_route" value="index">
-            <button type="submit" class="evento-acao evento-acao-trocar">Trocar evento</button>
+            <button type="submit" class="btn btn-secondary icone-trocar">Trocar evento</button>
             {% if can_edit %}
-            <a class="evento-acao evento-acao-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1">Editar</a>
+            <a class="btn btn-secondary icone-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1">Editar</a>
             {% endif %}
             {% if can_delete %}
-            <button type="button" class="evento-acao evento-acao-excluir" data-abre-dialogo="excluir-evento">Excluir</button>
+            <button type="button" class="btn btn-secondary icone-excluir" data-abre-dialogo="excluir-evento">Excluir</button>
             {% endif %}
         </form>
     </section>
@@ -109,20 +110,9 @@
         </section>
 
         {% if overview.label_models %}
-        {% set permission_labels = {"UM_LOCAL": "Permitido em um local", "TODOS": "Permitido em todos", "NAO_PERMITIDO": "Não permitido"} %}
         <section class="wf-panel evento-bloco" aria-labelledby="evento-etiquetas">
             <h2 id="evento-etiquetas" class="wf-panel-title">Etiquetas</h2>
-            <ul class="evento-etiquetas">
-                {% for model in overview.label_models %}
-                {% set batch = model[0] %}
-                <li>
-                    {{ label_svg(batch.acronym, batch.color_code, "%05d" | format(batch.initial_number), batch.permission_code == "NAO_PERMITIDO", batch.art,
-                                 url_for("label_art_image", art_id=batch.art.id) if batch.art else "") }}
-                    <span>{{ permission_labels.get(batch.permission_code, batch.permission_code) }}
-                        {% for item in model %}<small>{{ item.range_text }}</small>{% endfor %}</span>
-                </li>
-                {% endfor %}
-            </ul>
+            {{ label_cards(overview.label_models) }}
         </section>
         {% endif %}
 

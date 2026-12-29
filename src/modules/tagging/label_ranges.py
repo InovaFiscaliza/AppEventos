@@ -87,7 +87,7 @@ class LabelRanges:
 
         Args:
             ranges (Iterable[LabelRange]): Faixas lidas por `parse`, inclusive as
-                de uso não permitido.
+                proibidas.
 
         Returns:
             None.

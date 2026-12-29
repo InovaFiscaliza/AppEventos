@@ -62,7 +62,7 @@
                                maxlength="13" autocomplete="off" placeholder="Ex.: 12,5" data-largura>
                     </div>
                     <div class="teste-linha-direita acoes teste-emissao-botao">
-                        <button type="button" class="btn btn-secondary" data-frequencia-adicionar>Adicionar frequência</button>
+                        <button type="button" class="btn btn-secondary icone-adicionar" data-frequencia-adicionar>Adicionar frequência</button>
                     </div>
                     <p class="teste-erro form-campo-largo" role="alert" data-estacao-erro></p>
                 </div>
@@ -83,8 +83,10 @@
                             <tr data-mhz="{{ mhz }}" data-khz="{{ khz }}">
                                 <td>{{ mhz }}</td>
                                 <td>{{ khz }}</td>
-                                <td><button type="button" class="teste-remover" aria-label="Remover frequência {{ mhz }} MHz"
-                                            title="Remover frequência {{ mhz }} MHz">×</button></td>
+                                <td><button type="button" class="botao-linha icone-editar teste-editar" aria-label="Editar frequência {{ mhz }} MHz"
+                                            title="Editar frequência {{ mhz }} MHz"></button>
+                                    <button type="button" class="botao-linha icone-remover teste-remover" aria-label="Remover frequência {{ mhz }} MHz"
+                                            title="Remover frequência {{ mhz }} MHz"></button></td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -93,8 +95,8 @@
             </div>
         </div>
     </details>
-    <button type="button" class="teste-remover" data-estacao-remover aria-label="Remover estação {{ station.number }}"
-            title="Remover estação {{ station.number }}">×</button>
+    <button type="button" class="botao-linha icone-remover teste-remover" data-estacao-remover aria-label="Remover estação {{ station.number }}"
+            title="Remover estação {{ station.number }}"></button>
 </li>
 {% endmacro %}
 
@@ -197,20 +199,23 @@
         </ul>
         <p id="ute-estacoes-erro" class="teste-erro" role="alert"></p>
         <div class="teste-linha-direita acoes">
-            <button type="button" id="ute-estacao-adicionar" class="btn btn-secondary">Adicionar estação</button>
+            <button type="button" id="ute-estacao-adicionar" class="btn btn-secondary icone-adicionar">Adicionar estação</button>
         </div>
         <template id="ute-estacao-modelo">{{ station_card({}, "nova", true) }}</template>
     </fieldset>
 
-    {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
-    {% if mode == "cadastro" %}
     <div class="acoes-pagina acoes">
+        {% if mode == "cadastro" %}
         <a class="btn btn-secondary" href="{{ url_for('registration') }}">Cancelar</a>
         <button type="submit" class="btn btn-primary">{{ "Aprovar e gravar" if reading else "Gravar UTE" }}</button>
+        {% else %}
+        <a class="btn btn-secondary" href="{{ url_for('query_ute_detail', ute_id=ute.ID_UTE) }}">Cancelar</a>
+        <button type="submit" class="btn btn-primary">Salvar alterações</button>
+        {% endif %}
     </div>
-    {% endif %}
 </form>
 {% include "layout/map_picker.html" %}
-<script src="{{ url_for('common_static', path='js/record-form-6.js') }}" defer></script>
+<script src="{{ url_for('layout_static', path='js/editable-list-1.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/record-form-11.js') }}" defer></script>
 <script src="{{ url_for('common_static', path='js/municipality-3.js') }}" defer></script>
-<script src="{{ url_for('utes_static', path='js/ute-form-4.js') }}" defer></script>
+<script src="{{ url_for('utes_static', path='js/ute-form-7.js') }}" defer></script>

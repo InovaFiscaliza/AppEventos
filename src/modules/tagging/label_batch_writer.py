@@ -1,6 +1,7 @@
 """Grava lotes de etiquetas sem deixar que as numerações se sobreponham."""
 
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 
 from src.modules.arts.label_art_reader import LabelArtReader
 from src.modules.arts.models import LabelArt
@@ -71,6 +72,104 @@ class LabelBatchWriter(LabelArtReader):
                 self._insert_row(
                     LabelBatch.TABLE, {**batch.columns(), "ID_ARTE_ETIQUETA": art_id}
                 )
+
+    def _link_batches(
+        self, batch_ids: Sequence[int], group_id: int, event_id: int
+    ) -> bool:
+        """Liga a um evento lotes de sede do grupo que aguardavam, tudo ou nada.
+
+        Args:
+            batch_ids (Sequence[int]): Lotes, sem repetição.
+            group_id (int): Grupo dos lotes e do evento.
+            event_id (int): Evento da sede.
+
+        Returns:
+            bool: False se um lote não existir mais no grupo ou já estiver
+                ligado; dentro de uma transação, o chamador deve desfazê-la.
+
+        Raises:
+            BatchOverlapError: Se o evento ficar com números repetidos.
+            psycopg.Error: Se a gravação falhar.
+        """
+        with self._unit_of_work():
+            self._lock_group(group_id)
+            rows = self._select_batch(
+                LabelBatch.TABLE,
+                {"ID_LOTE_ETIQUETA__in": list(batch_ids), "ID_GRUPO_EVENTO": group_id},
+                for_update=True,
+            )
+            batches = [LabelBatch.from_row(row) for row in rows]
+            if len(batches) != len(batch_ids) or not all(
+                batch.is_waiting for batch in batches
+            ):
+                return False
+            for batch in batches:
+                self._check_overlap(replace(batch, event_id=event_id))
+                self._update_row(
+                    LabelBatch.TABLE,
+                    {"ID_EVENTO": event_id},
+                    {"ID_LOTE_ETIQUETA": batch.id},
+                )
+        return True
+
+    def _unlink_batches(
+        self, batch_ids: Sequence[int], group_id: int, event_id: int
+    ) -> bool:
+        """Desliga lotes de um evento, tudo ou nada: eles voltam a aguardar no grupo.
+
+        Args:
+            batch_ids (Sequence[int]): Lotes, sem repetição.
+            group_id (int): Grupo dos lotes e do evento.
+            event_id (int): Evento a que eles estão ligados.
+
+        Returns:
+            bool: False se um lote não for mais do evento; dentro de uma
+                transação, o chamador deve desfazê-la.
+
+        Raises:
+            TaggingError: Se um lote já tiver etiquetas usadas em testes.
+            psycopg.Error: Se a gravação falhar.
+        """
+        with self._unit_of_work():
+            # O bloqueio segura a gravação de testes com etiquetas destes lotes.
+            rows = self._select_batch(
+                LabelBatch.TABLE,
+                {
+                    "ID_LOTE_ETIQUETA__in": list(batch_ids),
+                    "ID_GRUPO_EVENTO": group_id,
+                    "ID_EVENTO": event_id,
+                },
+                for_update=True,
+            )
+            if len(rows) != len(batch_ids):
+                return False
+            for batch in map(LabelBatch.from_row, rows):
+                self._check_used_labels(batch, replace(batch, event_id=None))
+                self._update_row(
+                    LabelBatch.TABLE,
+                    {"ID_EVENTO": None},
+                    {"ID_LOTE_ETIQUETA": batch.id},
+                )
+        return True
+
+    def _lock_group(self, group_id: int) -> None:
+        """Bloqueia o grupo, dono da numeração, até o fim da transação.
+
+        Args:
+            group_id (int): ID_GRUPO_EVENTO.
+
+        Returns:
+            None.
+
+        Raises:
+            psycopg.Error: Se a consulta falhar.
+        """
+        self._select_batch(
+            "TB_GRUPO_EVENTO",
+            {"ID_GRUPO_EVENTO": group_id},
+            columns=("ID_GRUPO_EVENTO",),
+            for_update=True,
+        )
 
     def _apply_batch_changes(self, group_id: int, changes: LabelBatchChanges) -> bool:
         """Exclui, altera e acrescenta lotes do grupo, tudo ou nada.

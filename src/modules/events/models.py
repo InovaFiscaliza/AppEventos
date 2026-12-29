@@ -10,11 +10,7 @@ from pydantic import Field
 
 from src.infra.db_handler import DbRow
 from src.modules.common.models import RegistrationError
-from src.modules.tagging.models import (
-    GroupLabelFieldsData,
-    LabelBatchFormData,
-    LabelFieldsData,
-)
+from src.modules.tagging.models import LabelFieldsData, LabelRangesData
 
 # Limite de NO_EVENTO, também aplicado ao nome sugerido pela ação.
 MAX_NAME_LENGTH = 200
@@ -258,11 +254,11 @@ class EventGroup:
         }
 
 
-class EventGroupFormData(GroupLabelFieldsData):
+class EventGroupFormData(LabelFieldsData):
     """Campos do formulário de grupo de eventos, como texto.
 
-    As etiquetas `label_*` valem em todos os eventos; as `local_*`, cada uma
-    na sede do seu prefixo.
+    As etiquetas valem em todos os eventos, são proibidas neles ou aguardam o
+    evento da sede do prefixo.
 
     Args:
         name (str): Nome do grupo.
@@ -276,11 +272,11 @@ class EventGroupFormData(GroupLabelFieldsData):
     has_labeling_test: str = "0"
 
 
-class EventGroupEditData(LabelBatchFormData):
+class EventGroupEditData(LabelRangesData):
     """Campos da edição do grupo na Consulta, como texto.
 
-    Os lotes gravados vêm em listas paralelas, uma posição por faixa; os de
-    LabelBatchFormData são os do Novo lote.
+    Os lotes gravados vêm em listas paralelas, uma posição por faixa; os campos
+    de LabelRangesData são as faixas novas.
 
     Args:
         name (str): Nome do grupo.
@@ -292,8 +288,8 @@ class EventGroupEditData(LabelBatchFormData):
         batch_event_ids (list[str]): Evento da sede ligado a cada faixa; vazio
             quando aguarda ou quando o lote vale em todo o grupo.
         deleted_batch_ids (list[str]): Faixas marcadas para excluir.
-        seat_event_id (str): Evento do Novo lote regional; vazio quando o evento
-            ainda não foi cadastrado.
+        label_event_ids (list[str]): Evento de cada faixa nova permitida em um
+            local; vazio nas outras e quando o evento ainda não foi cadastrado.
 
     Returns:
         EventGroupEditData: Valores recebidos, ainda sem validação.
@@ -307,7 +303,7 @@ class EventGroupEditData(LabelBatchFormData):
     batch_final_numbers: list[str] = Field(default_factory=list)
     batch_event_ids: list[str] = Field(default_factory=list)
     deleted_batch_ids: list[str] = Field(default_factory=list)
-    seat_event_id: str = ""
+    label_event_ids: list[str] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -343,8 +339,8 @@ class EventFormData(LabelFieldsData):
     """Agrupa os valores recebidos para cadastrar o evento.
 
     Os nomes dos campos são os atributos `name` do formulário de evento. As
-    etiquetas de LabelFieldsData só valem no cadastro; as de uso não permitido,
-    só no evento fora de grupo, porque num grupo elas são do grupo.
+    etiquetas proibidas de LabelFieldsData só valem no evento fora de grupo, porque
+    num grupo elas são do grupo.
 
     Args:
         name (str): Nome do evento.
@@ -365,6 +361,10 @@ class EventFormData(LabelFieldsData):
             cadastrados, gravados em TB_FISCAL junto com o evento.
         inspection_action_code (str): Código numérico da ação de inspeção.
         action_receipt (str): Comprovante emitido na consulta da ação.
+        linked_batch_ids (list[str]): ID_LOTE_ETIQUETA dos lotes do grupo marcados
+            para o evento.
+        own_batch_ids (list[str]): Lotes que já eram do evento quando a edição foi
+            aberta. Os que não estiverem em `linked_batch_ids` voltam ao grupo.
 
     Returns:
         EventFormData: Valores ainda sujeitos às regras de validação.
@@ -385,6 +385,8 @@ class EventFormData(LabelFieldsData):
     new_fiscal_names: list[str] = Field(default_factory=list)
     inspection_action_code: str = ""
     action_receipt: str = ""
+    linked_batch_ids: list[str] = Field(default_factory=list)
+    own_batch_ids: list[str] = Field(default_factory=list)
 
 
 class EventError(RegistrationError):

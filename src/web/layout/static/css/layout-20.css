@@ -1,7 +1,7 @@
 /* CSS compartilhado por todas as páginas, carregado depois dos temas do OutSystems.
    Aqui ficam os componentes usados em mais de um menu (Cadastro, Consulta) ou em
    mais de um formulário. O que é exclusivo dos formulários ou da Consulta fica
-   em forms-<n>.css e query.css.
+   em forms-<n>.css e query-<n>.css.
 
    Seções, na ordem em que aparecem na tela:
    1. Fontes
@@ -15,7 +15,7 @@
    9. Evento de trabalho
    10. Painéis
    11. Campos
-   12. Botões e ações
+   12. Botões, ações e dicas
    13. Diálogos
    14. Aviso
    15. Utilitários */
@@ -27,6 +27,14 @@
     src: url("../fonts/rawline/rawline-400.woff2") format("woff2");
     font-style: normal;
     font-weight: 400;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: Rawline;
+    src: url("../fonts/rawline/rawline-500.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 500;
     font-display: swap;
 }
 
@@ -72,12 +80,77 @@
     --wf-surface: var(--color-neutral-0);
     --wf-surface-soft: var(--color-neutral-1);
     --wf-accent: var(--color-blue-dark);
-    --wf-accent-dark: var(--color-blue-darker);
 
-    /* Azul institucional (texto e marca), borda clara e texto padrão */
+    /* Azul-marinho dos rótulos, borda clara e texto padrão */
     --azul: #12355e;
     --borda: #c9d9e8;
     --texto: #142a40;
+
+    /* Situações: cor do texto e do ícone, e fundo claro da mesma situação */
+    --cor-sucesso: #1b7a3d;
+    --fundo-sucesso: #edf8f0;
+    --cor-alerta: #8a5a00;
+    --fundo-alerta: #fff6e0;
+    --cor-erro: #b3261e;
+    --fundo-erro: #fdeeed;
+    --cor-destaque: #1c4f82;
+    --fundo-destaque: #e8f2fb;
+
+    /* Texto: só estes tamanhos. Em px porque o tema muda a base do rem para 12px. */
+    --fonte-pequena: 12px; /* dicas, selos, dados secundários */
+    --fonte-menu: 13px; /* links do cabeçalho */
+    --fonte-base: 14px; /* texto, rótulos, campos, botões e tabelas */
+    --fonte-subtitulo: 16px; /* títulos de painel e de cartão */
+    --fonte-titulo: 20px; /* título da página ou do diálogo */
+    --fonte-capa: clamp(20px, 5vw, 28px); /* nome do evento ou do grupo */
+    --fonte-campo: var(--fonte-base);
+
+    /* Campos e botões */
+    --raio: var(--border-radius-intermediate);
+    --altura-controle: 44px;
+
+    /* Ícones do FontAwesome: um significado, um desenho. Nenhum outro arquivo traz
+       código de ícone, nem sinal digitado (×, +, ✎, ⚠) no lugar de um deles. */
+    --icone-tamanho: 16px;
+    --icone-adicionar: "\f067";
+    --icone-alerta: "\f071";
+    --icone-arte: "\f03e";
+    --icone-avancar: "\f054";
+    --icone-bloqueado: "\f023";
+    --icone-cadastro: "\f044";
+    --icone-carregando: "\f110";
+    --icone-desenvolvedor: "\f121";
+    --icone-editar: "\f040";
+    --icone-etiqueta: "\f02a";
+    --icone-excluir: "\f1f8";
+    --icone-fiscais: "\f0c0";
+    --icone-grupo: "\f0e8";
+    --icone-inicio: "\f015";
+    --icone-limpar: "\f12d";
+    --icone-local: "\f041";
+    --icone-menu: "\f0c9";
+    --icone-perfil: "\f132";
+    --icone-periodo: "\f073";
+    --icone-pesquisar: "\f002";
+    --icone-pessoa: "\f007";
+    --icone-pessoa-nova: "\f234";
+    --icone-reativar: "\f0e2";
+    --icone-remover: "\f00d"; /* também fecha janelas e marca erro */
+    --icone-sinal: "\f012";
+    --icone-sucesso: "\f00c";
+    --icone-teste: "\f02c";
+    --icone-ticket: "\f145";
+    --icone-trocar: "\f0ec";
+    --icone-ute: "\f0a3";
+    --icone-vinculo: "\f0c1";
+    --icone-voltar: "\f060";
+}
+
+/* No toque, 16px: abaixo disso o iPhone amplia a página ao focar o campo. */
+@media (pointer: coarse) {
+    :root {
+        --fonte-campo: 16px;
+    }
 }
 
 /* ===== 3. Página ===== */
@@ -97,7 +170,9 @@ body {
     min-height: 100%;
     margin: 0;
     overflow: visible !important;
-    font-family: Arial, sans-serif;
+    font-family: Rawline, Arial, sans-serif;
+    font-size: var(--fonte-base);
+    font-weight: 500;
     color: var(--texto);
     background: #fff;
 }
@@ -113,6 +188,8 @@ body .conteudo-centralizado {
 }
 
 /* ===== 4. Cabeçalho ===== */
+
+/* Todo o texto do cabeçalho é pequeno e sem negrito; só os links e a marca são maiores. */
 
 body .layout.layout-top.fixed-header .header {
     z-index: 1100;
@@ -143,15 +220,15 @@ body .layout.layout-top.fixed-header .header {
     height: 40px;
     padding: 0;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--raio);
     background: transparent;
     color: #fff;
     cursor: pointer;
 }
 
 .botao-menu::before {
-    content: "\f0c9";
-    font: 1.25rem/1 FontAwesome;
+    content: var(--icone-menu);
+    font: var(--icone-tamanho)/1 FontAwesome;
 }
 
 .header .botao-menu:hover {
@@ -204,16 +281,15 @@ body .layout.layout-top.fixed-header .header {
     padding-right: 1rem;
 }
 
-.wf-header-link > span,
-.app-topo-evento > label {
-    font-size: var(--font-size-h6);
-    font-weight: var(--font-semi-bold);
-    letter-spacing: 0.01em;
+.wf-header-link > span {
+    font-size: var(--fonte-base);
+    font-weight: 400;
     white-space: nowrap;
 }
 
 .header .wf-header-link small {
     display: block;
+    font-size: var(--fonte-pequena);
     color: #d0e0ed;
 }
 
@@ -229,6 +305,8 @@ body .layout.layout-top.fixed-header .header {
     padding-inline: clamp(0.65rem, 1vw, 1rem);
     border-block-end: var(--border-size-m) solid transparent;
     color: var(--color-neutral-0);
+    font-size: var(--fonte-menu);
+    font-weight: 400;
     text-decoration: none;
     white-space: nowrap;
 }
@@ -254,20 +332,28 @@ body .layout.layout-top.fixed-header .header {
 
 .header .app-topo-evento label {
     color: #d0e0ed;
-    font-size: 0.8125rem;
-    font-weight: 600;
-    letter-spacing: normal;
+    font-size: var(--fonte-pequena);
+    font-weight: 400;
+    white-space: nowrap;
 }
 
 .header .app-topo-evento select {
-    width: 140px;
+    width: 180px;
     height: 32px;
     padding: 0 1.75rem 0 0.625rem;
     border-color: #ffffff46;
-    border-radius: 6px;
+    border-radius: var(--raio);
     background: #ffffff12;
     color: #fff;
+    font-weight: 400;
     cursor: pointer;
+}
+
+/* No toque, vale --fonte-campo: com letra menor, o iPhone aproxima a página. */
+@media (pointer: fine) {
+    .header .app-topo-evento select {
+        font-size: var(--fonte-pequena);
+    }
 }
 
 .header .app-topo-evento option {
@@ -291,15 +377,6 @@ body .layout.layout-top.fixed-header .header {
 .header .wf-header-link:focus-visible,
 .header .app-perfil-menu summary:focus-visible {
     outline: var(--border-size-m) solid var(--color-yellow-anatel);
-}
-
-@media (min-width: 64rem) {
-    .wf-header-link > span,
-    .app-topo-evento > label {
-        font-size: var(--font-size-base);
-        font-weight: var(--font-intermediate);
-        letter-spacing: normal;
-    }
 }
 
 /* Telas médias: os links do cabeçalho ficam só no menu lateral. */
@@ -368,7 +445,8 @@ body .layout.layout-top.fixed-header .header {
     margin-left: auto;
     padding: 0 var(--space-base);
     color: var(--color-white-anatel);
-    font-size: var(--font-size-s);
+    font-size: var(--fonte-pequena);
+    font-weight: 400;
     line-height: 1.5;
 }
 
@@ -429,8 +507,8 @@ body .layout.layout-top.fixed-header .header {
 .header .app-perfil-iniciais {
     background: #1c62a0;
     color: #fff;
-    font-size: 11px;
-    font-weight: 700;
+    font-size: var(--fonte-pequena);
+    font-weight: 400;
 }
 
 .header .app-perfil-menu {
@@ -444,7 +522,7 @@ body .layout.layout-top.fixed-header .header {
     gap: 0.5rem;
     min-height: 34px;
     padding: 0.25rem 0.5rem;
-    border-radius: 6px;
+    border-radius: var(--raio);
     list-style: none;
     cursor: pointer;
 }
@@ -473,7 +551,7 @@ body .layout.layout-top.fixed-header .header {
     min-width: 12rem;
     padding: 0.625rem;
     border-radius: 4px;
-    background: #e8f2fb;
+    background: var(--fundo-destaque);
     box-shadow: 0 2px 8px #12345440;
 }
 
@@ -506,8 +584,8 @@ body .layout.layout-top.fixed-header .header {
     position: relative;
     padding: 0.25rem 0;
     border: 1px solid #c9d9e8;
-    border-radius: 10px;
-    background: #e8f2fb;
+    border-radius: var(--raio);
+    background: var(--fundo-destaque);
 }
 
 /* Cada perfil */
@@ -521,7 +599,7 @@ body .layout.layout-top.fixed-header .header {
     border-radius: 4px;
     background: transparent;
     color: #12457e;
-    font-size: 0.8125rem;
+    font-size: var(--fonte-pequena);
     text-align: left;
     white-space: nowrap;
     cursor: pointer;
@@ -625,8 +703,8 @@ body:has(.menu-lateral[open]) {
 }
 
 .menu-lateral-sistema {
-    color: #1667ad;
-    font-size: 0.75rem;
+    color: var(--wf-accent);
+    font-size: var(--fonte-pequena);
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -634,8 +712,8 @@ body:has(.menu-lateral[open]) {
 
 .menu-lateral-titulo {
     margin: 0;
-    color: #1667ad;
-    font-size: 1.375rem;
+    color: var(--wf-accent);
+    font-size: var(--fonte-titulo);
     font-weight: 600;
     line-height: 1.25;
 }
@@ -647,20 +725,20 @@ body:has(.menu-lateral[open]) {
     width: 40px;
     height: 40px;
     padding: 0;
-    border: 1px solid #1667ad;
+    border: 1px solid var(--wf-accent);
     border-radius: 50%;
     background: #fff;
-    color: #1667ad;
+    color: var(--wf-accent);
     cursor: pointer;
 }
 
 .menu-lateral-fechar::before {
-    content: "\f060";
-    font: 1rem/1 FontAwesome;
+    content: var(--icone-voltar);
+    font: var(--icone-tamanho)/1 FontAwesome;
 }
 
 .menu-lateral-fechar:hover {
-    background: #e8f2fb;
+    background: var(--fundo-destaque);
 }
 
 .menu-lateral-links {
@@ -677,7 +755,7 @@ body:has(.menu-lateral[open]) {
     padding-inline: 0.875rem;
     border-left: 2px solid transparent;
     border-radius: 4px;
-    color: #1667ad;
+    color: var(--wf-accent);
     font-weight: 600;
     text-decoration: none;
 }
@@ -685,19 +763,19 @@ body:has(.menu-lateral[open]) {
 /* O desenho do ícone vem da classe icone-* do link (seção Ícones). */
 .menu-lateral-links > *::before {
     width: 1.25rem;
-    font: 1rem/1 FontAwesome;
+    font: var(--icone-tamanho)/1 FontAwesome;
     text-align: center;
 }
 
 /* Especificidade maior que a da cor de link visitado do tema. */
 .menu-lateral-links > a:link,
 .menu-lateral-links > a:visited {
-    color: #1667ad;
+    color: var(--wf-accent);
 }
 
 .menu-lateral-links > a:hover,
 .menu-lateral-links > a[aria-current="page"] {
-    background: #e8f2fb;
+    background: var(--fundo-destaque);
     color: #123454;
     text-decoration: none;
 }
@@ -708,13 +786,13 @@ body:has(.menu-lateral[open]) {
 
 /* Módulos ainda sem página */
 .menu-lateral-links > span {
-    color: #66707c;
+    color: var(--wf-text-muted);
     font-weight: 400;
 }
 
 .menu-lateral-links > a:focus-visible,
 .menu-lateral-fechar:focus-visible {
-    outline: 2px solid #1667ad;
+    outline: 2px solid var(--wf-accent);
     outline-offset: -2px;
 }
 
@@ -732,24 +810,36 @@ body:has(.menu-lateral[open]) {
    que também podem ir em um link que desenha o próprio ícone (menu lateral). */
 .icone {
     flex: none;
-    font: 1.125rem/1 FontAwesome;
+    font: var(--icone-tamanho)/1 FontAwesome;
 }
 
 /* Módulos */
-.icone-inicio::before { content: "\f015"; }
-.icone-cadastro::before { content: "\f044"; }
-.icone-consulta::before { content: "\f002"; }
-.icone-tickets::before { content: "\f145"; }
-.icone-fiscais::before { content: "\f0c0"; }
+.icone-inicio::before { content: var(--icone-inicio); }
+.icone-cadastro::before { content: var(--icone-cadastro); }
+.icone-consulta::before { content: var(--icone-pesquisar); }
+.icone-tickets::before { content: var(--icone-ticket); }
+.icone-fiscais::before { content: var(--icone-fiscais); }
 
 /* Tipos de registro (as chaves de registration_types e query_types) */
-.icone-evento::before { content: "\f073"; }
-.icone-grupo-de-eventos::before { content: "\f0e8"; }
-.icone-teste-e-etiquetagem::before { content: "\f02c"; }
-.icone-etiqueta::before { content: "\f02a"; }
-.icone-incidente::before { content: "\f071"; }
-.icone-emissao-suspeita::before { content: "\f012"; }
-.icone-ute::before { content: "\f0a3"; }
+.icone-evento::before { content: var(--icone-periodo); }
+.icone-grupo-de-eventos::before { content: var(--icone-grupo); }
+.icone-teste-e-etiquetagem::before { content: var(--icone-teste); }
+.icone-etiqueta::before { content: var(--icone-etiqueta); }
+.icone-incidente::before { content: var(--icone-alerta); }
+.icone-emissao-suspeita::before { content: var(--icone-sinal); }
+.icone-ute::before { content: var(--icone-ute); }
+
+/* Ações */
+.icone-adicionar::before { content: var(--icone-adicionar); }
+.icone-arte::before { content: var(--icone-arte); }
+.icone-bloqueado::before { content: var(--icone-bloqueado); }
+.icone-editar::before { content: var(--icone-editar); }
+.icone-excluir::before { content: var(--icone-excluir); }
+.icone-limpar::before { content: var(--icone-limpar); }
+.icone-pesquisar::before { content: var(--icone-pesquisar); }
+.icone-reativar::before { content: var(--icone-reativar); }
+.icone-remover::before { content: var(--icone-remover); }
+.icone-trocar::before { content: var(--icone-trocar); }
 
 /* ===== 8. Módulo: caminho e menu de tipos dos menus Cadastro e Consulta ===== */
 
@@ -766,7 +856,7 @@ body:has(.menu-lateral[open]) {
     align-items: center;
     margin: 0;
     color: var(--wf-text-muted);
-    font-size: 13px;
+    font-size: var(--fonte-base);
 }
 
 .modulo-caminho a {
@@ -786,15 +876,15 @@ body:has(.menu-lateral[open]) {
 
 /* Painel com os tipos de registro */
 .modulo-tipos {
-    padding: 0.875rem;
+    padding: 16px;
     background: var(--wf-surface-soft);
 }
 
 .modulo-opcoes {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-    gap: 0.75rem;
-    margin-top: 0.75rem;
+    gap: 12px;
+    margin-top: 16px;
 }
 
 .modulo-opcao {
@@ -804,7 +894,7 @@ body:has(.menu-lateral[open]) {
     min-height: 3.75rem;
     padding: 0.5rem 1rem;
     border: 1px solid var(--wf-border);
-    border-radius: 6px;
+    border-radius: var(--raio);
     background: var(--wf-surface);
     color: var(--wf-accent);
     font-weight: 600;
@@ -812,13 +902,13 @@ body:has(.menu-lateral[open]) {
 }
 
 .modulo-opcao .icone {
-    font-size: 1.25rem;
+    font-size: var(--fonte-titulo);
 }
 
 .modulo-opcao:hover,
 .modulo-opcao[aria-current="page"] {
     border-color: var(--wf-accent);
-    background: #edf6ff;
+    background: var(--fundo-destaque);
     color: var(--wf-accent);
     text-decoration: none;
 }
@@ -857,7 +947,7 @@ body:has(.menu-lateral[open]) {
 .modulo-opcao small {
     display: block;
     color: var(--wf-text-muted);
-    font-size: 0.8125rem;
+    font-size: var(--fonte-pequena);
     font-weight: 400;
 }
 
@@ -888,7 +978,7 @@ body:has(.menu-lateral[open]) {
 
 /* O font-size vai no próprio select: ele não herda a fonte da caixa em volta. */
 .evento-trabalho-form .form-control {
-    font-size: 12px;
+    font-size: var(--fonte-pequena);
 }
 
 /* Página inicial (index.html) sem evento: a escolha. A do evento tem folha própria. */
@@ -907,20 +997,20 @@ body:has(.menu-lateral[open]) {
 
 .inicio-topo h1 {
     margin: 0;
-    color: var(--color-blue-dark);
-    font-size: 1.5rem;
+    color: var(--wf-accent);
+    font-size: var(--fonte-titulo);
     font-weight: 700;
     line-height: 1.3;
 }
 
 .inicio-topo p {
     margin: 0;
-    font-size: 1rem;
+    font-size: var(--fonte-subtitulo);
 }
 
 .inicio-topo .inicio-dica {
     color: var(--wf-text-muted);
-    font-size: 0.875rem;
+    font-size: var(--fonte-base);
 }
 
 .inicio-eventos {
@@ -933,12 +1023,12 @@ body:has(.menu-lateral[open]) {
 .inicio-secao {
     margin: 0 0 0.75rem;
     color: var(--wf-accent);
-    font-size: 1.125rem;
+    font-size: var(--fonte-subtitulo);
     text-align: center;
 }
 
 /* Poucos eventos ficam no centro, em vez de presos à esquerda. As duas classes
-   vencem a grade de query.css, carregado depois. */
+   vencem a grade de query-<n>.css, carregado depois. */
 .consulta-cartoes.inicio-cartoes {
     grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 20rem));
     justify-content: center;
@@ -949,7 +1039,7 @@ body:has(.menu-lateral[open]) {
     margin: 0 auto 1rem;
     padding: 0.5rem;
     color: var(--wf-accent);
-    font-size: 0.875rem;
+    font-size: var(--fonte-base);
     font-weight: 600;
     cursor: pointer;
 }
@@ -966,14 +1056,11 @@ body:has(.menu-lateral[open]) {
     align-items: center;
     gap: 0.5rem;
     min-height: 44px;
-    font-size: 0.875rem;
+    font-size: var(--fonte-base);
     font-weight: 600;
 }
 
-.inicio-atalhos > a::before { font: 1rem/1 FontAwesome; }
-.inicio-atalhos > .icone-pesquisar::before { content: "\f002"; }
-.inicio-atalhos > .icone-grupo::before { content: "\f0e8"; }
-.inicio-atalhos > .icone-novo::before { content: "\f067"; }
+.inicio-atalhos > a::before { font: var(--icone-tamanho)/1 FontAwesome; }
 
 @media (max-width: 480px) {
     .consulta-cartoes.inicio-cartoes {
@@ -992,20 +1079,27 @@ body:has(.menu-lateral[open]) {
 
 .wf-panel-title {
     margin: 0;
-    color: var(--color-blue-dark);
-    font-size: var(--font-size-h6);
-    font-weight: var(--font-semi-bold);
+    color: var(--wf-accent);
+    font-size: var(--fonte-subtitulo);
+    font-weight: 700;
     line-height: 1.3;
+}
+
+h1.wf-panel-title,
+dialog > .wf-panel-title {
+    font-size: var(--fonte-titulo);
 }
 
 /* ===== 11. Campos ===== */
 
+/* Rótulo, campo e dica. Texto, lista, data e número têm a mesma caixa em todas as
+   telas; as folhas dos módulos só mudam largura e posição. */
 label {
     display: block;
     margin-bottom: 6px;
-    font-size: 13px;
+    color: var(--azul);
+    font-size: var(--fonte-base);
     font-weight: 600;
-    color: var(--wf-text-soft);
 }
 
 button,
@@ -1015,36 +1109,79 @@ textarea {
     font-family: inherit;
 }
 
-.form-control,
-input[type="text"],
-input[type="search"],
-input[type="date"],
-input[type="number"],
-select,
-textarea {
-    width: 100%;
-    height: 38px;
-    padding: 8px 12px;
+.form-control {
+    display: block;
     box-sizing: border-box;
-    font-size: 13px;
-    color: var(--wf-text-strong);
+    width: 100%;
+    min-width: 0;
+    height: var(--altura-controle);
+    padding: 0 12px;
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    background: var(--wf-surface);
+    color: var(--texto);
+    font-size: var(--fonte-campo);
+    font-weight: 500;
     line-height: 1.4;
-    border: 1px solid var(--wf-border-strong);
-    border-radius: 8px;
-    background: #ffffff;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.form-control:focus,
-input[type="text"]:focus,
-input[type="search"]:focus,
-input[type="date"]:focus,
-input[type="number"]:focus,
-select:focus,
-textarea:focus {
+.form-control::placeholder {
+    color: #66768a;
+    font-style: normal;
+    font-weight: 400;
+    opacity: 1;
+}
+
+textarea.form-control {
+    height: auto;
+    min-height: 6rem;
+    padding: 10px 12px;
+    resize: vertical;
+}
+
+.form-control:focus {
     outline: none;
     border-color: #93c5fd;
     box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.24);
+}
+
+.form-control:disabled {
+    background: var(--wf-surface-soft);
+    opacity: 1;
+}
+
+/* Data e hora: o calendário que abre é o do navegador; o ícone fica à direita, na cor
+   dos demais ícones de campo. O tema põe flex no campo, e o ícone ficaria no meio. */
+.form-control:is([type="date"], [type="datetime-local"]) {
+    display: block;
+}
+
+.form-control::-webkit-datetime-edit {
+    flex: 1 1 auto;
+}
+
+.form-control::-webkit-calendar-picker-indicator {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    background: var(--azul);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M4 0h2v2h4V0h2v2h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h2zM3 6v8h10V6z'/%3E%3C/svg%3E") center / contain no-repeat;
+    cursor: pointer;
+}
+
+/* O tema zera a aparência de todo input (appearance: none) e some com rádios e
+   caixas de seleção; aqui eles voltam ao desenho nativo, na cor do sistema. */
+input:is([type="checkbox"], [type="radio"]) {
+    -webkit-appearance: auto;
+    appearance: auto;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--color-primary);
+    cursor: pointer;
 }
 
 /* Caixa em volta do select que desenha a seta. */
@@ -1059,8 +1196,8 @@ textarea:focus {
     right: 14px;
     width: 8px;
     height: 8px;
-    border-right: 2px solid #475569;
-    border-bottom: 2px solid #475569;
+    border-right: 2px solid var(--azul);
+    border-bottom: 2px solid var(--azul);
     transform: translateY(-65%) rotate(45deg);
     pointer-events: none;
 }
@@ -1072,52 +1209,94 @@ textarea:focus {
     padding-right: 40px;
 }
 
-/* Rótulo, campo e dica */
+/* Lista aberta com a largura do campo: o texto comprido quebra de linha. A nativa se
+   alarga até a opção mais comprida e sai do campo. No toque, vale a lista do aparelho;
+   sem suporte a base-select (Firefox, Safari), a do navegador. */
+@supports (appearance: base-select) {
+    @media (hover: hover) and (pointer: fine) {
+        .select-shell select.form-control,
+        .select-shell select.form-control::picker(select) {
+            appearance: base-select;
+        }
+
+        .select-shell select.form-control {
+            display: flex;
+            align-items: center;
+            overflow: clip;
+            overflow-clip-margin: content-box;
+            white-space: nowrap;
+        }
+
+        .select-shell select::picker-icon,
+        .select-shell option::checkmark {
+            display: none;
+        }
+
+        .select-shell select::picker(select) {
+            box-sizing: border-box;
+            inline-size: anchor-size(self-inline);
+            min-inline-size: 0;
+            max-block-size: 22rem;
+            margin-block: 4px;
+            padding: 4px;
+            border: 1px solid var(--borda);
+            border-radius: var(--raio);
+            background: var(--wf-surface);
+            box-shadow: 0 8px 24px #12345429;
+            color: var(--texto);
+            position-try-order: normal;
+        }
+
+        .select-shell option {
+            min-block-size: 0;
+            padding: 8px;
+            border-radius: var(--raio);
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+
+        .select-shell option:hover {
+            background: var(--wf-surface-soft);
+        }
+
+        .select-shell option:checked {
+            background: var(--fundo-destaque);
+            font-weight: 600;
+        }
+
+        .select-shell option:focus-visible {
+            outline: 2px solid var(--wf-accent);
+            outline-offset: -2px;
+        }
+
+        .select-shell optgroup {
+            color: var(--wf-text-muted);
+            font-size: var(--fonte-pequena);
+        }
+
+        .select-shell optgroup option {
+            color: var(--texto);
+        }
+    }
+}
+
 .form-field {
     margin-bottom: 0.85rem;
 }
 
-.form-field label {
-    display: block;
-    margin-bottom: 0.3rem;
-    color: var(--azul);
-    font-size: 0.875rem;
-    font-weight: 700;
-}
-
-.form-field select,
-.form-field input {
-    display: block;
-    width: 100%;
-    height: 45px;
-    padding: 0 0.85rem;
-    border: 1px solid var(--borda);
-    border-radius: 9px;
-    background: #fff;
-    color: var(--texto);
-    font: inherit;
-    font-size: 0.875rem;
-}
-
-.form-field select:disabled {
-    background: #eef6fc;
-    color: #6b8198;
-    opacity: 1;
-}
-
-.form-field input:disabled {
-    opacity: 1;
+small {
+    font-size: var(--fonte-pequena);
 }
 
 .form-field small {
     display: block;
     margin-top: 0.35rem;
     color: #567594;
-    font-size: 0.75rem;
+    font-size: var(--fonte-pequena);
 }
 
 .obrigatorio {
-    color: #c62828;
+    color: var(--cor-erro);
 }
 
 /* Erro no topo do formulário ou da página */
@@ -1125,13 +1304,13 @@ textarea:focus {
     margin: 0 0 1rem;
     padding: 0.75rem 1rem;
     border: 1px solid #e3a5a5;
-    border-radius: 9px;
-    background: #fdeeee;
-    color: #8a1f1f;
-    font-size: 0.875rem;
+    border-radius: var(--raio);
+    background: var(--fundo-erro);
+    color: var(--cor-erro);
+    font-size: var(--fonte-base);
 }
 
-/* ===== 12. Botões e ações ===== */
+/* ===== 12. Botões, ações e dicas ===== */
 
 /* Links com aparência de botão primário: o tema os deixaria com texto azul sobre azul. */
 a.btn.btn-primary:is(:link, :visited, :hover) {
@@ -1141,7 +1320,7 @@ a.btn.btn-primary:is(:link, :visited, :hover) {
 /* O tema pinta todo .btn de azul com texto branco no hover (.desktop .btn:hover).
    O secundário ganha o azul-claro dos demais hovers e mantém o texto na cor primária. */
 .desktop .btn-secondary:hover {
-    background-color: #e8f2fb;
+    background-color: var(--fundo-destaque);
     color: var(--color-primary);
 }
 
@@ -1155,16 +1334,17 @@ a.btn.btn-primary:is(:link, :visited, :hover) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 0.5rem;
     min-width: 0;
-    min-height: 44px;
+    min-height: var(--altura-controle);
     height: auto;
     margin: 0;
     padding: 0.55rem 1rem;
     border-width: 1px;
     border-style: solid;
-    border-radius: var(--border-radius-intermediate);
+    border-radius: var(--raio);
     box-shadow: none;
-    font-size: 0.875rem;
+    font-size: var(--fonte-base);
     font-weight: 600;
     line-height: 1.2;
     text-decoration: none;
@@ -1198,6 +1378,34 @@ a.btn.btn-primary:is(:link, :visited, :hover) {
     outline-offset: 2px;
 }
 
+.acoes > .btn[class*="icone-"]::before {
+    font: var(--icone-tamanho)/1 FontAwesome;
+}
+
+/* Excluir é vermelho em toda parte, menos no botão que confirma. */
+.acoes > .btn-secondary.icone-excluir {
+    border-color: var(--cor-erro);
+    color: var(--cor-erro);
+}
+
+.acoes > .btn-secondary:hover {
+    background: var(--fundo-destaque);
+}
+
+.acoes > .btn-secondary.icone-excluir:hover {
+    background: var(--fundo-erro);
+}
+
+.acoes > .btn-bloqueado,
+.acoes > .btn-bloqueado:hover {
+    background: var(--wf-surface);
+    cursor: not-allowed;
+}
+
+.acoes > .btn-bloqueado::before {
+    opacity: 0.5;
+}
+
 /* Ações no rodapé da página, alinhadas à direita. */
 .acoes-pagina {
     display: flex;
@@ -1206,32 +1414,135 @@ a.btn.btn-primary:is(:link, :visited, :hover) {
     margin-top: 1.5rem;
 }
 
-/* ===== 13. Diálogos ===== */
-
-/* Botões dos diálogos, inclusive dos criados dinamicamente. */
-dialog[class] .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-width: 0;
-    height: 36px;
-    padding: 0 14px;
-    border-radius: var(--border-radius-intermediate);
-    box-shadow: none;
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
+/* Botão só de ícone: em listas, tabelas e na pesquisa. Leva aria-label e uma dica. */
+.botao-icone {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--altura-controle);
+    height: var(--altura-controle);
+    padding: 0;
+    border: 1px solid var(--wf-border);
+    border-radius: var(--raio);
+    background: var(--wf-surface);
+    cursor: pointer;
+    text-decoration: none;
 }
 
-dialog[class] .btn:hover {
-    filter: none;
+.botao-icone,
+.botao-icone:is(:link, :visited) {
+    color: var(--wf-accent);
 }
 
-dialog[class] .btn:focus-visible {
-    outline: 2px solid var(--wf-accent);
+.botao-icone::before {
+    font: var(--icone-tamanho)/1 FontAwesome;
+}
+
+.botao-icone:is(:hover, :focus-visible) {
+    border-color: var(--wf-accent);
+    background: var(--fundo-destaque);
+}
+
+.botao-icone:focus-visible {
+    outline: 2px solid currentColor;
     outline-offset: 2px;
 }
+
+.botao-icone.icone-excluir {
+    color: var(--cor-erro);
+}
+
+.botao-icone.icone-excluir:is(:hover, :focus-visible) {
+    border-color: var(--cor-erro);
+    background: var(--fundo-erro);
+}
+
+/* Preenchido: há filtro aplicado. */
+.botao-icone.botao-icone-ativo {
+    border-color: var(--wf-accent);
+    background: var(--wf-accent);
+    color: #fff;
+}
+
+.botao-icone.botao-icone-bloqueado {
+    color: var(--wf-text-muted);
+    cursor: not-allowed;
+}
+
+.botao-icone-bloqueado::before {
+    opacity: 0.5;
+}
+
+/* Remover ou corrigir um item, na própria linha dele: sem moldura. */
+.botao-linha {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--wf-accent);
+    cursor: pointer;
+}
+
+.botao-linha::before {
+    font: var(--icone-tamanho)/1 FontAwesome;
+}
+
+.botao-linha:is(:hover, :focus-visible) {
+    background: var(--fundo-destaque);
+}
+
+.botao-linha.icone-remover:is(:hover, :focus-visible) {
+    background: var(--fundo-erro);
+    color: var(--cor-erro);
+}
+
+@media (pointer: coarse) {
+    .botao-linha {
+        width: var(--altura-controle);
+        height: var(--altura-controle);
+    }
+}
+
+/* Dica exibida ao passar o mouse ou focar; alinhada à direita do elemento. */
+[data-dica] {
+    position: relative;
+}
+
+[data-dica]::after {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 20;
+    width: max-content;
+    max-width: 18rem;
+    padding: 0.375rem 0.625rem;
+    border-radius: 4px;
+    background: #1f2933;
+    color: #fff;
+    font-size: var(--fonte-pequena);
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: left;
+    white-space: normal;
+    content: attr(data-dica);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-2px);
+    transition: opacity 0.12s, transform 0.12s;
+}
+
+[data-dica]:is(:hover, :focus-visible)::after {
+    opacity: 1;
+    transform: none;
+}
+
+/* ===== 13. Diálogos ===== */
 
 /* Nos diálogos, os botões de .acoes dividem a largura igualmente. */
 dialog .acoes {
@@ -1271,9 +1582,9 @@ dialog .acoes {
     background: #091e4273;
 }
 
-.aviso-sucesso { --cor-aviso: #1b7a3d; --fundo-aviso: #edf8f0; --icone-aviso: "\f00c"; }
-.aviso-falha { --cor-aviso: #b3261e; --fundo-aviso: #fdeeed; --icone-aviso: "\f00d"; }
-.aviso-alerta { --cor-aviso: #8a5a00; --fundo-aviso: #fff4e0; --icone-aviso: "\f071"; }
+.aviso-sucesso { --cor-aviso: var(--cor-sucesso); --fundo-aviso: var(--fundo-sucesso); --icone-aviso: var(--icone-sucesso); }
+.aviso-falha { --cor-aviso: var(--cor-erro); --fundo-aviso: var(--fundo-erro); --icone-aviso: var(--icone-remover); }
+.aviso-alerta { --cor-aviso: var(--cor-alerta); --fundo-aviso: var(--fundo-alerta); --icone-aviso: var(--icone-alerta); }
 
 .aviso-icone {
     display: grid;
@@ -1294,7 +1605,7 @@ dialog .acoes {
 .aviso h2 {
     margin: 0 0 0.5rem;
     color: var(--cor-aviso);
-    font-size: 1.375rem;
+    font-size: var(--fonte-titulo);
 }
 
 .aviso p {
@@ -1307,11 +1618,47 @@ dialog .acoes {
     margin-bottom: 0;
 }
 
-.aviso-acoes {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.75rem;
+/* Carregamento, com o ícone girando. Já bloqueia a página ao abrir, o que evita o
+   segundo clique, mas só aparece depois de um instante: a resposta rápida não pisca. */
+.aviso-carregando {
+    --cor-aviso: var(--wf-accent);
+    --fundo-aviso: var(--fundo-destaque);
+    --icone-aviso: var(--icone-carregando);
+}
+
+.aviso-carregando,
+.aviso-carregando::backdrop {
+    animation: aviso-surgir 0.15s 0.2s both;
+}
+
+.aviso-carregando:focus {
+    outline: none;
+}
+
+.aviso-carregando .aviso-icone::before {
+    animation: aviso-girar 1s linear infinite;
+}
+
+.aviso-carregando > .acoes[hidden] {
+    display: none;
+}
+
+.aviso-carregando > p:has(+ .acoes[hidden]) {
+    margin-bottom: 0;
+}
+
+@keyframes aviso-surgir {
+    from { opacity: 0; }
+}
+
+@keyframes aviso-girar {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .aviso-carregando .aviso-icone::before {
+        animation: none;
+    }
 }
 
 /* Fechar no canto superior direito. */
@@ -1332,8 +1679,8 @@ dialog .acoes {
 }
 
 .aviso-fechar::before {
-    font: 1.125rem/1 FontAwesome;
-    content: "\f00d";
+    font: var(--icone-tamanho)/1 FontAwesome;
+    content: var(--icone-remover);
 }
 
 .aviso-fechar:is(:hover, :focus-visible) {

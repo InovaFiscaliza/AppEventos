@@ -111,13 +111,14 @@ def ute_options(utes: list[DbRow]) -> list[dict[str, str]]:
         utes (list[DbRow]): UTEs do evento (UteHandler.list_utes).
 
     Returns:
-        list[dict[str, str]]: `id` e `label`, como
-            "Ato 665/2026 · Vtx Digital · 28/01/2026 a 25/02/2026".
+        list[dict[str, str]]: `id`; `label`, como "Ato 665/2026 · Vtx Digital"; e
+            `detail`, como "Vtx Digital · 28/01/2026 a 25/02/2026".
     """
     return [
         {
             "id": str(row["ID_UTE"]),
-            "label": f"{ute_code(row)} · {row['NO_ENTIDADE']} · "
+            "label": f"{ute_code(row)} · {row['NO_ENTIDADE']}",
+            "detail": f"{row['NO_ENTIDADE']} · "
             f"{row['DT_INICIO']:%d/%m/%Y} a {row['DT_FIM']:%d/%m/%Y}",
         }
         for row in utes
@@ -262,35 +263,75 @@ def ute_items(rows: list[DbRow], today: date | None = None) -> list[dict[str, ob
     Returns:
         list[dict[str, object]]: Cada UTE com `title` (ver ute_code), `status`,
             `status_class`, `is_group` (vale para o grupo), `frequency_count`,
-            `created_at` e `stations`, com as frequências em texto.
+            `created_at`, `stations` (ver _station_item) e `place`, o local comum
+            a todas as estações, ou vazio se ele mudar entre elas.
     """
     today = today or datetime.now(TIMEZONE).date()
-    return [
-        {
-            **row,
-            "title": ute_code(row),
-            **_status(row, today),
-            "is_group": row["ID_GRUPO_EVENTO"] is not None,
-            "frequency_count": sum(
-                len(item["FREQUENCIAS"]) for item in row["ESTACOES"]
-            ),
-            "created_at": row["DH_CRIACAO"].astimezone(TIMEZONE),
-            "stations": [
-                {
-                    **station,
-                    "frequencies": [
-                        {
-                            "mhz": number_text(item["VR_FREQUENCIA_MHZ"]),
-                            "khz": number_text(item["VR_BW_KHZ"]),
-                        }
-                        for item in station["FREQUENCIAS"]
-                    ],
-                }
-                for station in row["ESTACOES"]
-            ],
-        }
-        for row in rows
+    return [_ute_item(row, today) for row in rows]
+
+
+def _ute_item(row: DbRow, today: date) -> dict[str, object]:
+    """Prepara uma UTE para o cartão e para o detalhe.
+
+    Args:
+        row (DbRow): Linha de UteHandler.list_utes.
+        today (date): Dia de referência da situação.
+
+    Returns:
+        dict[str, object]: A UTE com as chaves descritas em ute_items.
+    """
+    stations = [_station_item(station) for station in row["ESTACOES"]]
+    places = {station["place"] for station in stations}
+    return {
+        **row,
+        "title": ute_code(row),
+        **_status(row, today),
+        "is_group": row["ID_GRUPO_EVENTO"] is not None,
+        "frequency_count": sum(len(item["FREQUENCIAS"]) for item in row["ESTACOES"]),
+        "created_at": row["DH_CRIACAO"].astimezone(TIMEZONE),
+        "stations": stations,
+        "place": places.pop() if len(places) == 1 else "",
+    }
+
+
+def _station_item(station: DbRow) -> dict[str, object]:
+    """Prepara uma estação para o detalhe da UTE.
+
+    Args:
+        station (DbRow): Estação de UteHandler.list_utes, com `FREQUENCIAS`.
+
+    Returns:
+        dict[str, object]: A estação com `frequencies` (`mhz`, `khz` e `range`, a
+            faixa autorizada), `first` e `last` (a menor e a maior frequência)
+            e `place` (o endereço com as coordenadas), tudo em texto.
+    """
+    address = " · ".join(filter(None, (station["DE_LOCAL"], station["MUNICIPIO"])))
+    address = address or "Local não informado"
+    point = (
+        ""
+        if station["VR_LATITUDE"] is None
+        else f" ({station['VR_LATITUDE']}, {station['VR_LONGITUDE']})"
+    )
+    measures = [
+        (item["VR_FREQUENCIA_MHZ"], item["VR_BW_KHZ"])
+        for item in station["FREQUENCIAS"]
     ]
+    centers = [mhz for mhz, _ in measures]
+    return {
+        **station,
+        "frequencies": [
+            {
+                "mhz": aligned_text(mhz),
+                "khz": number_text(khz),
+                "range": f"{aligned_text(mhz - khz / 2000)} a "
+                f"{aligned_text(mhz + khz / 2000)}",
+            }
+            for mhz, khz in measures
+        ],
+        "first": aligned_text(min(centers)) if centers else "—",
+        "last": aligned_text(max(centers)) if centers else "—",
+        "place": f"{address}{point}",
+    }
 
 
 def ute_code(row: DbRow) -> str:
@@ -308,7 +349,7 @@ def ute_code(row: DbRow) -> str:
 
 
 def _status(row: DbRow, today: date) -> dict[str, str]:
-    """Situação da UTE no dia, com a classe do selo (as cores de query.css).
+    """Situação da UTE no dia, com a classe do selo (as cores de query-<n>.css).
 
     Args:
         row (DbRow): Linha de TB_UTE.
@@ -460,3 +501,16 @@ def number_text(value: Decimal) -> str:
         str: Número como "467,15".
     """
     return as_number(value).replace(".", ",")
+
+
+def aligned_text(value: Decimal) -> str:
+    """Escreve MHz com ao menos três casas, para alinhar a coluna da tabela.
+
+    Args:
+        value (Decimal): Frequência em MHz.
+
+    Returns:
+        str: Número como "504,000"; mais casas só se a medida as tiver.
+    """
+    whole, _, decimals = number_text(value).partition(",")
+    return f"{whole},{decimals:0<3}"

@@ -87,6 +87,16 @@
         return labelList.querySelectorAll('input[name="label_codes"]').length;
     }
 
+    /**
+     * Etiquetas da lista sem as da faixa em edição, que a nova vai substituir.
+     * @returns {HTMLInputElement[]} Inputs "label_codes".
+     */
+    function otherLabels() {
+        return Array.from(labelList.querySelectorAll('input[name="label_codes"]')).filter(function (input) {
+            return input.closest("li") !== labelEditor.current();
+        });
+    }
+
     /** @returns {number} Quantidade de equipamentos informada, ou 0. */
     function expectedLabels() {
         return Number(quantity.value) || 0;
@@ -130,16 +140,14 @@
         if (outside) {
             return "A etiqueta " + outside + " fica fora da faixa desta permissão.";
         }
-        const missing = expectedLabels() - labelTotal();
+        const missing = expectedLabels() - otherLabels().length;
         if (expectedLabels() > 0 && count > missing) {
             return missing > 0
                 ? "Faltam só " + missing + (missing === 1 ? " etiqueta" : " etiquetas")
                     + " para os " + expectedLabels() + " equipamentos."
                 : "Já há uma etiqueta para cada equipamento.";
         }
-        const used = new Set(Array.from(labelList.querySelectorAll('input[name="label_codes"]'), function (input) {
-            return Number(input.value);
-        }));
+        const used = new Set(otherLabels().map(function (input) { return Number(input.value); }));
         const repeated = labelRange(first, count).find(function (code) {
             return used.has(Number(code));
         });
@@ -227,15 +235,39 @@
         codes.forEach(function (code) {
             item.append(hiddenInput("label_codes", code));
         });
-        item.append(removeButton("Remover etiquetas " + text));
+        item.append(window.EditableList.editButton("Editar etiquetas " + text), removeButton("Remover etiquetas " + text));
         drawItem(item);
-        labelList.append(item);
-        labelInput.value = "";
-        labelCountTyped = false;
-        refreshLabels();
+        labelEditor.place(item, labelList);
+        clearLabel();
+        refreshUsedLabels();
         checkUsedLabels(item);
         labelInput.focus();
     }
+
+    /** Esvazia a etiqueta digitada e volta a sugerir a quantidade que falta. */
+    function clearLabel() {
+        labelInput.value = "";
+        labelCountTyped = false;
+        labelError.textContent = "";
+        refreshLabels();
+    }
+
+    const labelEditor = window.EditableList.setup({
+        list: labelList,
+        itemSelector: "li",
+        getEntry: function () { return labelInput.closest(".teste-etiquetas-painel"); },
+        getAddButton: function () { return document.getElementById("etiqueta-adicionar"); },
+        fill: function (item) {
+            const codes = item.querySelectorAll('input[name="label_codes"]');
+            labelInput.value = codes[0].value;
+            labelCount.value = String(codes.length);
+            labelCountTyped = true;
+            labelError.textContent = "";
+            refreshPreview();
+            labelInput.focus();
+        },
+        clear: clearLabel,
+    });
 
     // Etiquetas repetidas: a numeração é única no evento e no grupo de eventos.
     // Cada faixa é conferida no servidor; a que tiver etiqueta já usada em outro

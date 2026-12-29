@@ -40,7 +40,7 @@
 .etiqueta-faixas li > div {
     display: grid;
     min-width: 0;
-    font-size: 0.875rem;
+    font-size: var(--fonte-base);
     overflow-wrap: anywhere;
 }
 
@@ -85,8 +85,12 @@
     display: grid;
     grid-column: 1;
     gap: 1rem;
-    /* O cabeçalho fixo não cobre a resposta ao rolar até ela (#resultado). */
+    /* O cabeçalho fixo não cobre a resposta ao rolar até ela (autofocus). */
     scroll-margin-top: 7.5rem;
+}
+
+.etiqueta-resultados:focus {
+    outline: none;
 }
 
 .etiqueta-resultado > form {
@@ -107,32 +111,32 @@
 
 .etiqueta-topo > h2 {
     margin: 0;
-    font-size: 1.5rem;
+    font-size: var(--fonte-titulo);
     font-weight: 700;
     overflow-wrap: anywhere;
 }
 
 /* Mesmas cores dos avisos (layout, .aviso-*). */
-.etiqueta-certa { --cor-resposta: #1b7a3d; --fundo-resposta: #edf8f0; --icone-resposta: "\f00c"; }
-.etiqueta-atencao { --cor-resposta: #8a5a00; --fundo-resposta: #fff4e0; --icone-resposta: "\f071"; }
-.etiqueta-erro { --cor-resposta: #b3261e; --fundo-resposta: #fdeeed; --icone-resposta: "\f00d"; }
+.etiqueta-certa { --cor-resposta: var(--cor-sucesso); --fundo-resposta: var(--fundo-sucesso); --icone-resposta: var(--icone-sucesso); }
+.etiqueta-atencao { --cor-resposta: var(--cor-alerta); --fundo-resposta: var(--fundo-alerta); --icone-resposta: var(--icone-alerta); }
+.etiqueta-erro { --cor-resposta: var(--cor-erro); --fundo-resposta: var(--fundo-erro); --icone-resposta: var(--icone-remover); }
 
 .etiqueta-resposta {
     padding: 0.875rem 1rem;
-    border-radius: var(--border-radius-intermediate);
+    border-radius: var(--raio);
     background: var(--fundo-resposta);
 }
 
 .etiqueta-resposta > h3 {
     margin: 0 0 0.25rem;
     color: var(--cor-resposta);
-    font-size: 1.125rem;
+    font-size: var(--fonte-subtitulo);
     font-weight: 700;
 }
 
 .etiqueta-resposta > h3::before {
     margin-inline-end: 0.5rem;
-    font: 1rem/1 FontAwesome;
+    font: var(--icone-tamanho)/1 FontAwesome;
     content: var(--icone-resposta);
 }
 
@@ -145,7 +149,7 @@
 .etiqueta-equipamento {
     margin: 0;
     color: var(--wf-accent);
-    font-size: 1.25rem;
+    font-size: var(--fonte-titulo);
     font-weight: 700;
     overflow-wrap: anywhere;
 }
@@ -163,7 +167,7 @@
 
 .etiqueta-dados dt {
     color: var(--wf-text-muted);
-    font-size: 0.8125rem;
+    font-size: var(--fonte-pequena);
     font-weight: 400;
 }
 
@@ -190,7 +194,7 @@
     width: 6rem;
     height: 6rem;
     border: 1px solid var(--wf-border);
-    border-radius: var(--border-radius-intermediate);
+    border-radius: var(--raio);
     object-fit: cover;
 }
 

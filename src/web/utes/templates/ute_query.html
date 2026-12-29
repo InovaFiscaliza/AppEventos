@@ -4,7 +4,7 @@
 
 {% block styles %}
 {{ super() }}
-<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-5.css') }}">
+<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-13.css') }}">
 {% endblock %}
 
 {% block query_content %}
@@ -28,11 +28,11 @@
         <div class="consulta-ferramentas">
             {% if utes %}
             {% if frequency %}
-            <a class="consulta-icone consulta-limpar" href="{{ url_for('query_ute') }}"
+            <a class="botao-icone icone-limpar" href="{{ url_for('query_ute') }}"
                aria-label="Limpar pesquisa" data-dica="Limpar pesquisa"></a>
             {% endif %}
             <details class="consulta-busca" data-fecha-fora{% if search_error %} open{% endif %}>
-                <summary class="consulta-icone consulta-pesquisar{% if frequency %} consulta-icone-ativo{% endif %}"
+                <summary class="botao-icone icone-pesquisar{% if frequency %} botao-icone-ativo{% endif %}"
                          aria-label="Pesquisar por frequência" data-dica="Quem pode usar uma frequência?"></summary>
                 <form class="wf-panel consulta-busca-painel" method="get" action="{{ url_for('query_ute') }}"
                       role="search" aria-label="Pesquisar por frequência">
@@ -43,7 +43,7 @@
                     </div>
                     {% if search_error %}<p class="form-erro" role="alert">{{ search_error }}</p>{% endif %}
                     <div class="acoes consulta-busca-acoes">
-                        <button type="submit" class="btn btn-primary">Pesquisar</button>
+                        <button type="submit" class="btn btn-primary icone-pesquisar">Pesquisar</button>
                     </div>
                 </form>
             </details>
@@ -77,6 +77,7 @@
                 <span class="consulta-situacao consulta-{{ ute.status_class }}">{{ ute.status }}</span>
                 <strong>{{ ute.NO_ENTIDADE }}</strong>
                 <span class="consulta-dado">{{ ute.title }}</span>
+                {% if ute.CO_PROCESSO %}<span class="consulta-dado">Processo SEI {{ ute.CO_PROCESSO }}</span>{% endif %}
                 <span class="consulta-dado consulta-periodo">{{ ute.DT_INICIO.strftime('%d/%m/%Y') }} a {{ ute.DT_FIM.strftime('%d/%m/%Y') }}</span>
                 <span class="consulta-dado ute-sinal">{{ ute.frequency_count }} frequência(s) em {{ ute.stations | length }} estação(ões)</span>
                 {% if ute.is_group %}<span class="consulta-dado consulta-grupo">Vale para o grupo de eventos</span>{% endif %}

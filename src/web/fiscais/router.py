@@ -98,6 +98,9 @@ def save_fiscal_roles(
 ) -> RedirectResponse:
     """Grava os perfis elevados de um fiscal e volta à lista filtrada.
 
+    Quem retira de si o perfil do modo em uso volta ao modo Fiscal, que não abre
+    a lista: por isso vai para a página inicial.
+
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
         fiscal_id (int): Fiscal cujos perfis mudam.
@@ -107,19 +110,18 @@ def save_fiscal_roles(
         role (str): Filtro da lista, devolvido no redirecionamento.
 
     Returns:
-        RedirectResponse: A lista com o aviso do resultado.
+        RedirectResponse: A lista, ou a página inicial, com o aviso do resultado.
 
     Raises:
         HTTPException: Com status 401 sem identidade, 403 fora do modo
             elevado ou 503 se o banco falhar.
     """
-    if not fetch_permissions(request).is_elevated:
+    permissions = fetch_permissions(request)
+    if not permissions.is_elevated:
         raise HTTPException(403, _DENIED)
     chosen = roles or []
     try:
-        name = FiscalDirectory().update_roles(
-            request.session["fiscal_id"], fiscal_id, chosen
-        )
+        name = FiscalDirectory().update_roles(fiscal_id, chosen)
     except FiscalRolesError as error:
         if error.unavailable:
             raise HTTPException(503, str(error)) from error
@@ -132,6 +134,10 @@ def save_fiscal_roles(
             f"{name} agora tem: "
             f"{', '.join(labels) if labels else 'só o acesso de fiscal'}.",
         )
+        is_own = fiscal_id == request.session["fiscal_id"]
+        if is_own and permissions.role not in chosen:
+            request.session["active_role"] = DEFAULT_ROLE
+            return RedirectResponse(request.url_for("index"), status_code=303)
     filters = FiscalFilters.parse(search=search, department=department, role=role)
     query = urlencode(filters.as_query())
     target = str(request.url_for("fiscais"))

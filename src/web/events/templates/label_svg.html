@@ -2,9 +2,12 @@
 {# Lote com arte própria usa a imagem dela ou o modelo escolhido. Sem arte, usa a genérica ou, com sigla e cor, o molde da Copa. #}
 {# Uso: {% from "events/label_svg.html" import label_svg %}{{ label_svg("RIO", "#FB7405", "00001") }} #}
 {# - code: prefixo ou sigla, ou vazio; " / " separa as linhas no molde largo. #}
-{# - is_forbidden: lote de uso não permitido, que no molde da Copa é mais largo. #}
+{# - is_forbidden: lote proibido, que no molde da Copa é mais largo. #}
 {# - art e art_url: LabelArt do lote e o endereço da imagem, ou none. #}
 {# O número fica em data-numero, para o JavaScript trocá-lo sem redesenhar a etiqueta. #}
+{# Nome de cada CO_PERMISSAO nas telas de etiquetas. #}
+{% set permission_labels = {"UM_LOCAL": "Permitido em um local", "TODOS": "Permitido em todos", "NAO_PERMITIDO": "Proibido"} %}
+
 {% macro label_svg(code, color, number, is_forbidden=false, art=none, art_url="") %}
 {% if art %}
 <svg xmlns="http://www.w3.org/2000/svg" class="etiqueta" viewBox="0 0 {{ art.width }} {{ art.height }}" role="img"

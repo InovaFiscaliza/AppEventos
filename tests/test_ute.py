@@ -579,7 +579,7 @@ def test_outsider_reads_but_does_not_edit(client: TestClient, sign_in) -> None:
 
     assert "/consulta/ute/9" in HtmlPage(outsider.get("/consulta/ute").text).links
     page = HtmlPage(outsider.get("/consulta/ute/9?edit=1").text)
-    assert "467,15 MHz" in page.text and "Somente leitura" in page.text
+    assert "467,14375 a 467,15625" in page.text and "Somente leitura" in page.text
     assert "Editar UTE" not in page.link_targets
     assert not {"Excluir UTE", "Salvar alterações"} & set(page.buttons)
 

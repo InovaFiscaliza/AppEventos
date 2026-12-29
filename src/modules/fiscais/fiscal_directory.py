@@ -52,14 +52,13 @@ class FiscalDirectory:
 
     # --- Perfis ---
 
-    def update_roles(self, editor_id: int, fiscal_id: int, roles: list[str]) -> str:
+    def update_roles(self, fiscal_id: int, roles: list[str]) -> str:
         """Deixa ativos só os perfis elevados escolhidos para o fiscal.
 
-        Ninguém altera os próprios perfis: assim um administrador não perde o
-        acesso por engano, e o último administrador não some do sistema.
+        Vale também para os perfis de quem pede. Só não se retira o último
+        administrador do sistema (FiscalHandler.update_roles).
 
         Args:
-            editor_id (int): Fiscal da sessão, que pede a troca.
             fiscal_id (int): Fiscal cujos perfis mudam.
             roles (list[str]): Chaves de GLOBAL_ROLES marcadas. Vazia deixa o
                 fiscal só com o acesso convencional.
@@ -68,18 +67,13 @@ class FiscalDirectory:
             str: Nome do fiscal alterado.
 
         Raises:
-            FiscalRolesError: Se o perfil for desconhecido, o fiscal for o
-                próprio editor ou não existir, ou se o banco falhar
+            FiscalRolesError: Se o perfil for desconhecido, o fiscal não
+                existir ou for o último administrador, ou se o banco falhar
                 (`unavailable`).
         """
         if unknown := set(roles) - GLOBAL_ROLES.keys():
             raise FiscalRolesError(
                 f"Perfil desconhecido: {', '.join(sorted(unknown))}."
-            )
-        if editor_id == fiscal_id:
-            raise FiscalRolesError(
-                "Seus próprios perfis só podem ser alterados por outro "
-                "administrador ou desenvolvedor."
             )
         try:
             with closing(FiscalHandler()) as handler:

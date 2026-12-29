@@ -187,7 +187,8 @@ def test_tagging_form_sends_complete_test(page: Page, team: FakeRecords) -> None
     page.fill("#entidade-busca", "Rádio Teste Ltda")
     page.get_by_role("button", name="Cadastrar nova entidade").click()
     expect(page.locator("#entidade-nome")).to_have_value("Rádio Teste Ltda")
-    page.get_by_label("Pessoa Jurídica").check()
+    # O perfil padrão já vem marcado.
+    expect(page.get_by_label("Pessoa Jurídica")).to_be_checked()
     page.fill("#entidade-documento", "11.222.333/0001-81")
 
     page.get_by_role("button", name="Cadastrar pessoa nova").click()
@@ -203,20 +204,28 @@ def test_tagging_form_sends_complete_test(page: Page, team: FakeRecords) -> None
     expect(page.locator("#licenca-ute")).to_be_hidden()
     page.locator('input[name="license_code"][value="UTE"]').check()
     page.select_option("#licenca-ute", "9")
+    expect(page.locator("#licenca-ute-detalhe")).to_contain_text("Vtx Digital · ")
     page.get_by_label("Sim", exact=True).check()
     page.fill("#homologacao-numero", "01234-20-01234")
     page.get_by_label("Permitido em todos").check()
 
-    page.fill("#etiqueta-numero", "00001")
+    # A faixa e a emissão entram erradas e são corrigidas pelo lápis.
+    page.fill("#etiqueta-numero", "00002")
     page.fill("#etiqueta-quantidade", "2")
     page.click("#etiqueta-adicionar")
+    page.get_by_role("button", name="Editar etiquetas 00002").click()
+    page.fill("#etiqueta-numero", "00001")
+    page.click("#etiqueta-adicionar")
+    expect(page.locator("#etiquetas-lista li")).to_have_count(1)
     expect(page.locator("#etiquetas-lista")).to_contain_text("00001 a 00002")
 
-    page.fill("#emissao-frequencia", "433.9251234")
+    page.fill("#emissao-frequencia", "433")
     page.fill("#emissao-largura", "12,5")
     page.select_option("#emissao-tipo-aplicacao", "1")
     page.click("#emissao-adicionar")
-    expect(page.locator("#emissoes-lista")).to_contain_text("433")
+    page.get_by_role("button", name="Editar emissão 433 MHz").click()
+    # Sem o clique em Salvar alteração, o envio do teste a salva.
+    page.fill("#emissao-frequencia", "433.9251234")
 
     page.fill("#teste-observacao", "Rádio reserva")
     page.get_by_role("button", name="Salvar teste").click()
@@ -393,9 +402,12 @@ def new_event(monkeypatch: pytest.MonkeyPatch, sign_in) -> Mock:
     return insert
 
 
-def add_label_range(page: Page, title: str, code: str, first: str, last: str) -> None:
-    """Acrescenta uma faixa ao bloco de etiquetas com a legenda ``title``."""
-    block = page.locator("fieldset.etiquetas-bloco", has_text=title)
+def add_label_range(
+    page: Page, permission: str, code: str, first: str, last: str
+) -> None:
+    """Acrescenta à lista única uma faixa com a permissão escolhida."""
+    block = page.locator(".etiquetas-bloco")
+    block.get_by_label("Permissão").select_option(label=permission)
     block.get_by_label("Prefixo").fill(code)
     block.get_by_label("Primeira etiqueta").fill(first)
     block.get_by_label("Última etiqueta").fill(last)
@@ -409,7 +421,7 @@ def test_event_form_sends_event_team_and_label_batches(
     """O evento verificado na ação chega à gravação com a equipe e os lotes."""
     page.goto("/eventos/novo")
 
-    page.get_by_label("Código da ação de fiscalização").fill("248368")
+    page.get_by_label("Código da ação").fill("248368")
     page.get_by_role("button", name="Verificar ação de fiscalização").click()
     expect(page.get_by_label("Ação de fiscalização", exact=True)).to_have_value(
         "ACAO_2026_00162"
@@ -422,14 +434,22 @@ def test_event_form_sends_event_team_and_label_batches(
     expect(page.get_by_label("Município")).to_have_value(re.compile("Brasília"))
     page.fill("#notes", "Palco principal")
 
-    add_label_range(page, "Etiquetas permitidas", "RIO", "00001", "00500")
-    add_label_range(page, "uso não permitido", "", "900", "950")
+    add_label_range(page, "Permitido neste evento", "RIO", "00001", "00300")
+    add_label_range(page, "Proibido", "", "900", "950")
+    # O lápis devolve a faixa aos campos: Esc desiste, e o botão salva a alteração.
+    page.get_by_role("button", name="Editar faixa RIO00001").click()
+    expect(page.get_by_role("button", name="Salvar alteração")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="Salvar alteração")).to_have_count(0)
+    page.get_by_role("button", name="Editar faixa RIO00001").click()
+    page.locator("#label-faixa-ultima").fill("00500")
+    page.get_by_role("button", name="Salvar alteração").click()
 
     page.get_by_role("button", name="Salvar evento").click()
     page.locator("#confirmar-cadastro-evento").click()
     expect(page.get_by_text("Evento cadastrado")).to_be_visible()
 
-    event, team, batches = new_event.call_args.args
+    event, team, batches, _ = new_event.call_args.args
     assert (
         event.name,
         event.start_date,
@@ -464,6 +484,115 @@ def test_event_form_sends_event_team_and_label_batches(
     ] == [("UM_LOCAL", "RIO", 1, 500), ("NAO_PERMITIDO", None, 900, 950)]
 
 
+def test_event_of_a_group_uses_its_waiting_labels(
+    page: Page, new_event: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O grupo decide se há teste e oferece as etiquetas dele ainda sem evento."""
+    stub(
+        monkeypatch,
+        EventHandler,
+        list_event_groups=[EventGroup(3, "Copa", True), EventGroup(4, "Feira", False)],
+    )
+    stub(
+        monkeypatch,
+        LabelBatchHandler,
+        list_waiting_batches=[
+            LabelBatch(3, None, "UM_LOCAL", 1, 2000, "RIO", id=8),
+            LabelBatch(3, None, "UM_LOCAL", 1501, 3000, "SAL", id=9),
+        ],
+    )
+    page.goto("/eventos/novo")
+    test = page.get_by_label("Possui teste de etiquetagem?")
+    block = page.locator(".etiquetas-bloco")
+    expect(block).to_be_hidden()
+    test.select_option(label="Sim")
+    add_label_range(page, "Proibido", "", "900", "950")
+    page.get_by_label("Possui grupo de eventos?").select_option(label="Sim")
+
+    # Sem teste no grupo, a resposta fica travada em Não, e volta com outro grupo.
+    page.locator("#event_group_id").select_option(label="Feira")
+    expect(test).to_have_value("0")
+    expect(page.locator("#aviso-teste-grupo")).to_be_visible()
+    expect(block).to_be_hidden()
+    page.locator("#event_group_id").select_option(label="Copa")
+    expect(test).to_have_value("1")
+    expect(page.locator("#aviso-teste-grupo")).to_be_hidden()
+
+    # As proibidas são do grupo; a sede marcada recusa números repetidos.
+    expect(block.locator("tr[data-faixa]")).to_be_hidden()
+    block.get_by_label("RIO 00001 a 02000").check()
+    block.get_by_label("SAL 01501 a 03000").click()
+    expect(block.get_by_label("SAL 01501 a 03000")).not_to_be_checked()
+    expect(page.locator("#etiquetas-grupo-erro")).to_contain_text("repete números")
+    block.get_by_label("Prefixo").fill("SAL")
+    block.get_by_label("Primeira etiqueta").fill("2500")
+    block.get_by_role("button", name="Adicionar faixa").click()
+    expect(block.locator(".etiquetas-erro")).to_contain_text("já está no grupo")
+    block.get_by_label("Primeira etiqueta").fill("")
+    sent = page.evaluate(
+        "[...new FormData(document.getElementById('formulario-evento')).entries()]"
+        ".filter(([name]) => /label_scopes|batch_ids/.test(name))"
+    )
+    assert sent == [["linked_batch_ids", "8"]]
+
+
+def test_event_edit_changes_its_labels_with_one_button(
+    page: Page, new_event: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Salvar o evento liga a marcada, desliga a desmarcada e grava a digitada."""
+    update = Mock(return_value=True)
+    own = [
+        LabelBatch(3, 5, "UM_LOCAL", 1, 100, "RIO", id=8),
+        LabelBatch(3, 5, "UM_LOCAL", 101, 200, "RIO", id=9, used=1),
+    ]
+    event = {
+        "ID_EVENTO": 5,
+        "NO_EVENTO": "Copa",
+        "DT_INICIO": date(2027, 6, 1),
+        "DT_FIM": date(2027, 6, 30),
+        "VR_LATITUDE": Decimal("-15.8"),
+        "VR_LONGITUDE": Decimal("-47.9"),
+        "MUNICIPIO": "Brasília (DF)",
+        "CO_MUNICIPIO_IBGE": 5300108,
+        "SG_UF": "DF",
+        "ID_FISCAL_RESPONSAVEL": 7,
+        "IC_TESTE_ETIQUETAGEM": 1,
+        "ID_GRUPO_EVENTO": 3,
+        "TX_OBSERVACAO": None,
+        "EQUIPE": [7],
+        "CO_ACAO_INSPECAO": 248368,
+        "TX_ACAO_INSPECAO": "ACAO_1",
+        "IC_ATIVO": 1,
+    }
+    copa = EventGroup(3, "Copa", True)
+    stub(
+        monkeypatch,
+        EventHandler,
+        get_event=event,
+        list_event_groups=[copa],
+        get_event_group=copa,
+        update_event=update,
+    )
+    waiting = [LabelBatch(3, None, "UM_LOCAL", 1, 100, "SAL", id=10)]
+    stub(monkeypatch, LabelBatchHandler, list_batches=own, list_waiting_batches=waiting)
+    page.goto("/consulta/evento/5?edit=1")
+    block = page.locator(".etiquetas-bloco")
+    expect(block.get_by_label("RIO 00101 a 00200")).to_be_disabled()
+    block.get_by_label("RIO 00001 a 00100").uncheck()
+    block.get_by_label("SAL 00001 a 00100").check()
+    add_label_range(page, "Permitido neste evento", "SAL", "500", "600")
+    page.get_by_role("button", name="Salvar alterações").click()
+    expect(page.locator("#resumo-etiquetas-evento")).to_contain_text(
+        "Voltam ao grupo: RIO (00001 a 00100)"
+    )
+    page.locator("#confirmar-cadastro-evento").click()
+    page.wait_for_url(re.compile(r"/consulta/evento/5$"))
+
+    batches, linked, unlinked = update.call_args.args[2:]
+    assert [(b.acronym, b.initial_number) for b in batches] == [("SAL", 500)]
+    assert (linked, unlinked) == ([10], [8])
+
+
 # --- Grupo de eventos ---
 
 
@@ -481,10 +610,10 @@ def batch_fields(batches) -> list[tuple]:
     ]
 
 
-def test_group_form_sends_batches_of_each_block(
+def test_group_form_sends_ranges_of_any_permission(
     page: Page, monkeypatch: pytest.MonkeyPatch, sign_in
 ) -> None:
-    """Cada bloco de etiquetas do grupo vira lotes com a permissão dele."""
+    """A lista única do grupo aceita quantas faixas houver, de cada permissão."""
     stub(monkeypatch, EventHandler, find_event_group=None)
     insert = Mock(return_value=EventGroup(3, "Copa do Mundo", True))
     stub(monkeypatch, EventHandler, insert_event_group=insert)
@@ -493,9 +622,10 @@ def test_group_form_sends_batches_of_each_block(
 
     page.get_by_label("Nome do grupo").fill("Copa do Mundo")
     page.get_by_label("Possui teste de etiquetagem?").select_option(label="Sim")
-    add_label_range(page, "Etiquetas permitidas", "ALL", "17001", "21000")
-    add_label_range(page, "Etiquetas locais", "SAL", "00001", "00500")
-    add_label_range(page, "uso não permitido", "", "900", "950")
+    add_label_range(page, "Permitido em todos", "ALL", "17001", "21000")
+    add_label_range(page, "Permitido em um local", "SAL", "00001", "00500")
+    add_label_range(page, "Permitido em um local", "REC", "00001", "00500")
+    add_label_range(page, "Proibido", "", "900", "950")
     page.get_by_role("button", name="Salvar grupo").click()
     expect(page.get_by_text("Grupo cadastrado")).to_be_visible()
 
@@ -504,6 +634,7 @@ def test_group_form_sends_batches_of_each_block(
     assert set(batch_fields(batches)) == {
         (None, "TODOS", "ALL", 17001, 21000),
         (None, "UM_LOCAL", "SAL", 1, 500),
+        (None, "UM_LOCAL", "REC", 1, 500),
         (None, "NAO_PERMITIDO", None, 900, 950),
     }
 
@@ -519,6 +650,7 @@ def group_edit(monkeypatch: pytest.MonkeyPatch, sign_in) -> Mock:
         get_event_group=copa,
         find_event_group=None,
         list_group_event_ids={5, 6},
+        list_tested_events=[],
         list_summaries=lambda self: [
             {
                 "ID_EVENTO": 5,
@@ -558,14 +690,10 @@ def test_group_edit_sends_changed_deleted_and_new_batches(
     seat.get_by_label(re.compile("^Última etiqueta")).fill("00600")
     page.locator('tr[data-lote="2"]').get_by_label(re.compile("^Excluir")).check()
 
-    page.get_by_text("Novo lote").click()
-    page.get_by_label("Onde vale").select_option(label="Permitido regional")
-    page.locator("#lote-evento").select_option(label="Copa - Salvador")
-    new_batch = page.locator("details.consulta-lote-novo")
-    new_batch.get_by_label("Prefixo").fill("BHZ")
-    new_batch.get_by_label("Primeira etiqueta").fill("02001")
-    new_batch.get_by_label("Última etiqueta").fill("04000")
-    new_batch.get_by_role("button", name="Adicionar faixa").click()
+    add_label_range(page, "Proibido", "NAO", "21001", "25000")
+    page.get_by_label("Permissão").select_option(label="Permitido em um local")
+    page.locator("#label-faixa-evento").select_option(label="Copa - Salvador")
+    add_label_range(page, "Permitido em um local", "BHZ", "02001", "04000")
 
     page.get_by_role("button", name="Salvar alterações").click()
     expect(page.get_by_text("Grupo atualizado")).to_be_visible()
@@ -575,7 +703,10 @@ def test_group_edit_sends_changed_deleted_and_new_batches(
     assert [b.id for b in changes.updated] == [1]
     assert batch_fields(changes.updated) == [(5, "UM_LOCAL", "SAL", 1, 600)]
     assert changes.deleted_ids == [2]
-    assert batch_fields(changes.added) == [(5, "UM_LOCAL", "BHZ", 2001, 4000)]
+    assert batch_fields(changes.added) == [
+        (None, "NAO_PERMITIDO", "NAO", 21001, 25000),
+        (5, "UM_LOCAL", "BHZ", 2001, 4000),
+    ]
 
 
 # --- Lotes na consulta do evento ---
@@ -614,7 +745,6 @@ def test_ute_form_adds_and_removes_stations(page: Page, utes: list) -> None:
     open_in_event(page, "/cadastro/ute")
 
     page.locator("#entidade-cadastrar").click()
-    page.get_by_label("Pessoa Jurídica").check()
     page.locator("#entidade-documento").fill("46.077.354/0001-35")
     page.locator("#entidade-nome").fill("Vtx Digital")
     page.locator("#ute-inicio").fill("2026-01-28")
@@ -632,12 +762,21 @@ def test_ute_form_adds_and_removes_stations(page: Page, utes: list) -> None:
     expect(page.get_by_label("Município")).to_have_value("Rio de Janeiro/RJ")
     page.get_by_role("button", name="Gravar UTE").click()
     expect(page.locator("[data-estacao-erro]")).to_contain_text("ao menos uma")
-    add_frequency(page, "467.15", "12,5")
+    add_frequency(page, "467", "12,5")
+    page.get_by_role("button", name="Editar frequência 467 MHz").click()
+    page.get_by_label("Frequência (MHz)").fill("467.15")
+    page.get_by_role("button", name="Salvar alteração").click()
     add_frequency(page, "999", "12,5")
     add_frequency(page, "457.15", "12,5")
     page.get_by_role("button", name="Remover frequência 999 MHz").click()
-    page.get_by_role("button", name="Gravar UTE").click()
+    # O carregamento abre no envio; a página seguinte lê o que ele mostrou.
+    page.evaluate(
+        "addEventListener('submit', () => sessionStorage.setItem("
+        "'dialogo', document.querySelector('dialog[open]').innerText))"
+    )
+    page.get_by_role("button", name="Gravar UTE").dblclick()
     page.wait_for_url("**/consulta/ute/9")
+    assert "Salvando" in page.evaluate("sessionStorage.getItem('dialogo')")
 
     ((station,),) = [ute.stations for ute in utes]
     assert (station.number, station.municipality_ibge_code) == (3, 3304557)

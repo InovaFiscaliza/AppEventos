@@ -1,55 +1,91 @@
-{# Campos de etiquetas, controlados por label-fields-7.js. Cada bloco fica em um elemento #}
-{# .etiquetas-bloco e usa um prefixo de campo: "label" (permitidas) ou "forbidden". #}
+{# Campos de etiquetas, controlados por label-fields-10.js, dentro de um elemento .etiquetas-bloco. #}
+{# Há um só lugar para as faixas: cada uma leva a permissão dela, escolhida antes do prefixo. #}
 
 {% from "events/label_svg.html" import label_sample, label_svg %}
 
-{# Faixas: cada uma vira uma linha com inputs hidden <prefixo>_acronyms, _initial_numbers e _final_numbers. #}
-{# codes, firsts e lasts são as listas devolvidas pelo servidor quando há erro. #}
-{% macro label_ranges(prefix, codes, firsts, lasts) %}
-<div class="etiquetas-faixas" data-campo-prefixo="{{ prefix }}">
+{# Faixas: cada uma vira uma linha com inputs hidden label_scopes, label_acronyms, #}
+{# label_initial_numbers e label_final_numbers; com events, também label_event_ids. #}
+{# - scopes: pares (chave de BATCH_SCOPES, nome exibido) oferecidos em Permissão. #}
+{# - data: LabelRangesData devolvido pelo servidor quando há erro, ou um dicionário vazio. #}
+{# - events: eventos do grupo que podem receber a faixa permitida em um local, ou none. #}
+{% macro label_ranges(scopes, data, events=none) %}
+{% set names = dict(scopes) %}
+<div class="etiquetas-faixas">
     <div class="etiquetas-entrada">
+        <div class="form-field etiquetas-permissao">
+            <label for="label-faixa-permissao">Permissão</label>
+            <div class="select-shell">
+                <select id="label-faixa-permissao" class="form-control etiquetas-entrada-permissao">
+                    {% for key, name in scopes %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+        {% if events is not none %}
+        {# Só aparece com "Permitido em um local". #}
+        <div class="form-field etiquetas-evento" hidden>
+            <label for="label-faixa-evento">Evento</label>
+            <div class="select-shell">
+                <select id="label-faixa-evento" class="form-control etiquetas-entrada-evento">
+                    <option value="">Evento ainda não cadastrado</option>
+                    {% for event in events %}<option value="{{ event.id }}">{{ event.name }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+        {% endif %}
         <div class="form-field">
-            <label for="{{ prefix }}-faixa-prefixo">Prefixo</label>
-            <input id="{{ prefix }}-faixa-prefixo" class="form-control etiquetas-entrada-prefixo" type="text"
-                   maxlength="30" autocomplete="off" placeholder="Opcional">
+            <label for="label-faixa-prefixo">Prefixo</label>
+            <input id="label-faixa-prefixo" class="form-control etiquetas-entrada-prefixo" type="text"
+                   maxlength="30" autocomplete="off" placeholder="Ex.: RIO">
         </div>
         <div class="form-field">
-            <label for="{{ prefix }}-faixa-primeira">Primeira etiqueta</label>
-            <input id="{{ prefix }}-faixa-primeira" class="form-control etiquetas-entrada-primeira" type="text"
+            <label for="label-faixa-primeira">Primeira etiqueta</label>
+            <input id="label-faixa-primeira" class="form-control etiquetas-entrada-primeira" type="text"
                    maxlength="10" inputmode="numeric" autocomplete="off" placeholder="Ex.: 00001">
         </div>
         <div class="form-field">
-            <label for="{{ prefix }}-faixa-ultima">Última etiqueta</label>
-            <input id="{{ prefix }}-faixa-ultima" class="form-control etiquetas-entrada-ultima" type="text"
+            <label for="label-faixa-ultima">Última etiqueta</label>
+            <input id="label-faixa-ultima" class="form-control etiquetas-entrada-ultima" type="text"
                    maxlength="10" inputmode="numeric" autocomplete="off" placeholder="Ex.: 02000">
         </div>
         <div class="acoes">
-            <button type="button" class="btn btn-secondary etiquetas-adicionar">Adicionar faixa</button>
+            <button type="button" class="btn btn-secondary icone-adicionar etiquetas-adicionar">Adicionar faixa</button>
         </div>
     </div>
     <p class="teste-erro etiquetas-erro" role="alert"></p>
     <table class="teste-emissoes">
         <thead>
             <tr>
+                <th scope="col">Permissão</th>
                 <th scope="col">Prefixo</th>
                 <th scope="col">Primeira</th>
                 <th scope="col">Última</th>
-                <th scope="col">Quantidade</th>
+                <th scope="col" class="etiquetas-quantidade">Quantidade</th>
                 <th scope="col"><span class="sr-only">Ações</span></th>
             </tr>
         </thead>
         <tbody>
-            <tr class="teste-emissoes-vazio"{% if firsts %} hidden{% endif %}><td colspan="5">Nenhuma faixa adicionada.</td></tr>
+            {% set firsts = data["label_initial_numbers"] or [] %}
+            <tr class="teste-emissoes-vazio"{% if firsts %} hidden{% endif %}><td colspan="6">Nenhuma faixa adicionada. Adicione quantas precisar.</td></tr>
             {% for first in firsts %}
-            {% set code = codes[loop.index0] if loop.index0 < codes | length else "" %}
-            {% set last = lasts[loop.index0] if loop.index0 < lasts | length else "" %}
+            {% set scope = data["label_scopes"][loop.index0] | default("") %}
+            {% set code = data["label_acronyms"][loop.index0] | default("") %}
+            {% set last = data["label_final_numbers"][loop.index0] | default("") %}
             <tr data-faixa>
-                <td>{{ code or "—" }}<input type="hidden" name="{{ prefix }}_acronyms" value="{{ code }}"></td>
-                <td>{{ first }}<input type="hidden" name="{{ prefix }}_initial_numbers" value="{{ first }}"></td>
-                <td>{{ last }}<input type="hidden" name="{{ prefix }}_final_numbers" value="{{ last }}"></td>
-                <td>{{ (last or first) | int - first | int + 1 }}</td>
-                <td><button type="button" class="teste-remover" aria-label="Remover faixa {{ code }}{{ first }}"
-                            title="Remover faixa">×</button></td>
+                <td>{{ names.get(scope, scope) }}
+                    {%- if events is not none %}
+                    {% set event_id = data["label_event_ids"][loop.index0] | default("") %}
+                    {%- for event in events if event.id | string == event_id %} · {{ event.name }}{% endfor %}
+                    <input type="hidden" name="label_event_ids" value="{{ event_id }}">
+                    {%- endif %}
+                    <input type="hidden" name="label_scopes" value="{{ scope }}"></td>
+                <td>{{ code or "—" }}<input type="hidden" name="label_acronyms" value="{{ code }}"></td>
+                <td>{{ first }}<input type="hidden" name="label_initial_numbers" value="{{ first }}"></td>
+                <td>{{ last }}<input type="hidden" name="label_final_numbers" value="{{ last }}"></td>
+                <td class="etiquetas-quantidade">{{ (last or first) | int - first | int + 1 }}</td>
+                <td><button type="button" class="botao-linha icone-editar teste-editar" aria-label="Editar faixa {{ code }}{{ first }}"
+                            title="Editar faixa"></button>
+                    <button type="button" class="botao-linha icone-remover teste-remover" aria-label="Remover faixa {{ code }}{{ first }}"
+                            title="Remover faixa"></button></td>
             </tr>
             {% endfor %}
         </tbody>
@@ -64,16 +100,18 @@
 {# - art: LabelArt já gravada, na página da arte; permite salvar sem reenviar o arquivo. #}
 {# - code e number: etiqueta da prévia, na página sem faixas. #}
 {# Quem chama com um bloco call põe nele o desenho inicial da prévia. #}
-{# is_hidden: bloco sem faixa; a escolha fica escondida e não é enviada (label-fields-7.js a mostra). #}
-{% macro label_identity(prefix, value, preview_url, is_forbidden=false, art=none, code="", number="", is_hidden=false) %}
+{# - scopes: permissões que usam esta aparência, separadas por espaço; vazio na página da arte. #}
+{# - permission: nome da permissão, no título. #}
+{# is_hidden: permissão sem faixa; a escolha fica escondida e não é enviada (label-fields-10.js a mostra). #}
+{% macro label_identity(prefix, value, preview_url, is_forbidden=false, art=none, code="", number="", scopes="", permission="", is_hidden=false) %}
 {% set color = "#B3261E" if is_forbidden else "#0150AE" %}
 {% set text = "NÃO USE" if is_forbidden else "RIO" %}
-<div class="etiquetas-aparencia" data-previa-url="{{ preview_url }}" data-proibida="{{ is_forbidden | lower }}"
+<div class="etiquetas-aparencia" data-escopos="{{ scopes }}" data-previa-url="{{ preview_url }}" data-proibida="{{ is_forbidden | lower }}"
      data-codigo="{{ code or '' }}" data-numero-exemplo="{{ number }}"
      data-tem-imagem="{{ (art is not none and art.design is none) | lower }}"{% if is_hidden %} hidden{% endif %}>
     <input type="hidden" name="{{ prefix }}_identity" value="{{ value }}"{% if is_hidden %} disabled{% endif %}>
     <fieldset class="etiquetas-modelos">
-        <legend class="etiquetas-subtitulo">Modelo da etiqueta</legend>
+        <legend class="etiquetas-subtitulo">Modelo da etiqueta{% if permission %}: {{ permission }}{% endif %}</legend>
         {% for key, label in (("generic", "Padrão"), ("side", "Lateral"), ("top", "Tarja"), ("wide", "Larga"), ("image", "Minha arte")) %}
         <label>
             <input type="radio" name="{{ prefix }}_model" value="{{ key }}"{% if loop.first %} checked{% endif %}>
@@ -155,35 +193,34 @@
 </div>
 {% endmacro %}
 
-{# Os blocos dos cadastros. Somem com "Possui teste de etiquetagem?" = Não (CSS), e o de #}
-{# uso não permitido também no evento de grupo, porque lá essas etiquetas são do grupo. #}
-{# has_local acrescenta, no cadastro do grupo, as etiquetas locais de cada sede. #}
-{# data: EventFormData ou EventGroupFormData, ou um dicionário com os mesmos campos. #}
-{% macro label_blocks(data, preview_url, allowed_hint, has_local=false) %}
-{% for prefix, title, hint, is_forbidden in (
-    ("label", "Etiquetas permitidas (opcional)", allowed_hint, false),
-    ("local", "Etiquetas locais, por sede (opcional)",
-     "Cada prefixo é uma sede, como RIO ou SAL, e só vale nela. Os lotes ficam aguardando até serem ligados ao evento da sede, na Consulta do grupo. Com um modelo de texto em branco, cada sede mostra o próprio prefixo; a arte de cada uma pode ser mudada depois.", false),
-    ("forbidden", "Etiquetas de uso não permitido (opcional)", "As que marcam equipamentos reprovados no teste.", true),
-) if has_local or prefix != "local" %}
-<fieldset class="wf-panel etiquetas-bloco{% if is_forbidden %} etiquetas-nao-permitidas{% endif %}"
-          data-titulo="{{ 'não permitidas' if is_forbidden else 'permitidas' }}">
-    <legend>{{ title }}</legend>
+{# O bloco dos cadastros de evento e de grupo. Some com "Possui teste de etiquetagem?" = Não (CSS). #}
+{# - data: EventFormData ou EventGroupFormData, ou um dicionário vazio. #}
+{# - scopes: como em label_ranges. Cada permissão com faixa ganha o modelo dela, ao lado, #}
+{#   mostrado quando ela está escolhida em Permissão. #}
+{# Quem chama com um bloco call acrescenta outro jeito de escolher etiquetas, acima das faixas. #}
+{% macro label_block(data, scopes, preview_url, hint) %}
+{% set names = dict(scopes) %}
+<fieldset class="wf-panel etiquetas-bloco">
+    <legend>Etiquetas (opcional)</legend>
     <p>{{ hint }}</p>
-    {# Duas colunas: as faixas e, ao lado, a etiqueta. Sem faixa, nada do bloco é gravado: #}
-    {# o modelo só aparece depois da primeira, e até lá um aviso ocupa o lugar dele. #}
-    {% set has_ranges = (data[prefix ~ "_initial_numbers"] or []) | length > 0 %}
+    {% if caller %}{{ caller() }}{% endif %}
+    {# Duas colunas: as faixas e, ao lado, a etiqueta. Sem faixa não há o que gravar: o modelo #}
+    {# só aparece depois da primeira, e até lá um aviso ocupa o lugar dele. #}
     <div class="etiquetas-corpo">
         <section>
             <h3 class="etiquetas-subtitulo">Numeração</h3>
-            {{ label_ranges(prefix, data[prefix ~ "_acronyms"] or [], data[prefix ~ "_initial_numbers"] or [], data[prefix ~ "_final_numbers"] or []) }}
+            {{ label_ranges(scopes, data) }}
         </section>
-        {{ label_identity(prefix, data[prefix ~ "_identity"] or "", preview_url, is_forbidden, is_hidden=not has_ranges) }}
-        <section class="etiquetas-aparencia-vazia"{% if has_ranges %} hidden{% endif %}>
+        {% for prefix, keys in (("label", ("event", "all")), ("local", ("waiting",)), ("forbidden", ("forbidden",))) %}
+        {% for key in keys if key in names %}
+        {{ label_identity(prefix, data[prefix ~ "_identity"] or "", preview_url, prefix == "forbidden",
+                          scopes=key, permission=names[key], is_hidden=key not in (data["label_scopes"] or [])) }}
+        {% endfor %}
+        {% endfor %}
+        <section class="etiquetas-aparencia-vazia">
             <h3 class="etiquetas-subtitulo">Modelo da etiqueta</h3>
-            <p>Adicione uma faixa para escolher o modelo. Sem faixa, nada deste bloco é gravado.</p>
+            <p>Adicione uma faixa para escolher o modelo. Cada permissão tem o seu.</p>
         </section>
     </div>
 </fieldset>
-{% endfor %}
 {% endmacro %}

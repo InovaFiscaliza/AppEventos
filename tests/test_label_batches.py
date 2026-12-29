@@ -1,12 +1,14 @@
-"""Testes dos lotes de etiquetas: regras do cadastro e rotas da página do evento.
+"""Testes dos lotes de etiquetas: regras e rotas da página do evento.
 
 As regras são testadas em LabelBatchRegistration, LabelBatchHandler e
-LabelRanges. As rotas só conferem o caminho até a regra: um sucesso e uma
-recusa por rota. Quem pode chamar cada rota está em test_access.py.
+LabelRanges. As rotas só conferem o caminho até a regra. Quem pode chamar cada
+rota está em test_access.py.
 """
 
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from unittest.mock import Mock
 
 import pytest
@@ -16,9 +18,7 @@ from html_page import HtmlPage
 from psycopg.errors import ForeignKeyViolation
 
 from src.modules.events.event_handler import EventHandler
-from src.modules.events.models import (
-    EventGroup,
-)
+from src.modules.events.models import EventGroup
 from src.modules.fiscais.fiscal_handler import FiscalHandler
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
 from src.modules.tagging.label_batch_registration import LabelBatchRegistration
@@ -26,7 +26,6 @@ from src.modules.tagging.label_ranges import LabelRange, LabelRanges
 from src.modules.tagging.models import (
     BatchOverlapError,
     LabelBatch,
-    LabelBatchFormData,
     TaggingError,
 )
 from src.modules.tagging.tagging_handler import TaggingHandler
@@ -40,10 +39,9 @@ OTHER = LabelBatch(3, 6, "UM_LOCAL", 4001, 5500, "BRS", id=3, event_name="Copa B
 SHARED = LabelBatch(3, None, "TODOS", 17001, 21000, "ALL", id=4, used=12)
 WAITING_MORE = LabelBatch(3, None, "UM_LOCAL", 6001, 7000, "RIO", id=5)
 FORBIDDEN = LabelBatch(3, None, "NAO_PERMITIDO", 21001, 25000, "NÃO USE", id=6)
-# Evento como EventHandler.get_event o lê, para ligar e desligar.
-EVENT = {"ID_EVENTO": 5, "ID_GRUPO_EVENTO": 3}
+# Faixa digitada no formulário do evento.
 NEW = {
-    "scope": "event",
+    "label_scopes": ["event"],
     "label_acronyms": [" SAL "],
     "label_initial_numbers": ["00100"],
     "label_final_numbers": ["00200"],
@@ -62,9 +60,6 @@ def batches(monkeypatch: pytest.MonkeyPatch) -> list[LabelBatch]:
 def writes(monkeypatch: pytest.MonkeyPatch, batches: list) -> dict[str, Mock]:
     """Substitui as gravações dos lotes, todas aceitas por padrão."""
     mocks = {
-        "insert_batches": Mock(),
-        "link_batch": Mock(return_value=True),
-        "unlink_batch": Mock(return_value=True),
         "delete_batches": Mock(return_value=True),
     }
     for name, mock in mocks.items():
@@ -72,133 +67,35 @@ def writes(monkeypatch: pytest.MonkeyPatch, batches: list) -> dict[str, Mock]:
     return mocks
 
 
-def form(**changes: object) -> LabelBatchFormData:
-    """Formulário Novo lote com uma faixa, exceto os campos informados."""
-    return LabelBatchFormData(**{**NEW, **changes})
+# --- Exclusão ---
 
 
-# --- Regras do cadastro ---
+def test_trash_deletes_the_model_or_everything(writes: dict, batches: list) -> None:
+    """A lixeira do modelo leva todas as faixas dele; a geral, as de todas as sedes."""
+    LabelBatchRegistration().delete_model(1, None, 3)
+    writes["delete_batches"].assert_called_once_with([1, 5])
 
-
-@pytest.mark.parametrize(
-    ("scope", "event_id", "group_id", "owner", "permission"),
-    [
-        # Num grupo, só o lote de sede deste evento se liga a ele.
-        ("event", 5, 3, 5, "UM_LOCAL"),
-        ("waiting", 5, 3, None, "UM_LOCAL"),
-        ("all", 5, 3, None, "TODOS"),
-        ("forbidden", 5, 3, None, "NAO_PERMITIDO"),
-        # Na página do grupo, a sede fica aguardando o evento.
-        ("waiting", None, 3, None, "UM_LOCAL"),
-        # No evento isolado, todo lote é dele.
-        ("all", 5, None, 5, "TODOS"),
-    ],
-)
-def test_scope_defines_where_the_batch_is_valid(
-    scope: str, event_id: int | None, group_id: int | None, owner, permission: str
-) -> None:
-    """O escopo escolhido define a permissão e o evento do lote."""
-    (batch,) = LabelBatchRegistration().validate(form(scope=scope), event_id, group_id)
-
-    assert (batch.event_group_id, batch.event_id, batch.permission_code) == (
-        group_id,
-        owner,
-        permission,
-    )
-    assert (batch.acronym, batch.initial_number, batch.final_number) == (
-        "SAL",
-        100,
-        200,
-    )
-
-
-@pytest.mark.parametrize(
-    ("changes", "event_id", "group_id", "message"),
-    [
-        ({"scope": "x"}, 5, 3, "Informe onde o lote vale"),
-        # Sede aguardando pede um grupo; "só neste evento", um evento.
-        ({"scope": "waiting"}, 5, None, "Informe onde o lote vale"),
-        ({"scope": "event"}, None, 3, "Informe onde o lote vale"),
-        (
-            {
-                "label_acronyms": [],
-                "label_initial_numbers": [],
-                "label_final_numbers": [],
-            },
-            5,
-            3,
-            "ao menos",
-        ),
-    ],
-)
-def test_invalid_batch_is_refused(
-    changes: dict, event_id: int | None, group_id: int | None, message: str
-) -> None:
-    """Escopo sem dono possível ou formulário sem faixas é recusado."""
-    with pytest.raises(TaggingError, match=message):
-        LabelBatchRegistration().validate(form(**changes), event_id, group_id)
-
-
-@pytest.mark.parametrize(
-    ("batch_id", "event_id", "deleted"),
-    [
-        # A lixeira do modelo leva todas as faixas dele, a arte junto.
-        (1, 5, [1, 5]),
-        (2, 5, [2]),
-        (1, None, [1, 5]),
-    ],
-)
-def test_model_trash_deletes_every_range_of_the_model(
-    writes: dict, batch_id: int, event_id: int | None, deleted: list[int]
-) -> None:
-    """A lixeira do modelo apaga todas as faixas dele, e a arte com elas."""
-    LabelBatchRegistration().delete_model(batch_id, event_id, 3)
-
-    writes["delete_batches"].assert_called_once_with(deleted)
-
-
-@pytest.mark.parametrize(
-    ("event_id", "deleted"),
-    [
-        # Na página do evento, só os lotes ligados a ele; na do grupo, todos.
-        (5, [2]),
-        (None, [1, 2, 3, 5, 6]),
-    ],
-)
-def test_global_trash(
-    writes: dict, batches: list, event_id: int | None, deleted: list[int]
-) -> None:
-    """A lixeira geral apaga os lotes do evento, ou todos os do grupo."""
     batches.remove(SHARED)
-
-    count = LabelBatchRegistration().delete_all(event_id, 3)
-
-    assert count == len(deleted)
-    writes["delete_batches"].assert_called_once_with(deleted)
+    assert LabelBatchRegistration().delete_all(None, 3) == 5
+    writes["delete_batches"].assert_called_with([1, 2, 3, 5, 6])
 
 
 @pytest.mark.parametrize(
     ("operation", "args", "message"),
     [
-        ("link", (2, EVENT), "não aguarda um evento"),
-        ("link", (4, EVENT), "não aguarda um evento"),
-        ("unlink", (3, EVENT), "não é de sede deste evento"),
-        ("delete_model", (3, 5, 3), "é de outro evento"),
-        ("delete_model", (99, 5, 3), "não existe mais"),
+        ("delete_model", (99, None, 3), "não existe mais"),
         # Etiqueta usada em teste impede a exclusão, inclusive a geral.
         ("delete_model", (4, None, 3), "etiquetas usadas em testes no lote ALL"),
         ("delete_all", (None, 3), "etiquetas usadas em testes no lote ALL"),
-        ("delete_all", (7, 3), "Não há lotes para excluir"),
     ],
 )
-def test_refused_operation_changes_nothing(
+def test_refused_deletion_changes_nothing(
     writes: dict, operation: str, args: tuple, message: str
 ) -> None:
-    """Lote de outro dono, inexistente ou com etiquetas usadas não muda."""
+    """Lote inexistente ou com etiquetas usadas não é apagado."""
     with pytest.raises(TaggingError, match=message):
         getattr(LabelBatchRegistration(), operation)(*args)
-    for mock in writes.values():
-        mock.assert_not_called()
+    writes["delete_batches"].assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -213,7 +110,7 @@ def test_deletion_refused_by_the_database(writes: dict, failure, message: str) -
     writes["delete_batches"].side_effect = failure
 
     with pytest.raises(TaggingError, match=message):
-        LabelBatchRegistration().delete_model(2, 5, 3)
+        LabelBatchRegistration().delete_model(2, None, 3)
 
 
 # --- Faixas e sobreposição ---
@@ -262,7 +159,7 @@ def test_overlap_is_checked_under_lock(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     with pytest.raises(BatchOverlapError, match="do lote RIO"):
-        LabelBatchHandler().insert_batches(
+        LabelBatchHandler()._add_label_batches(
             [LabelBatch(3, 5, "UM_LOCAL", 2000, 2100, "RIO")]
         )
 
@@ -344,16 +241,18 @@ def event() -> dict:
         "NO_EVENTO": "Copa",
         "DT_INICIO": date(2027, 6, 1),
         "DT_FIM": date(2027, 6, 30),
-        "VR_LATITUDE": None,
-        "VR_LONGITUDE": None,
+        "VR_LATITUDE": Decimal(-22),
+        "VR_LONGITUDE": Decimal(-43),
         "MUNICIPIO": "Rio de Janeiro (RJ)",
+        "CO_MUNICIPIO_IBGE": 3304557,
+        "SG_UF": "RJ",
         "ID_FISCAL_RESPONSAVEL": 7,
         "IC_TESTE_ETIQUETAGEM": 1,
         "ID_GRUPO_EVENTO": 3,
         "TX_OBSERVACAO": None,
         "EQUIPE": [7],
-        "CO_ACAO_INSPECAO": None,
-        "TX_ACAO_INSPECAO": None,
+        "CO_ACAO_INSPECAO": 248368,
+        "TX_ACAO_INSPECAO": "ACAO_1",
         "IC_ATIVO": 1,
     }
 
@@ -365,12 +264,14 @@ def login(monkeypatch: pytest.MonkeyPatch, sign_in, event: dict, writes: dict):
         monkeypatch,
         EventHandler,
         get_event=event,
-        list_event_groups=lambda *_: [EventGroup(3, "Copa")],
+        list_event_groups=lambda *_: [EventGroup(3, "Copa", True)],
+        get_event_group=EventGroup(3, "Copa", True),
     )
+    stub(monkeypatch, LabelBatchHandler, list_waiting_batches=[WAITING, WAITING_MORE])
     stub(monkeypatch, FiscalHandler, list_fiscais_for_event=[])
 
     def _login(role: str = "admin") -> TestClient:
-        # O coordenador edita o evento, mas não altera os lotes.
+        # O coordenador edita o evento, mas não altera as etiquetas.
         return sign_in(role, {5: True})
 
     return _login
@@ -396,75 +297,100 @@ def test_everyone_sees_batches_read_only(login) -> None:
     assert not batch_actions(login().get(URL).text)
 
 
-def test_only_elevated_role_manages_batches_while_editing(login) -> None:
-    """Na edição, o modo elevado liga, desliga, muda a arte e exclui; o coordenador não."""
-    actions = batch_actions(login().get(URL, params={"edit": 1}).text)
-    assert {
-        "",
-        "/excluir",
-        "/1/ligar",
-        "/1/excluir",
-        "/2/desligar",
-        "/4/arte",
-    } <= actions
-    # Lote de outra sede não aparece; o de etiquetas usadas só muda de arte.
-    assert not [path for path in actions if path.startswith("/3/")]
-    assert "/4/excluir" not in actions
-
-    # O coordenador edita o evento, mas não vê os lotes que não pode ligar.
-    page = login("fiscal").get(URL, params={"edit": 1}).text
-    assert not batch_actions(page)
-    assert "00001 a 02000" not in page
+def test_group_labels_are_only_linked_while_editing(login, batches: list) -> None:
+    """No evento de um grupo, a edição só marca etiquetas: nada se exclui dali."""
+    batches[1] = replace(LINKED, used=1)
+    text = login().get(URL, params={"edit": 1}).text
+    page = HtmlPage(text)
+    # As do evento e as sem evento; as do grupo todo e as de outra sede, não.
+    assert set(page.options["linked_batch_ids"]) == {"1", "2", "5"}
+    assert "já usada em testes" in page.options["linked_batch_ids"]["2"].lower()
+    assert not batch_actions(text)
+    # O coordenador edita o evento, mas não escolhe etiquetas.
+    page = HtmlPage(login("fiscal").get(URL, params={"edit": 1}).text)
+    assert "linked_batch_ids" not in page.options
+    assert "02001 a 04000" in page.text
 
 
-def test_new_batch_is_saved(login, writes) -> None:
-    """O Novo lote é gravado e volta ao evento em edição."""
-    response = login().post(f"{URL}/lotes", data=NEW, follow_redirects=False)
-
-    # Os lotes ficam no modo de edição, para onde a página volta.
-    assert (response.status_code, response.headers["location"]) == (
-        303,
-        "../5?edit=1",
-    )
-    writes["insert_batches"].assert_called_once()
+FORM = {
+    "name": "Copa",
+    "start_date": "2027-06-01",
+    "end_date": "2027-06-30",
+    "latitude": "-22",
+    "longitude": "-43",
+    "responsible_fiscal_id": "7",
+    "fiscal_ids": ["7"],
+    "has_labeling_test": "1",
+    "in_group": "1",
+    "event_group_id": "3",
+    "inspection_action_code": "248368",
+}
 
 
 @pytest.mark.parametrize(
-    ("operation", "batch_id", "method", "args", "title"),
+    ("role", "changes", "expected"),
     [
-        ("ligar", 1, "link_batch", (WAITING, 5), "Lote ligado"),
-        ("desligar", 2, "unlink_batch", (2, 5), "Lote desligado"),
+        # Salvar sem mexer nas etiquetas não exige faixa nova.
+        ("admin", {"linked_batch_ids": ["2"], "own_batch_ids": ["2"]}, (0, [], [])),
+        ("admin", {"linked_batch_ids": ["1"], "own_batch_ids": ["2"]}, (0, [1], [2])),
+        ("admin", {**NEW, "linked_batch_ids": ["2"]}, (1, [2], [])),
+        # Com o teste em Não, as etiquetas ficam como estão.
+        ("admin", {"own_batch_ids": ["2"], "has_labeling_test": "0"}, (0, [], [])),
+        ("fiscal", {**NEW, "own_batch_ids": ["2"]}, (0, [], [])),
     ],
 )
-def test_batch_operation(
-    login, writes, operation, batch_id, method, args, title
+def test_event_edit_saves_its_labels(
+    login, monkeypatch, role: str, changes: dict, expected: tuple
 ) -> None:
-    """A sede aguardando se liga ao evento; a ligada a ele volta a aguardar."""
-    response = login().post(f"{URL}/lotes/{batch_id}/{operation}")
+    """Um só envio liga, desliga e cadastra; só o modo elevado muda etiquetas."""
+    update = Mock(return_value=True)
+    stub(monkeypatch, EventHandler, update_event=update)
+    response = login(role).post(URL, data={**FORM, **changes}, follow_redirects=False)
 
-    writes[method].assert_called_once_with(*args)
-    assert str(response.url).endswith(f"{URL}?edit=1")
-    assert title in HtmlPage(response.text, within="aviso").text
+    assert response.status_code == 303
+    batches, linked, unlinked = update.call_args.args[2:]
+    assert (len(batches), linked, unlinked) == expected
+
+
+def test_refused_edit_keeps_the_choice(login, monkeypatch) -> None:
+    """A recusa volta com a escolha feita, e a etiqueta não enviada segue marcada."""
+    update = Mock(side_effect=TaggingError("já é de outro evento"))
+    stub(monkeypatch, EventHandler, update_event=update)
+    client = login()
+
+    def checked(**changes: object) -> list[str]:
+        response = client.post(URL, data={**FORM, **changes})
+        assert response.status_code == 400
+        assert "já é de outro evento" in response.text
+        boxes = response.text.split('name="linked_batch_ids" value="')[1:]
+        return [box[0] for box in boxes if " checked" in box.split(">")[0]]
+
+    assert checked(linked_batch_ids=["1"], own_batch_ids=["2"]) == ["1"]
+    assert checked(has_labeling_test="0") == ["2"]
 
 
 @pytest.mark.parametrize(
     ("path", "notice"),
     [("lotes/1/excluir", "Etiquetas excluídas"), ("lotes/excluir", "1 lote")],
 )
-def test_trash(login, writes, path: str, notice: str) -> None:
-    """A lixeira do modelo e a geral voltam ao evento em edição, com o aviso."""
-    response = login().post(f"{URL}/{path}")
+def test_only_isolated_event_deletes_labels(
+    login, writes, batches: list, event: dict, path: str, notice: str
+) -> None:
+    """Fora de grupo, as lixeiras excluem; num grupo ou desativado, são recusadas."""
+    client = login()
+    assert client.post(f"{URL}/{path}").status_code == 409
+    event.update(ID_GRUPO_EVENTO=None, IC_ATIVO=0)
+    assert client.post(f"{URL}/{path}").status_code == 409
+    writes["delete_batches"].assert_not_called()
 
-    writes["delete_batches"].assert_called_once()
+    event["IC_ATIVO"] = 1
+    batches[:] = [LabelBatch(None, 5, "UM_LOCAL", 1, 10, "RIO", id=1)]
+    assert batch_actions(client.get(URL, params={"edit": 1}).text) == {
+        "/1/arte",
+        "/1/excluir",
+        "/excluir",
+    }
+    response = client.post(f"{URL}/{path}")
+    writes["delete_batches"].assert_called_once_with([1])
     assert str(response.url).endswith(f"{URL}?edit=1")
     assert notice in response.text
-
-
-def test_inactive_event_does_not_receive_batches(login, writes, event) -> None:
-    """Evento desativado não recebe lotes nem mostra os botões deles."""
-    event["IC_ATIVO"] = 0
-    client = login()
-    assert client.post(f"{URL}/lotes", data=NEW).status_code == 409
-    assert "/lotes" not in client.get(URL).text
-    for mock in writes.values():
-        mock.assert_not_called()

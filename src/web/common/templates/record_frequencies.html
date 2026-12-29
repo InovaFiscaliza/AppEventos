@@ -31,7 +31,7 @@
             </div>
         </div>
         <div class="teste-linha-direita acoes teste-emissao-botao">
-            <button type="button" id="emissao-adicionar" class="btn btn-secondary">Adicionar {{ item_name }}</button>
+            <button type="button" id="emissao-adicionar" class="btn btn-secondary icone-adicionar">Adicionar {{ item_name }}</button>
         </div>
         <p id="emissao-erro" class="teste-erro form-campo-largo" role="alert"></p>
     </div>
@@ -68,8 +68,10 @@
                 <td>{{ bandwidth }}<input type="hidden" name="bandwidths_khz" value="{{ bandwidth }}"></td>
                 <td class="teste-emissao-faixa"></td>
                 <td>{{ application_type_label(application_type) if application_type else application_type_id }}<input type="hidden" name="application_type_ids" value="{{ application_type_id }}"></td>
-                <td><button type="button" class="teste-remover" aria-label="Remover {{ item_name }} {{ frequency }} MHz"
-                            title="Remover {{ item_name }} {{ frequency }} MHz">×</button></td>
+                <td><button type="button" class="botao-linha icone-editar teste-editar" aria-label="Editar {{ item_name }} {{ frequency }} MHz"
+                            title="Editar {{ item_name }} {{ frequency }} MHz"></button>
+                    <button type="button" class="botao-linha icone-remover teste-remover" aria-label="Remover {{ item_name }} {{ frequency }} MHz"
+                            title="Remover {{ item_name }} {{ frequency }} MHz"></button></td>
             </tr>
             {% endfor %}
         </tbody>

@@ -1,0 +1,28 @@
+{# Cartões das etiquetas, um por modelo impresso, nas páginas do evento e do grupo. #}
+{# - models: lotes por modelo (LabelBatch.group_by_model). #}
+{# - in_group: página do grupo, que mostra o evento de cada sede e quantas foram usadas. #}
+{% from "events/label_svg.html" import label_svg, permission_labels %}
+{% macro label_cards(models, in_group=false) %}
+<ul class="etiqueta-cartoes">
+    {% for model in models %}
+    {% set batch = model[0] %}
+    <li>
+        {{ label_svg(batch.acronym, batch.color_code, "%05d" | format(batch.initial_number), batch.permission_code == "NAO_PERMITIDO", batch.art,
+                     url_for("label_art_image", art_id=batch.art.id) if batch.art else "") }}
+        <div>
+            <strong>{{ batch.acronym or "Sem prefixo" }}</strong>
+            <span class="etiqueta-cartao-situacao">
+                {%- if in_group and batch.is_waiting %}Aguardando evento
+                {%- elif in_group and batch.event_id %}{{ batch.event_name }}
+                {%- elif batch.event_id %}Permitido neste evento
+                {%- else %}{{ permission_labels.get(batch.permission_code, batch.permission_code) }}{% endif -%}
+            </span>
+            {% for item in model %}
+            <span>{{ item.range_text }}</span>
+            {% if in_group %}<small>{{ item.used }} de {{ item.final_number - item.initial_number + 1 }} usadas</small>{% endif %}
+            {% endfor %}
+        </div>
+    </li>
+    {% endfor %}
+</ul>
+{% endmacro %}

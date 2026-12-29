@@ -1,11 +1,11 @@
 {# Evento consultado ou em que o registro será feito. Recebe work_event, work_events, #}
-{# return_route e, nas consultas e nos tickets, can_register. #}
+{# return_route e, nas consultas e nos tickets, can_register. is_new_ticket: abertura de ticket. #}
 {% from "layout/event_options.html" import event_options %}
 {% set is_query = query_type is defined or tickets_page is defined %}
 <section class="wf-panel evento-trabalho" aria-labelledby="evento-trabalho-titulo">
     {% if work_event %}
     <p id="evento-trabalho-titulo">
-        {{ "Consultando o" if is_query else "Registrando no" }} evento <a href="{{ url_for('event_page', event_id=work_event.ID_EVENTO) }}"><strong>{{ work_event.NO_EVENTO }}</strong></a>.
+        {{ "Consultando o" if is_query and not is_new_ticket else "Registrando no" }} evento <a href="{{ url_for('event_page', event_id=work_event.ID_EVENTO) }}"><strong>{{ work_event.NO_EVENTO }}</strong></a>.
         {% if is_query and not can_register %}
         Você não é da equipe dele, por isso só pode consultar.
         {% endif %}
@@ -29,7 +29,7 @@
     <p>Só a equipe do evento <strong>{{ active_event.NO_EVENTO }}</strong> registra nele. Para registrar, escolha um dos seus.</p>
     {% endif %}
     <h2 id="evento-trabalho-titulo" class="wf-panel-title">{{ "Qual evento você quer consultar?" if is_query else "Em qual evento você vai registrar?" }}</h2>
-    <form method="post" action="{{ url_for('select_context') }}" class="evento-trabalho-form acoes">
+    <form method="post" data-carregando="Carregando" action="{{ url_for('select_context') }}" class="evento-trabalho-form acoes">
         <input type="hidden" name="next_route" value="{{ return_route }}">
         <label for="evento-trabalho">Evento</label>
         <div class="select-shell">

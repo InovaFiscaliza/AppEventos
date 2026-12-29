@@ -4,7 +4,7 @@
 {% block ticket_content %}
 <section aria-labelledby="tickets-titulo">
     <div class="consulta-lista-topo">
-        <h1 id="tickets-titulo" class="consulta-titulo">
+        <h2 id="tickets-titulo" class="consulta-titulo">
             Tickets
             {% if tickets %}
             <span class="consulta-contagem" role="status">
@@ -12,12 +12,7 @@
                 <span class="sr-only"> {{ "ticket" if tickets | length == 1 else "tickets" }}</span>
             </span>
             {% endif %}
-        </h1>
-        {% if can_register %}
-        <div class="acoes">
-            <a class="btn btn-primary" href="{{ url_for('new_ticket') }}">Abrir ticket</a>
-        </div>
-        {% endif %}
+        </h2>
     </div>
 
     {% if tickets %}

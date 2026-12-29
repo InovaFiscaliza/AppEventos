@@ -1,5 +1,60 @@
 // Scripts da aplicação.
 
+/** Depois disto, um envio que grava também pode ser interrompido. */
+const SLOW_RESPONSE_MS = 15000;
+
+/**
+ * Mostra o diálogo de carregamento em todo envio de formulário, até a página
+ * seguinte chegar. O texto vem de data-carregando* (loading_dialog.html) ou, sem
+ * eles, do método: GET pesquisa, POST salva.
+ */
+function setUpLoading() {
+    const dialog = document.getElementById("carregando");
+    const text = document.getElementById("carregando-texto");
+    const actions = dialog.querySelector(".acoes");
+    let slowResponse;
+
+    const close = () => {
+        clearTimeout(slowResponse);
+        dialog.close();
+    };
+    const cancel = () => {
+        window.stop();
+        close();
+    };
+
+    // No window, depois das conferências de cada formulário, que podem barrar o envio.
+    window.addEventListener("submit", (event) => {
+        const form = event.target;
+        const method = event.submitter?.formMethod || form.method;
+        if (event.defaultPrevented || method === "dialog") return;
+
+        const isSearch = method === "get";
+        const { carregando, carregandoTexto, carregandoCancela } = form.dataset;
+        document.getElementById("carregando-titulo").textContent =
+            carregando || (isSearch ? "Pesquisando" : "Salvando");
+        text.textContent = carregandoTexto || "Aguarde um instante…";
+        actions.hidden = !isSearch && carregandoCancela === undefined;
+        dialog.showModal();
+        if (!actions.hidden) return;
+        // O servidor pode já ter gravado: a saída só aparece se a resposta não vier.
+        slowResponse = setTimeout(() => {
+            text.textContent = "Está demorando mais que o normal. Se cancelar, confira na Consulta "
+                + "se os dados foram gravados antes de tentar de novo.";
+            actions.hidden = false;
+        }, SLOW_RESPONSE_MS);
+    });
+    dialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        if (!actions.hidden) cancel();
+    });
+    document.getElementById("carregando-cancelar").addEventListener("click", cancel);
+    // Ao voltar pelo histórico, a página pode reaparecer com o diálogo aberto.
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted) close();
+    });
+}
+
 // O seletor de evento grava o evento de trabalho assim que muda.
 // Opções com data-url abrem a tela correspondente.
 document.addEventListener("DOMContentLoaded", () => {
@@ -22,6 +77,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const dialog = document.getElementById(button.dataset.abreDialogo);
         if (dialog) button.addEventListener("click", () => dialog.showModal());
     }
+
+    setUpLoading();
 
     for (const eventSelect of document.querySelectorAll("#evento")) {
         eventSelect.addEventListener("change", () => {

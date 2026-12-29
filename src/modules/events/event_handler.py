@@ -7,7 +7,7 @@ from typing import cast
 from src.infra.db_handler import DbRow
 from src.modules.events.models import Event, EventGroup
 from src.modules.tagging.label_batch_writer import LabelBatchWriter
-from src.modules.tagging.models import LabelBatch, LabelBatchChanges
+from src.modules.tagging.models import LabelBatch, LabelBatchChanges, TaggingError
 
 _EVENT_ORDER = (("NO_EVENTO", "ASC"), ("ID_EVENTO", "ASC"))
 # Evento excluído fica gravado com IC_ATIVO = 0 e só aparece na consulta, para leitura.
@@ -172,6 +172,26 @@ class EventHandler(LabelBatchWriter):
             columns=("ID_EVENTO",),
         )
         return {row["ID_EVENTO"] for row in rows}
+
+    def list_tested_events(self, group_id: int) -> list[str]:
+        """Lê os eventos ativos do grupo que têm teste de etiquetagem.
+
+        Args:
+            group_id (int): ID_GRUPO_EVENTO.
+
+        Returns:
+            list[str]: Nomes em ordem alfabética. Vazia se nenhum tiver.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        rows = self._select_batch(
+            "TB_EVENTO",
+            {**_ACTIVE, "ID_GRUPO_EVENTO": group_id, "IC_TESTE_ETIQUETAGEM": 1},
+            columns=("NO_EVENTO",),
+            order_by=(("NO_EVENTO", "ASC"),),
+        )
+        return [row["NO_EVENTO"] for row in rows]
 
     def update_event_group(
         self, group: EventGroup, changes: LabelBatchChanges | None = None
@@ -391,6 +411,7 @@ class EventHandler(LabelBatchWriter):
         event: Event,
         team: Collection[int],
         batches: Sequence[LabelBatch] = (),
+        linked_batch_ids: Sequence[int] = (),
     ) -> int:
         """Insere um evento, sua equipe e seus lotes de etiquetas, tudo ou nada.
 
@@ -399,11 +420,14 @@ class EventHandler(LabelBatchWriter):
             team (Collection[int]): IDs únicos dos fiscais, incluindo o
                 responsável quando informado. Pode ser vazia.
             batches (Sequence[LabelBatch]): Lotes do evento, ainda sem ele.
+            linked_batch_ids (Sequence[int]): Lotes do grupo que aguardavam um
+                evento e passam a ser deste, sem repetição.
 
         Returns:
             int: Identificador do evento inserido.
 
         Raises:
+            TaggingError: Se um lote do grupo não aguardar mais um evento.
             BatchOverlapError: Se uma faixa já for de outro lote do grupo.
             psycopg.Error: Se o PostgreSQL rejeitar a gravação ou a transação falhar.
             RuntimeError: Se o insert não devolver o identificador do evento.
@@ -411,13 +435,18 @@ class EventHandler(LabelBatchWriter):
         with self._unit_of_work():
             event_id = self._insert_returning(Event.TABLE, event.columns(), "ID_EVENTO")
             self._insert_team(event_id, team, event.responsible_fiscal_id)
-            self._add_label_batches(
-                [replace(batch, event_id=event_id) for batch in batches]
-            )
+            self._save_event_labels(event_id, event, batches, linked_batch_ids, ())
         return event_id
 
-    def update_event(self, event: Event, team: Collection[int]) -> bool:
-        """Atualiza um evento e sua equipe na mesma transação.
+    def update_event(
+        self,
+        event: Event,
+        team: Collection[int],
+        batches: Sequence[LabelBatch] = (),
+        linked_batch_ids: Sequence[int] = (),
+        unlinked_batch_ids: Sequence[int] = (),
+    ) -> bool:
+        """Atualiza um evento, sua equipe e seus lotes de etiquetas, tudo ou nada.
 
         Os vínculos que permanecem conservam seus papéis. Muda apenas a
         coordenação de quem deixa de ser ou passa a ser o responsável.
@@ -426,18 +455,31 @@ class EventHandler(LabelBatchWriter):
             event (Event): Evento validado, com o `id`.
             team (Collection[int]): IDs únicos dos fiscais, incluindo o
                 responsável quando informado. Pode ser vazia.
+            batches (Sequence[LabelBatch]): Lotes novos do evento.
+            linked_batch_ids (Sequence[int]): Lotes do grupo que aguardavam um
+                evento e passam a ser deste, sem repetição.
+            unlinked_batch_ids (Sequence[int]): Lotes do evento que voltam a
+                aguardar no grupo, sem repetição.
 
         Returns:
             bool: False se o evento não existir ou tiver sido excluído.
 
         Raises:
             ValueError: Se o evento não trouxer `id`.
+            TaggingError: Se um lote não puder ser ligado ou desligado.
+            BatchOverlapError: Se uma faixa já for de outro lote.
             psycopg.Error: Se o PostgreSQL rejeitar a gravação ou a transação falhar.
         """
         if event.id is None:
             raise ValueError("A edição precisa do ID do evento.")
         event_id, responsible = event.id, event.responsible_fiscal_id
         with self._unit_of_work():
+            if event.event_group_id is not None and (
+                batches or linked_batch_ids or unlinked_batch_ids
+            ):
+                # Antes do evento, como na edição do grupo: na ordem inversa, as
+                # duas gravações poderiam esperar uma pela outra.
+                self._lock_group(event.event_group_id)
             # O bloqueio impede que duas edições alterem a equipe ao mesmo tempo.
             locked = self._select_batch(
                 Event.TABLE,
@@ -460,7 +502,55 @@ class EventHandler(LabelBatchWriter):
                 self._set_coordination(event_id, previous, 0)
                 self._set_coordination(event_id, responsible, 1)
             self._insert_team(event_id, set(team) - current, responsible)
+            self._save_event_labels(
+                event_id, event, batches, linked_batch_ids, unlinked_batch_ids
+            )
         return True
+
+    def _save_event_labels(
+        self,
+        event_id: int,
+        event: Event,
+        batches: Sequence[LabelBatch],
+        linked_batch_ids: Sequence[int],
+        unlinked_batch_ids: Sequence[int],
+    ) -> None:
+        """Desliga, liga e cadastra os lotes do evento, na transação de quem chama.
+
+        Args:
+            event_id (int): Evento já gravado.
+            event (Event): Os dados dele, com o grupo.
+            batches (Sequence[LabelBatch]): Lotes novos do evento.
+            linked_batch_ids (Sequence[int]): Lotes do grupo que passam a ser dele.
+            unlinked_batch_ids (Sequence[int]): Lotes dele que voltam ao grupo.
+
+        Returns:
+            None.
+
+        Raises:
+            TaggingError: Se um lote não puder ser ligado ou desligado.
+            BatchOverlapError: Se uma faixa já for de outro lote.
+            psycopg.Error: Se a gravação falhar.
+        """
+        # Os lotes só se ligam e desligam num grupo, já validado.
+        group_id = cast(int, event.event_group_id)
+        if unlinked_batch_ids and not self._unlink_batches(
+            unlinked_batch_ids, group_id, event_id
+        ):
+            raise TaggingError(
+                "Uma das etiquetas desmarcadas não é mais deste evento. Confira a "
+                "lista."
+            )
+        if linked_batch_ids and not self._link_batches(
+            linked_batch_ids, group_id, event_id
+        ):
+            raise TaggingError(
+                "Uma das etiquetas do grupo escolhidas já é de outro evento ou "
+                "não existe mais. Confira a lista."
+            )
+        self._add_label_batches(
+            [replace(batch, event_id=event_id) for batch in batches]
+        )
 
     def deactivate_event(self, event_id: int) -> bool:
         """Exclui um evento gravando IC_ATIVO = 0.

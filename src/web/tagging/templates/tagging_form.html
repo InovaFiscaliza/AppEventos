@@ -85,7 +85,7 @@
             {# ID_UTE: só com a licença UTE. Sem o ato cadastrado, o teste é gravado e a UTE #}
             {# é indicada depois; o JS mostra o campo quando a licença muda. #}
             <div id="licenca-ute-campo" class="form-field"{% if form.license_code != "UTE" %} hidden{% endif %}>
-                {% with field_id = "licenca-ute", field_label = "Qual UTE?", empty_text = "Não informada (ato ainda não cadastrado)" %}
+                {% with field_id = "licenca-ute", field_label = "Qual UTE?", empty_text = "Não informada", empty_detail = "Se o ato ainda não foi cadastrado, indique a UTE depois." %}
                 {% include "utes/ute_field.html" %}
                 {% endwith %}
             </div>
@@ -183,8 +183,10 @@
                 <li>
                     <span>{{ text }}</span>
                     {% for code in codes %}<input type="hidden" name="label_codes" value="{{ code }}">{% endfor %}
-                    <button type="button" class="teste-remover" aria-label="Remover etiquetas {{ text }}"
-                            title="Remover etiquetas {{ text }}">×</button>
+                    <button type="button" class="botao-linha icone-editar teste-editar" aria-label="Editar etiquetas {{ text }}"
+                            title="Editar etiquetas {{ text }}"></button>
+                    <button type="button" class="botao-linha icone-remover teste-remover" aria-label="Remover etiquetas {{ text }}"
+                            title="Remover etiquetas {{ text }}"></button>
                 </li>
                 {% endfor %}
             </ul>
@@ -218,5 +220,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('tagging_static', path='js/tagging-form-16.js') }}" defer></script>
+<script src="{{ url_for('tagging_static', path='js/tagging-form-17.js') }}" defer></script>
 {% endblock %}
