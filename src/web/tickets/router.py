@@ -17,8 +17,7 @@ from src.modules.tickets.ticket_workflow import TICKET_ACTIONS, TicketWorkflow
 from src.web.layout.rendering import render_page
 from src.web.layout.work_event import (
     can_coordinate,
-    work_event_context,
-    work_event_data,
+    query_event_context,
 )
 from src.web.tickets.ticket_form import (
     new_ticket_values,
@@ -95,8 +94,13 @@ def show_ticket_form(request: Request) -> HTMLResponse:
 
     Returns:
         HTMLResponse: Formulário ou escolha do evento.
+
+    Raises:
+        HTTPException: Com status 403 para quem só consulta o evento.
     """
     context = _tickets_context(request)
+    if context["work_event"] and not context["can_register"]:
+        raise HTTPException(403, "Só a equipe do evento abre e trata os tickets.")
     if context["work_event"]:
         form = ticket_form_data(context["work_event"]["ID_EVENTO"])
         if form is None:
@@ -161,7 +165,8 @@ def show_ticket(
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
         ticket_id (int): ID_TICKET.
-        edit (bool): Abre o formulário; só vale no ticket pendente.
+        edit (bool): Abre o formulário; só vale para a equipe, no ticket
+            pendente.
 
     Returns:
         HTMLResponse: Detalhe do ticket ou escolha do evento.
@@ -176,11 +181,15 @@ def show_ticket(
     event_id = context["work_event"]["ID_EVENTO"]
     ticket = _load_ticket(ticket_id, event_id)
     form = _required_form(event_id)
-    if edit and ticket["CO_SITUACAO"] == TICKET_PENDING:
+    can_register = context["can_register"]
+    if edit and can_register and ticket["CO_SITUACAO"] == TICKET_PENDING:
         context.update(ticket_form_context(form, ticket_form_values(ticket)))
         context["ticket_id"] = ticket_id
         return render_page(request, "tickets/ticket_edit.html", context)
     context.update(_detail_context(request, ticket, form, event_id))
+    if not can_register:
+        # Fora da equipe, o ticket e o histórico são só para leitura.
+        context.update(actions=set(), can_edit=False)
     return render_page(request, "tickets/ticket_detail.html", context)
 
 
@@ -308,12 +317,12 @@ def _tickets_context(request: Request) -> dict:
         "tickets_page": True,  # marca o módulo ativo no menu
         "return_route": "tickets",  # volta ao escolher o evento
         "notice": request.session.pop("notice", None),
-        **work_event_context(work_event_data(request), request.session.get("event_id")),
+        **query_event_context(request),
     }
 
 
 def _required_work_event(request: Request) -> tuple[dict, int]:
-    """Exige um evento de trabalho, que já garante a permissão de registrar.
+    """Exige um evento em que o usuário possa registrar, não só consultar.
 
     Args:
         request (Request): Requisição com a sessão fiscal.
@@ -322,11 +331,11 @@ def _required_work_event(request: Request) -> tuple[dict, int]:
         tuple[dict, int]: Contexto de _tickets_context e ID_EVENTO.
 
     Raises:
-        HTTPException: Com status 403 sem evento de trabalho.
+        HTTPException: Com status 403 sem um evento ou fora da equipe dele.
     """
     context = _tickets_context(request)
-    if not context["work_event"]:
-        raise HTTPException(403, "Escolha o evento de trabalho para usar os tickets.")
+    if not context["can_register"]:
+        raise HTTPException(403, "Só a equipe do evento abre e trata os tickets.")
     return context, context["work_event"]["ID_EVENTO"]
 
 

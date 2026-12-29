@@ -56,11 +56,13 @@ Os fiscais participantes de cada teste ficam na `TB_TESTE_ETIQUETAGEM_FISCAL`, p
 
 Tipos de equipamento funciona como uma tabela de dimensão: o formulário sugere os valores já cadastrados com a opção "Outros", se o usuário selecionar esta última opção abre-se no tagging_form.html um campo para inserir o tipo do equipamento que é anexo ao jsonb `TX_OBSERVACAO`.
 
-Entidades são reaproveitadas: o formulário lista primeiro as já registradas no evento e busca em todas por nome, CNPJ ou CPF; a escolhida é usada sem redigitar os dados, com os responsáveis que já tem no evento. Os campos só aparecem para cadastrar uma nova. Na emissão suspeita, em que a entidade é opcional, o painel começa recolhido. Uma entidade nova não pode repetir o CPF/CNPJ de outra; nesse caso o usuário deve escolhê-la na busca. CPF (Pessoa Física) e CNPJ (Pessoa Jurídica) têm os dígitos verificadores conferidos e são gravados só com os números; o documento de estrangeiro é livre. **Temporário (desde 18/12/2026):** a conferência de formato e dígitos está desligada para os testes com dados fictícios (`VALIDATE_DOCUMENT_DIGITS` em `src/modules/common/entity_registration.py`); religue antes de usar dados reais. Ao salvar, o próximo teste já abre com a mesma entidade; "Trocar entidade" a muda.
+Entidades são reaproveitadas: a busca por nome, CNPJ ou CPF procura em todas e mostra primeiro as já registradas no evento (inclusive as das UTEs dele e do grupo); antes de digitar, o formulário lista as 5 mais recentes do evento. A escolhida é usada sem redigitar os dados, com os responsáveis que já tem no evento. Quem a representou em outros eventos aparece só como sugestão: nada é vinculado sozinho, pois o responsável pode mudar de um evento para outro. Os campos só aparecem para cadastrar uma nova. Na emissão suspeita, em que a entidade é opcional, o painel começa recolhido. Uma entidade nova não pode repetir o CPF/CNPJ de outra; nesse caso o usuário deve escolhê-la na busca. CPF (Pessoa Física) e CNPJ (Pessoa Jurídica) têm os dígitos verificadores conferidos e são gravados só com os números; o documento de estrangeiro é livre. **Temporário (desde 18/12/2026):** a conferência de formato e dígitos está desligada para os testes com dados fictícios (`VALIDATE_DOCUMENT_DIGITS` em `src/modules/common/entity_registration.py`); religue antes de usar dados reais. Ao salvar, o próximo teste já abre com a mesma entidade; "Trocar entidade" a muda.
 
 Uma entidade possui um ou mais responsáveis através da tabela `TB_RESPONSAVEL_VINCULO`, neste caso, existe uma relação trilateral entre: `(ID_RESPONSAVEL, ID_ENTIDADE, ID_EVENTO )`. Ou seja, a entidade é reaproveitável em vários eventos onde pode ter responsáveis diferentes. Até os próprios responsáveis podem representar diferentes entidades. No caso de uma entidade da `TB_ENTIDADE` cujo `CO_PERFIL` é Pessoa Física (PF) o próprio representante será o `NO_ENTIDADE`, desta forma, o formulário fica mais simples no `tagging_form.html`.
 
 Cada equipamento recebe uma etiqueta: o número de etiquetas afixadas deve ser igual à quantidade de equipamentos.
+
+Diante de uma etiqueta em campo, "Etiqueta", no menu Consulta, diz de qual equipamento ela é. A busca é pelo número, com ou sem o prefixo, só nas etiquetas do evento escolhido e nas que valem em todo o grupo, e está aberta a qualquer usuário. O número é comparado pelo valor ("015" e "15" são a mesma etiqueta). A resposta traz o equipamento, a entidade, o local, a homologação, as fotos, a data, os fiscais e o link para o teste, e distingue: etiqueta registrada neste evento, registrada em outro evento do grupo (as que valem em todo ele), válida mas sem teste, de uso não permitido e fora das faixas do evento. A etiqueta de outra sede conta como não encontrada. A página lista as faixas que valem no evento. O teste de outro evento é aberto trocando o evento escolhido.
 
 Documentos e evidências do teste (fotos, vídeos, laudos, manuais) são anexados no próprio formulário, no cadastro ou na edição. Cada anexo é uma linha de `TB_TESTE_ETIQUETAGEM_ANEXO` com o nome original, o tipo e o tamanho; o arquivo fica na pasta de anexos do servidor, fora do banco, `TX_REFERENCIA_ARQUIVO` aponta para ele (relativa à pasta de anexos) e `NO_PATH` registra o caminho absoluto no servidor da aplicação. São aceitos PDF, JPG, PNG, WEBP, HEIC, HEIF, MP4, MOV, DOCX e XLSX, com o conteúdo conferido contra a extensão; até 20 MB por arquivo, 90 MB por envio e 20 anexos por teste. Se o teste não for gravado, os arquivos do envio também não ficam. Na edição, um anexo marcado em "Excluir" sai do banco e da pasta ao salvar. Abrem os anexos os mesmos usuários que abrem o teste.
 
@@ -97,11 +99,20 @@ As consultas são públicas, ou seja, todos os usuários podem abrir os registro
 
 - Fiscais da equipe do evento podem cadastrar incidentes, emissões suspeitas e testes de etiquetagem nele.
 - O coordenador do evento (`IC_COORDENACAO = 1`) e os administradores e desenvolvedores podem editar o evento. Os perfis mestres só valem com o modo correspondente ativado no menu do usuário.
-- Fiscais não relacionados ao evento apenas o visualizam.
+- Fiscais não relacionados ao evento apenas o visualizam, com os registros e os tickets dele.
 - A exclusão de um evento só poderá ser feita por acesso elevado: `ADMIN` ou `DEV`. Ao excluir um evento atualizamos o campo `IC_ATIVO = 0`; Também desabilitamos os cadastros de incidentes, tickets ou testes e etiquetagens.
 
-## EVENTO DE TRABALHO
-O seletor do cabeçalho define o evento de trabalho, no qual são cadastrados incidentes, emissões suspeitas e testes de etiquetagem. Ele lista apenas os eventos em que o usuário pode cadastrar esses registros, e essas páginas exigem um evento selecionado. A criação de um novo evento fica no menu de cadastro.
+## EVENTO ESCOLHIDO
+O seletor do cabeçalho e a página inicial definem o evento em uso. Qualquer usuário identificado escolhe qualquer evento ativo e consulta os registros e os tickets dele. Cadastrar, editar e tratar tickets exige ser da equipe do evento ou usar um perfil mestre; para os demais, os botões e o menu Cadastro não aparecem, e o servidor recusa a gravação.
+
+Cada página tem um papel só:
+
+- **Início, sem evento escolhido:** é o lugar de escolher o evento ou um grupo de eventos. Mostra primeiro os eventos do usuário, depois os outros e os grupos com algum evento ativo, com os encerrados recolhidos. A pesquisa de eventos (que inclui os desativados), os grupos de eventos e, nos modos Administrador e Desenvolvedor, o cadastro de evento e de grupo partem daqui.
+- **Início, com evento escolhido:** é a página do evento, só com os dados dele: situação, período, local, equipe, etiquetas e grupo. "Trocar evento" volta à escolha. Editar e Excluir aparecem para quem pode.
+- **Página do grupo de eventos:** período do primeiro início ao último fim, eventos e etiquetas com o uso de cada faixa, para qualquer usuário. Editar aparece nos modos Administrador e Desenvolvedor. O grupo não fica escolhido na sessão, porque todo registro pertence a um evento: dele se entra em um dos eventos.
+- **Cadastro, Consulta e Tickets:** só os registros do evento escolhido. Sem um, pedem a escolha.
+
+Escolher um evento em qualquer lista, inclusive na página do grupo, abre a página dele.
 
 
 # TICKETS
@@ -121,6 +132,9 @@ Cada operação fica em `TL_TICKET`, com o autor e o horário: abertura, relato,
 
 Uma emissão só pode ser excluída enquanto o ticket aberto com ela não tiver outra operação; nesse caso, o ticket sai junto.
 
+# LOCAL DOS REGISTROS
+Na emissão suspeita, no incidente e nas estações da UTE, o município não é digitado: vem das coordenadas, digitadas ou marcadas no mapa, como no cadastro de evento, e sai quando o ponto muda. Na emissão e no incidente ele é obrigatório: se a consulta ao Ibama falhar ou o ponto não tiver município, e só nesses casos, o formulário oferece a lista dos municípios da UF do evento.
+
 # UTE
 A UTE (Uso Temporário do Espectro) é a autorização que a Anatel publica num ato do SEI para uma entidade transmitir por um período. Ela vale para um evento ou, no máximo, para um grupo de eventos, e o mesmo ato não é cadastrado duas vezes.
 
@@ -130,6 +144,7 @@ O cadastro pode começar pelo link do ato: o sistema lê o documento e preenche 
 
 - O cadastro da UTE escolhe uma entidade já cadastrada ou cria a nova junto com a UTE, com as regras dos outros registros: o CNPJ ou CPF é obrigatório e não se repete no mesmo perfil. A UTE não tem responsáveis.
 - Na leitura do ato, a entidade que já existe com o documento vem escolhida, com o nome do cadastro; se o nome no ato for outro, a tela mostra os dois. Se não existir, a tela avisa que ela será criada.
+- O município da estação é opcional e segue a regra do [local dos registros](#local-dos-registros). O lido no ato fica até o ponto mudar.
 - Excluir a UTE não exclui a entidade.
 - A equipe do evento cadastra a UTE do evento. Só o coordenador do evento e os perfis elevados cadastram a do grupo e excluem uma UTE.
 - A equipe também edita a UTE do evento; a do grupo, só quem pode cadastrá-la. Quem cadastrou e a data do cadastro não mudam.
@@ -139,6 +154,8 @@ A UTE é indicada nos registros sempre pela mesma chave, `ID_UTE`, escolhida ent
 
 - **Teste e etiquetagem:** só com a licença "UTE" (`TB_LICENCA`), que diz o enquadramento; `ID_UTE` diz qual é a autorização. Se o ato ainda não foi cadastrado, o teste é gravado sem ela e aparece como "UTE não informada" na consulta, até alguém editá-lo. Com outra licença, não há UTE.
 - **Emissão suspeita:** opcional, quando o responsável apresenta uma autorização.
+
+No teste e etiquetagem, a emissão digitada também é comparada com as frequências das UTEs do evento e do grupo, de qualquer período ou município. Se as faixas se sobrepõem, a linha mostra "UTE", a empresa e a faixa autorizada. A UTE indicada no próprio teste não gera aviso, e o aviso nunca impede o cadastro.
 
 Na consulta da emissão suspeita e do teste com licença UTE, o sistema mostra as UTEs cuja faixa toca a das frequências medidas, marca as que estão fora do período ou em outro município e avisa se a indicada não autoriza alguma frequência. É só informação: quem decide se a emissão é regular é o fiscal.
 

@@ -185,7 +185,7 @@
     }
 
     /**
-     * Busca no servidor (data-url do campo, parâmetro q) 300 ms depois da última
+     * Busca no servidor (data-url do campo, parâmetro q e, com data-evento, event_id) 300 ms depois da última
      * tecla, a partir de 2 caracteres, cancelando a consulta anterior. Guarda em
      * data-termo da lista o texto a que os resultados respondem.
      * @param {HTMLInputElement} input Campo de busca.
@@ -215,7 +215,10 @@
             }
             timer = setTimeout(function () {
                 request = new AbortController();
-                fetchJson(input.dataset.url + "?q=" + encodeURIComponent(term), request.signal)
+                const eventId = input.dataset.evento;
+                const url = input.dataset.url + "?q=" + encodeURIComponent(term)
+                    + (eventId ? "&event_id=" + encodeURIComponent(eventId) : "");
+                fetchJson(url, request.signal)
                     .then(function (items) {
                         render(items);
                         results.dataset.termo = term;
@@ -369,11 +372,12 @@
     // fechada (sem entidade), escolher, escolhida (o ID vai em entity_id) e nova (só
     // nela os campos ficam habilitados e são enviados). Os responsáveis têm as suas:
     // lista, busca e dados.
+    const MAX_SEARCH_RESULTS = 10; // O mesmo limite das buscas do servidor.
+    const MAX_RECENT_ENTITIES = 5;
     const entityPanel = document.getElementById("entidade-painel");
     const entityRequired = entityPanel.hasAttribute("data-obrigatoria");
     const entitySearch = document.getElementById("entidade-busca");
     const entityResults = document.getElementById("entidade-resultados");
-    const entityResultsTitle = document.getElementById("entidade-resultados-titulo");
     const entityStatus = document.getElementById("entidade-status");
     const entityError = document.getElementById("entidade-erro");
     const entityId = document.getElementById("entidade-id");
@@ -402,6 +406,7 @@
     const responsibleCounter = document.getElementById("responsaveis-contagem");
     const responsibleError = document.getElementById("responsavel-erro");
     const responsibleStatus = document.getElementById("responsavel-status");
+    const previousPanel = document.getElementById("responsaveis-anteriores");
     const responsibleNew = document.getElementById("responsavel-novo");
     const responsibleSearch = document.getElementById("responsavel-busca");
     const responsibleResults = document.getElementById("responsavel-resultados");
@@ -420,6 +425,8 @@
     let existingEntity = null;
     // Entidades do evento, lidas uma vez; null enquanto não chegam.
     let eventEntities = null;
+    // Quem representou a entidade em outros eventos: sugestões, nada é vinculado sozinho.
+    let previousPeople = [];
     // Cartão em correção, ou null quando os campos incluem uma pessoa nova.
     let editingItem = null;
 
@@ -488,24 +495,41 @@
     }
 
     /**
-     * Item de resultado que é um botão só, fácil de tocar: nome e detalhe.
+     * Item de resultado que é um botão só, fácil de tocar: nome, documento e nota.
      * @param {string} action Verbo lido pelo leitor de tela, como "Usar".
      * @param {string} name Nome da entidade ou da pessoa.
-     * @param {string} detail Documento e o que mais ajudar a reconhecê-la.
+     * @param {string} code Documento, com o nome dele.
+     * @param {string} note O que mais ajudar a reconhecê-la, ou "".
      * @param {Function} choose Chamada no toque.
      * @returns {HTMLLIElement} Item pronto para a lista.
      */
-    function optionItem(action, name, detail, choose) {
+    function optionItem(action, name, code, note, choose) {
         const item = document.createElement("li");
         const button = document.createElement("button");
         button.type = "button";
         button.className = "entidade-opcao";
         const title = document.createElement("strong");
         title.append(textElement("span", action + " ", "sr-only"), name);
-        button.append(title, " ", textElement("span", detail));
+        button.append(title, " ", textElement("span", code, "entidade-opcao-documento"));
+        if (note) {
+            button.append(" ", textElement("span", note));
+        }
         button.addEventListener("click", choose);
         item.append(button);
         return item;
+    }
+
+    /**
+     * Avisa que a busca pode ter mais resultados do que os exibidos.
+     * @param {Object[]} items Resultados.
+     * @param {string} plural Nome deles, como "entidades".
+     * @param {string} fields O que digitar para achar os demais.
+     * @returns {string} Aviso, ou "" abaixo do limite.
+     */
+    function limitNotice(items, plural, fields) {
+        return items.length < MAX_SEARCH_RESULTS
+            ? ""
+            : "Mostrando " + items.length + " " + plural + ". Se não achar, continue digitando " + fields + ".";
     }
 
     /**
@@ -590,6 +614,7 @@
         if (responsibleRequest) {
             responsibleRequest.abort();
         }
+        previousPeople = [];
         if (responsiblePanel) {
             responsibleList.replaceChildren();
             responsibleError.textContent = "";
@@ -614,36 +639,64 @@
     }
 
     /**
-     * Mostra entidades como opções de um toque.
-     * @param {string} title Título da lista.
-     * @param {Object[]} entities Entidades no formato de entity_json.
+     * Linha de uma entidade: o documento distingue as de mesmo nome.
+     * @param {Object} entity Entidade no formato da rota lookup_entities.
+     * @returns {HTMLLIElement} Item pronto para a lista.
      */
-    function showEntities(title, entities) {
-        entityResultsTitle.textContent = title;
-        entityResultsTitle.hidden = !entities.length;
-        entityResults.replaceChildren.apply(entityResults, entities.map(function (entity) {
-            const total = entity.responsibles;
-            const detail = documentText(entity.document, entity.profile)
-                + (total && entity.profile !== "PF"
-                    ? " · " + total + (total === 1 ? " responsável" : " responsáveis")
-                    : "");
-            return optionItem("Usar", entity.name, detail, function () { chooseEntity(entity); });
-        }));
+    function entityOption(entity) {
+        const total = entity.responsibles;
+        let note = "";
+        if (total && entity.profile !== "PF") {
+            note = total + (total === 1 ? " responsável" : " responsáveis");
+        } else if (entity.last_event) {
+            note = "Último evento: " + entity.last_event;
+        }
+        return optionItem(
+            "Usar", entity.name, documentText(entity.document, entity.profile), note,
+            function () { chooseEntity(entity); },
+        );
     }
 
-    /** Lista as entidades já registradas no evento, lidas do servidor na primeira vez. */
+    /**
+     * Mostra entidades em grupos com título; grupo vazio não aparece.
+     * @param {Array<[string, Object[]]>} groups Pares de título e entidades.
+     */
+    function showEntities(groups) {
+        entityResults.replaceChildren.apply(entityResults, groups
+            .filter(function (group) { return group[1].length; })
+            .flatMap(function (group) {
+                const list = textElement("ul", "", "entidade-opcoes");
+                list.setAttribute("aria-label", group[0]);
+                list.append.apply(list, group[1].map(entityOption));
+                return [textElement("h4", group[0], "entidade-subtitulo"), list];
+            }));
+    }
+
+    /** Lista as entidades mais recentes do evento, lidas do servidor na primeira vez. */
     function showEventEntities() {
         if (entityPanel.disabled || !entityPanel.dataset.evento) {
             return;
         }
         if (eventEntities) {
-            showEntities("Já neste evento", eventEntities);
+            showEntities([["Neste evento", eventEntities.slice(0, MAX_RECENT_ENTITIES)]]);
+            if (eventEntities.length > MAX_RECENT_ENTITIES) {
+                const more = textElement("button", "Ver todas (" + eventEntities.length + ")", "btn btn-secondary");
+                more.type = "button";
+                more.addEventListener("click", function () {
+                    showEntities([["Neste evento", eventEntities]]);
+                    // O botão some: o foco segue na primeira entidade que ele revelou.
+                    entityResults.querySelectorAll(".entidade-opcao")[MAX_RECENT_ENTITIES].focus();
+                });
+                const actions = textElement("div", "", "acoes entidade-acoes");
+                actions.append(more);
+                entityResults.append(actions);
+            }
             entityStatus.textContent = eventEntities.length
                 ? ""
                 : "Nenhuma entidade neste evento ainda. Busque uma já cadastrada ou cadastre a nova.";
             return;
         }
-        showEntities("", []);
+        showEntities([]);
         const url = entitySearch.dataset.url + "?event_id=" + encodeURIComponent(entityPanel.dataset.evento);
         fetchJson(url)
             .then(function (entities) {
@@ -660,8 +713,15 @@
     remoteSearch(
         entitySearch, entityResults, entityStatus,
         function (entities) {
-            showEntities("Encontradas", entities);
-            entityStatus.textContent = entities.length ? "" : "Nenhuma entidade encontrada. Cadastre a nova.";
+            const inEvent = entities.filter(function (entity) { return entity.in_event; });
+            const others = entities.filter(function (entity) { return !entity.in_event; });
+            showEntities([
+                ["Neste evento", inEvent],
+                [inEvent.length ? "Outras cadastradas" : "Cadastradas", others],
+            ]);
+            entityStatus.textContent = entities.length
+                ? limitNotice(entities, "entidades", "o nome, CNPJ ou CPF")
+                : "Nenhuma entidade encontrada. Cadastre a nova.";
         },
         "Não foi possível buscar as entidades. Tente novamente.",
         showEventEntities,
@@ -805,7 +865,10 @@
         refreshResponsibles();
     }
 
-    /** Atualiza o contador. Sem ninguém na lista, não há para onde cancelar a busca. */
+    /**
+     * Atualiza o contador e as sugestões, sem quem já está na lista. Sem ninguém
+     * nela, não há para onde cancelar a busca.
+     */
     function refreshResponsibles() {
         if (!responsiblePanel) {
             return;
@@ -813,6 +876,33 @@
         const total = responsibleItems().length;
         responsibleCounter.textContent = total ? "(" + total + ")" : "";
         responsibleClose.hidden = !total;
+
+        const listed = new Set(responsibleItems().map(function (item) { return itemPerson(item).id; }));
+        const suggestions = previousPeople.filter(function (person) { return !listed.has(String(person.id)); });
+        previousPanel.hidden = !suggestions.length;
+        const list = previousPanel.querySelector("ul");
+        list.replaceChildren.apply(list, suggestions.map(function (person) {
+            return optionItem(
+                "Adicionar", person.name, documentText(person.document, person.foreign ? "PASSAPORTE" : "PF"),
+                person.event, function () { chooseResponsible(person); },
+            );
+        }));
+    }
+
+    /**
+     * Sugere quem representou a entidade em outros eventos.
+     * @param {number|string} id Entidade (ID_ENTIDADE).
+     * @param {AbortSignal} signal Cancelado ao trocar de entidade.
+     */
+    function loadPreviousResponsibles(id, signal) {
+        fetchJson(responsiblePanel.dataset.url + "?event_id=" + encodeURIComponent(entityPanel.dataset.evento)
+            + "&entity_id=" + encodeURIComponent(id) + "&previous=true", signal)
+            .then(function (people) {
+                previousPeople = people;
+                refreshResponsibles();
+            })
+            // São só um atalho: sem elas, a busca de pessoas continua funcionando.
+            .catch(function () {});
     }
 
     /** Volta à lista ou, se ela estiver vazia, à busca: ao menos um é obrigatório. */
@@ -998,6 +1088,7 @@
         }
         const request = new AbortController();
         responsibleRequest = request;
+        loadPreviousResponsibles(entity.id, request.signal);
         const url = responsiblePanel.dataset.url + "?event_id=" + encodeURIComponent(entityPanel.dataset.evento)
             + "&entity_id=" + encodeURIComponent(entity.id);
         fetchJson(url, request.signal)
@@ -1025,11 +1116,13 @@
         remoteSearch(
             responsibleSearch, responsibleResults, responsibleStatus,
             function (people) {
-                responsibleStatus.textContent = people.length ? "" : "Ninguém encontrado. Cadastre a pessoa nova.";
+                responsibleStatus.textContent = people.length
+                    ? limitNotice(people, "pessoas", "o nome ou o documento")
+                    : "Ninguém encontrado. Cadastre a pessoa nova.";
                 responsibleResults.replaceChildren.apply(responsibleResults, people.map(function (person) {
                     return optionItem(
                         "Adicionar", person.name, documentText(person.document, person.foreign ? "PASSAPORTE" : "PF"),
-                        function () { chooseResponsible(person); },
+                        "", function () { chooseResponsible(person); },
                     );
                 }));
             },
@@ -1080,6 +1173,11 @@
         }
         if (entityPanel.dataset.etapa === "nova") {
             checkExisting();
+        }
+        // Entidade que já veio escolhida do servidor.
+        if (responsiblePanel && entityId.value) {
+            responsibleRequest = new AbortController();
+            loadPreviousResponsibles(entityId.value, responsibleRequest.signal);
         }
     }
 
@@ -1152,6 +1250,9 @@
         const itemsName = emissionTable.dataset.itens || "emissões";
         // Emissões dos outros testes do evento, para o aviso de sobreposição.
         const eventEmissions = JSON.parse(emissionTable.dataset.emissoesEvento || "[]");
+        // Frequências autorizadas pelas UTEs do evento e do grupo, para o mesmo aviso.
+        const eventAuthorizations = JSON.parse(emissionTable.dataset.utesEvento || "[]");
+        const uteSelect = form.querySelector('select[name="ute_id"]');
 
         /**
          * Faixa ocupada por uma emissão: frequência central ± metade da largura.
@@ -1187,8 +1288,27 @@
         }
 
         /**
+         * UTE indicada no próprio registro; com o campo oculto (outra licença), nenhuma.
+         * @returns {string} ID da UTE, ou vazio.
+         */
+        function indicatedUte() {
+            return uteSelect && !uteSelect.closest("[hidden]") ? uteSelect.value : "";
+        }
+
+        /**
+         * Lista até três sobreposições e quantas ficaram de fora.
+         * @param {string[]} items Textos das sobreposições.
+         * @returns {string} Texto do aviso.
+         */
+        function overlapText(items) {
+            return items.slice(0, 3).join("; ")
+                + (items.length > 3 ? " e mais " + (items.length - 3) : "");
+        }
+
+        /**
          * Mostra a faixa ocupada de cada linha e avisa das sobreposições com as
-         * outras linhas e com os outros testes do evento. Só avisa: o envio segue.
+         * outras linhas, com os outros testes do evento e com as UTEs, menos a
+         * indicada no registro, que autoriza o próprio uso. Só avisa: o envio segue.
          */
         function refreshOverlaps() {
             const rows = Array.from(emissionList.querySelectorAll("tr[data-emissao]"));
@@ -1198,6 +1318,7 @@
                     row.querySelector('input[name="bandwidths_khz"]').value
                 );
             });
+            const indicated = indicatedUte();
             rows.forEach(function (row, index) {
                 const range = ranges[index];
                 const conflicts = [];
@@ -1212,16 +1333,29 @@
                         conflicts.push(rangeText(other) + " MHz (teste " + emission.test_id + ")");
                     }
                 });
+                const authorized = [];
+                eventAuthorizations.forEach(function (item) {
+                    const other = occupiedRange(item.frequency, item.bandwidth);
+                    if (item.ute_id !== indicated && overlaps(range, other)) {
+                        authorized.push(item.entity + " · " + rangeText(other) + " MHz");
+                    }
+                });
+                const warnings = [];
+                if (conflicts.length) {
+                    warnings.push("Sobrepõe " + overlapText(conflicts));
+                }
+                if (authorized.length) {
+                    warnings.push("UTE · " + overlapText(authorized));
+                }
                 const cell = row.querySelector(".teste-emissao-faixa");
                 cell.textContent = rangeText(range);
-                if (conflicts.length) {
+                warnings.forEach(function (text) {
                     const warning = document.createElement("span");
                     warning.className = "teste-emissao-aviso";
-                    warning.textContent = "Sobrepõe " + conflicts.slice(0, 3).join("; ")
-                        + (conflicts.length > 3 ? " e mais " + (conflicts.length - 3) : "");
+                    warning.textContent = text;
                     cell.append(warning);
-                }
-                row.classList.toggle("teste-emissao-sobreposta", conflicts.length > 0);
+                });
+                row.classList.toggle("teste-emissao-sobreposta", warnings.length > 0);
             });
         }
 
@@ -1306,6 +1440,13 @@
         document.getElementById("emissao-adicionar").addEventListener("click", addEmission);
         addOnEnter([frequency, bandwidth, applicationType], addEmission);
         onRemoveClick(emissionList, "tr", refreshEmissions);
+        // No formulário, e não no campo: roda depois que o JS do módulo mostra ou
+        // esconde a UTE conforme a licença.
+        form.addEventListener("change", function (event) {
+            if (["ute_id", "license_code"].includes(event.target.name)) {
+                refreshOverlaps();
+            }
+        });
         refreshEmissions();
     }
 

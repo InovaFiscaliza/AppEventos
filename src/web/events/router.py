@@ -3,6 +3,7 @@
 import logging
 from base64 import b64encode
 from contextlib import closing
+from datetime import datetime
 from posixpath import dirname, relpath
 from typing import Annotated, Literal
 from urllib.parse import urlencode
@@ -44,6 +45,7 @@ from src.modules.tagging.models import (
     TaggingError,
 )
 from src.utils import efiscaliza_api
+from src.web.common.record_form import TIMEZONE
 from src.web.events.event_form import (
     event_form_context,
     event_form_data,
@@ -51,6 +53,7 @@ from src.web.events.event_form import (
     recover_action,
     saved_action,
 )
+from src.web.events.event_overview import group_summary
 from src.web.events.label_images import read_label_images
 from src.web.layout.rendering import render_page
 
@@ -492,29 +495,18 @@ def _select_new_event(request: Request, fiscal_id: int, event_id: int) -> None:
 EventId = Annotated[int, Path(ge=1, le=2_147_483_647)]
 
 
-@router.get("/consulta/evento", response_model=None, name="query_event")
-def choose_event_query(request: Request) -> HTMLResponse | RedirectResponse:
-    """Abre o evento de trabalho, ou pergunta se a consulta é de eventos ou grupos.
+@router.get("/consulta/evento", response_class=RedirectResponse, name="query_event")
+def show_event_query() -> RedirectResponse:
+    """Leva o endereço antigo da consulta à página inicial, onde o evento é escolhido.
 
     Args:
-        request (Request): Requisição com a sessão fiscal já sincronizada.
+        None.
 
     Returns:
-        HTMLResponse | RedirectResponse: Escolha da consulta, ou redirecionamento
-            ao evento de trabalho do cabeçalho.
-
-    Raises:
-        HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
+        RedirectResponse: Redirecionamento à página inicial.
     """
-    permissions = _fetch_permissions(request)
-    event_id = request.session.get("event_id")
-    if permissions.can_register(event_id):
-        return RedirectResponse(f"evento/{event_id}", status_code=303)
-    return render_page(
-        request,
-        "events/event_query_choice.html",
-        {"query_type": "evento", "notice": request.session.pop("notice", None)},
-    )
+    # Relativo: funciona também atrás do proxy.
+    return RedirectResponse("../", status_code=303)
 
 
 @router.get("/consulta/evento/lista", response_model=None, name="query_event_list")
@@ -695,7 +687,9 @@ def save_event_changes(
         "text": f"As alterações de {data.name.strip()} foram salvas.",
     }
     # Quem deixa a coordenação continua podendo consultar o evento.
-    return RedirectResponse(str(event_id), status_code=303)
+    is_chosen = request.session.get("event_id") == event_id
+    # O evento escolhido é mostrado na página inicial.
+    return RedirectResponse("../../" if is_chosen else str(event_id), status_code=303)
 
 
 @router.post(
@@ -1348,7 +1342,7 @@ def list_event_groups(request: Request) -> HTMLResponse:
 def show_event_group(
     request: Request, group_id: GroupId, edit: bool = False
 ) -> HTMLResponse:
-    """Exibe um grupo com os eventos e os lotes dele, editável no modo elevado.
+    """Exibe a página de um grupo ou, no modo elevado, o formulário de edição.
 
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
@@ -1364,20 +1358,18 @@ def show_event_group(
     """
     permissions = _fetch_permissions(request)
     group, events, batches = _load_event_group(group_id)
-    form = _event_group_form(group)
-    return render_page(
-        request,
-        "events/event_group_query_detail.html",
-        _event_group_context(
-            group,
-            events,
-            batches,
-            permissions,
-            form=form,
-            read_only=not (edit and permissions.is_elevated),
-            notice=request.session.pop("notice", None),
-        ),
+    context = _event_group_context(
+        group,
+        events,
+        batches,
+        permissions,
+        notice=request.session.pop("notice", None),
     )
+    if edit and permissions.is_elevated:
+        context["form"] = _event_group_form(group)
+        return render_page(request, "events/event_group_query_detail.html", context)
+    context["summary"] = group_summary(context["events"], datetime.now(TIMEZONE).date())
+    return render_page(request, "events/event_group_overview.html", context)
 
 
 @router.post(
@@ -1727,11 +1719,11 @@ def _event_group_context(
         events (list[EventSummary]): Eventos do grupo.
         batches (list[LabelBatch] | None): Lotes do grupo; None se falharam.
         permissions (EventPermissions): Permissões vigentes.
-        **values (object): `form`, `read_only` e, se houver, `error`,
-            `notice`, `edit_rows` (faixas digitadas) e `batch_form` (Novo lote).
+        **values (object): `form`, na edição, e, se houver, `error`, `notice`,
+            `edit_rows` (faixas digitadas) e `batch_form` (Novo lote).
 
     Returns:
-        dict: Contexto de events/event_group_query_detail.html.
+        dict: Contexto da página do grupo, de leitura ou de edição.
     """
     return {
         "query_type": "evento",

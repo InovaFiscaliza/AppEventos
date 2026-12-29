@@ -7,7 +7,7 @@
 {# #}
 {# O painel mostra uma etapa por vez (data-etapa), para caber no celular: #}
 {#   fechada    sem entidade; só quando ela é opcional #}
-{#   escolher   entidades do evento, busca e "Cadastrar nova" #}
+{#   escolher   busca, entidades do evento e "Cadastrar nova" #}
 {#   escolhida  cartão da entidade reaproveitada #}
 {#   nova       campos de uma entidade ainda não cadastrada #}
 {# Cada parte diz em data-etapas quando aparece; common/static/js/record-form-<n>.js troca #}
@@ -81,18 +81,19 @@ data-etapas="{{ steps }}"{% if current not in steps.split() %} hidden{% endif %}
                 </div>
             </div>
 
-            {# Reaproveitar: as entidades do evento já vêm listadas; a busca procura em todas. #}
+            {# Reaproveitar: a busca procura em todas, com as do evento primeiro; antes de #}
+            {# digitar, o JS lista as mais recentes do evento. #}
             <div {{ shown_in("escolher", step) }}>
                 <h3 class="entidade-titulo" tabindex="-1" data-foco>Quem é a entidade?</h3>
                 <div class="form-field">
                     <label for="entidade-busca">Buscar entidade cadastrada</label>
                     <input id="entidade-busca" class="form-control" type="search" autocomplete="off"
                            placeholder="Nome, CNPJ ou CPF" data-url="{{ url_for('lookup_entities') }}"
+                           data-evento="{{ event.ID_EVENTO if event else '' }}"
                            aria-controls="entidade-resultados">
                 </div>
                 <p id="entidade-erro" class="teste-erro" role="alert"></p>
-                <h4 id="entidade-resultados-titulo" class="entidade-subtitulo" hidden></h4>
-                <ul id="entidade-resultados" class="entidade-opcoes" aria-labelledby="entidade-resultados-titulo"></ul>
+                <div id="entidade-resultados"></div>
                 <p id="entidade-status" class="equipe-status" role="status"></p>
                 <div class="acoes entidade-acoes">
                     <button type="button" id="entidade-cadastrar" class="btn btn-secondary">+ Cadastrar nova entidade</button>
@@ -207,6 +208,14 @@ data-etapas="{{ steps }}"{% if current not in steps.split() %} hidden{% endif %}
             </ul>
             <p id="responsavel-status" class="equipe-status" role="status"></p>
             <p id="responsavel-erro" class="teste-erro" role="alert"></p>
+
+            {# Quem representou a entidade em outros eventos: só sugestão, um toque adiciona. #}
+            <div class="teste-entrada" {{ shown_in("lista busca", "lista") }}>
+                <div id="responsaveis-anteriores" hidden>
+                    <h4 id="responsaveis-anteriores-titulo" class="entidade-subtitulo">De outros eventos: toque para adicionar</h4>
+                    <ul class="entidade-opcoes" aria-labelledby="responsaveis-anteriores-titulo"></ul>
+                </div>
+            </div>
 
             <div class="acoes entidade-acoes teste-entrada" {{ shown_in("lista", "lista") }}>
                 <button type="button" id="responsavel-novo" class="btn btn-secondary">+ Adicionar responsável</button>

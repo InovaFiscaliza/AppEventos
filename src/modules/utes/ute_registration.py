@@ -319,7 +319,7 @@ class UteRegistration(Registration):
             if place.strip() and _place_key(place) not in municipalities:
                 raise UteError(
                     f"{label}: o município {place.strip()} não foi encontrado. "
-                    "Use o formato Rio de Janeiro/RJ."
+                    "Marque o ponto da estação no mapa."
                 )
             stations[number] = UteStation(
                 number=number,

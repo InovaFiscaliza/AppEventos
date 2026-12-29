@@ -1,0 +1,10 @@
+{# Confirmação da exclusão de um evento, aberta por data-abre-dialogo="excluir-evento". #}
+{# Recebe event_id e name. #}
+<dialog id="excluir-evento" class="wf-panel dialogo-confirmacao" aria-labelledby="excluir-evento-titulo" aria-describedby="excluir-evento-texto">
+    <h2 id="excluir-evento-titulo" class="wf-panel-title">Excluir evento</h2>
+    <p id="excluir-evento-texto">O evento {{ name }} deixará de aparecer nas consultas e de receber registros, e sua ação de inspeção ficará livre para outro evento. Esta ação não pode ser desfeita.</p>
+    <form method="post" action="{{ url_for('delete_event', event_id=event_id) }}" class="acoes-pagina acoes">
+        <button type="submit" formmethod="dialog" formnovalidate class="btn btn-secondary" autofocus>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Excluir evento</button>
+    </form>
+</dialog>

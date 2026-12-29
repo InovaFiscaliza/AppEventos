@@ -1,9 +1,11 @@
 {# Formulário de UTE, incluído por ute_reg.html e ute_query_detail.html. Quem inclui define #}
 {# mode ("cadastro" ou "consulta") e form_action, além do contexto de ute_form_context e error. #}
 {# Os nomes dos campos são os de UteFormData (src/modules/utes/models.py). A entidade #}
-{# funciona com common/static/js/record-form-<n>.js; as estações, com ute-form-<n>.js. #}
+{# funciona com common/static/js/record-form-<n>.js; as estações, com #}
+{# ute-form-<n>.js; o município delas, com common/static/js/municipality-<n>.js. #}
 {# data-registro: artigo e nome do registro nas mensagens do JS comum. #}
 
+{% from "common/municipality_field.html" import municipality_field with context %}
 {# Uma estação (TB_UTE_ESTACAO) com as frequências dela (TB_UTE_FREQUENCIA), num cartão #}
 {# que abre e fecha. key distingue os ids; no modelo é "nova", e o JS a troca ao copiar. #}
 {# As frequências vão juntas em station_frequencies, uma por linha, montadas pelo JS. #}
@@ -19,50 +21,35 @@
             </span>
         </summary>
         <div class="ute-estacao-corpo">
-            <div class="form-grade">
+            {# Numa linha só, em telas largas. #}
+            <div class="ute-estacao-dados" data-ponto>
                 <div class="form-field">
                     <label for="ute-estacao-{{ key }}">Número da estação <span class="obrigatorio">*</span></label>
                     <input id="ute-estacao-{{ key }}" name="station_numbers" class="form-control" type="number"
                            step="1" min="1" max="999999999" required value="{{ station.number }}">
                 </div>
                 <div class="form-field">
-                    {# Só a opção escolhida vem pronta: o JS completa a lista ao abrir o cartão, #}
-                    {# para um ato com muitas estações não repetir todos os municípios. #}
-                    <label for="ute-municipio-{{ key }}">Município</label>
-                    <div class="select-shell">
-                        <select id="ute-municipio-{{ key }}" name="station_municipalities" class="form-control">
-                            <option value="">Selecione...</option>
-                            {% if station.municipality %}
-                            <option value="{{ station.municipality }}" selected>{{ station.municipality }}</option>
-                            {% endif %}
-                        </select>
-                    </div>
-                </div>
-                <div class="form-field form-campo-largo">
                     <label for="ute-local-{{ key }}">Local/Referência</label>
                     <input id="ute-local-{{ key }}" name="station_locations" class="form-control" type="text"
                            maxlength="300" placeholder="Ex.: Portão 3, setor norte" value="{{ station.location }}">
                 </div>
                 <div class="form-field">
                     <label for="ute-latitude-{{ key }}">Latitude</label>
-                    <input id="ute-latitude-{{ key }}" name="station_latitudes" class="form-control" type="number"
+                    <input id="ute-latitude-{{ key }}" name="station_latitudes" class="form-control" type="number" data-latitude
                            step="0.000001" min="-90" max="90" placeholder="Ex.: -22.912167" value="{{ station.latitude }}">
                 </div>
                 <div class="form-field">
                     <label for="ute-longitude-{{ key }}">Longitude</label>
-                    <input id="ute-longitude-{{ key }}" name="station_longitudes" class="form-control" type="number"
+                    <input id="ute-longitude-{{ key }}" name="station_longitudes" class="form-control" type="number" data-longitude
                            step="0.000001" min="-180" max="180" placeholder="Ex.: -43.230182" value="{{ station.longitude }}">
                 </div>
-                <div class="form-campo-largo acoes">
-                    <button type="button" class="btn btn-secondary" aria-haspopup="dialog"
-                            data-mapa-latitude="ute-latitude-{{ key }}" data-mapa-longitude="ute-longitude-{{ key }}"
-                            data-mapa-titulo="Local da estação" data-mapa-uf="{{ event.SG_UF or '' }}">
-                        Selecionar no mapa
-                    </button>
-                </div>
+                {# O município do ato fica até o ponto mudar. #}
+                {{ municipality_field("ute", "Local da estação", station.municipality, event.SG_UF,
+                                      key="-" ~ key, text_name="station_municipalities") }}
             </div>
 
             <div>
+                <h3 class="ute-estacao-subtitulo">Frequências autorizadas <span class="obrigatorio">*</span></h3>
                 <div class="teste-grade teste-entrada teste-emissao-linha ute-frequencia-linha">
                     <div class="form-field">
                         <label for="ute-frequencia-{{ key }}">Frequência (MHz)</label>
@@ -213,11 +200,6 @@
             <button type="button" id="ute-estacao-adicionar" class="btn btn-secondary">Adicionar estação</button>
         </div>
         <template id="ute-estacao-modelo">{{ station_card({}, "nova", true) }}</template>
-        <template id="ute-municipios">
-            {% for item in options.municipalities %}
-            <option value="{{ item.NO_MUNICIPIO }}/{{ item.SG_UF }}">{{ item.NO_MUNICIPIO }}/{{ item.SG_UF }}</option>
-            {% endfor %}
-        </template>
     </fieldset>
 
     {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
@@ -229,5 +211,6 @@
     {% endif %}
 </form>
 {% include "layout/map_picker.html" %}
-<script src="{{ url_for('common_static', path='js/record-form-4.js') }}" defer></script>
-<script src="{{ url_for('utes_static', path='js/ute-form-2.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/record-form-6.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/municipality-3.js') }}" defer></script>
+<script src="{{ url_for('utes_static', path='js/ute-form-4.js') }}" defer></script>

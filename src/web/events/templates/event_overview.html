@@ -1,0 +1,150 @@
+{# Dados do evento escolhido, na página inicial. Recebe overview (event_overview.py), ou None #}
+{# se a leitura falhou, e, do cabeçalho, active_event e event_permissions. #}
+{% from "events/label_svg.html" import label_svg %}
+{% set event_id = active_event_id %}
+{% set name = active_event.NO_EVENTO %}
+{% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
+{% set can_edit = event_permissions.can_edit(event_id) %}
+{% set can_delete = event_permissions.can_delete(event_id) %}
+{% macro day(value) %}{{ value.strftime("%d/%m/%Y") if value else "Não informado" }}{% endmacro %}
+<div class="modulo evento-pagina">
+    <section class="evento-capa" aria-labelledby="evento-titulo">
+        <div class="evento-capa-topo">
+            {% if overview and overview.timeline %}
+            <span class="consulta-situacao consulta-{{ overview.timeline.status }}">{{ status_labels[overview.timeline.status] }}</span>
+            {% endif %}
+            <span class="evento-papel">
+                {%- if event_id in event_permissions.team -%}
+                {{ "Você coordena este evento" if event_permissions.team[event_id] else "Você está na equipe" }}
+                {%- elif event_permissions.is_elevated -%}
+                Acesso pelo modo {{ event_permissions.roles[event_permissions.role] }}
+                {%- else -%}
+                Somente consulta: você não é da equipe
+                {%- endif -%}
+            </span>
+        </div>
+        <h1 id="evento-titulo">{{ name }}</h1>
+        {% if overview %}
+        <p class="evento-capa-local">{{ overview.event.MUNICIPIO or "Local não informado" }}</p>
+        <div class="evento-periodo">
+            <div class="evento-datas">
+                <div><span>Início</span><strong>{{ day(overview.event.DT_INICIO) }}</strong></div>
+                {% if overview.timeline %}<p>{{ overview.timeline.text }}</p>{% endif %}
+                <div><span>Fim</span><strong>{{ day(overview.event.DT_FIM) }}</strong></div>
+            </div>
+            {% if overview.timeline %}
+            {# O texto acima já diz o mesmo a quem usa leitor de tela. #}
+            <progress max="100" value="{{ overview.timeline.percent }}" aria-hidden="true"></progress>
+            {% endif %}
+        </div>
+        {% endif %}
+        {# Limpa o evento, como a opção vazia do seletor do topo, e volta à escolha. #}
+        <form method="post" action="{{ url_for('select_context') }}" class="evento-acoes">
+            <input type="hidden" name="event_id" value="">
+            <input type="hidden" name="next_route" value="index">
+            <button type="submit" class="evento-acao evento-acao-trocar">Trocar evento</button>
+            {% if can_edit %}
+            <a class="evento-acao evento-acao-editar" href="{{ url_for('query_event_detail', event_id=event_id) }}?edit=1">Editar</a>
+            {% endif %}
+            {% if can_delete %}
+            <button type="button" class="evento-acao evento-acao-excluir" data-abre-dialogo="excluir-evento">Excluir</button>
+            {% endif %}
+        </form>
+    </section>
+
+    {% if not overview %}
+    <p class="form-erro" role="alert">Não foi possível carregar os dados do evento. Tente novamente.</p>
+    {% else %}
+    {% set event = overview.event %}
+    {% set has_point = event.VR_LATITUDE is not none and event.VR_LONGITUDE is not none %}
+    <div class="evento-blocos">
+        <section class="wf-panel evento-bloco" aria-labelledby="evento-local">
+            <h2 id="evento-local" class="wf-panel-title">Local</h2>
+            <p>{{ event.MUNICIPIO or "Local não informado" }}</p>
+            {% if has_point %}
+            {# Preenchido por event-overview-<n>.js; sem o Leaflet, continua oculto. #}
+            <div id="evento-mapa" class="evento-mapa" role="region" aria-label="Mapa do local do evento"
+                 data-latitude="{{ event.VR_LATITUDE }}" data-longitude="{{ event.VR_LONGITUDE }}" hidden></div>
+            <p class="evento-coordenadas">
+                <span>{{ event.VR_LATITUDE }}, {{ event.VR_LONGITUDE }}</span>
+                <a href="https://www.google.com/maps/search/?api=1&amp;query={{ event.VR_LATITUDE }},{{ event.VR_LONGITUDE }}"
+                   target="_blank" rel="noopener noreferrer">Como chegar</a>
+            </p>
+            {% endif %}
+        </section>
+
+        <section class="wf-panel evento-bloco" aria-labelledby="evento-equipe">
+            <h2 id="evento-equipe" class="wf-panel-title">Equipe <span class="consulta-contagem">{{ overview.team | length }}</span></h2>
+            {% if overview.team %}
+            <ul class="evento-equipe">
+                {% for fiscal in overview.team %}
+                <li{% if fiscal.coordinates %} class="evento-coordenador"{% endif %}>
+                    <span class="evento-iniciais" aria-hidden="true">{{ fiscal.initials }}</span>
+                    <span>{{ fiscal.name }}{% if fiscal.coordinates %}<small>Coordenação</small>{% endif %}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p>Nenhum fiscal na equipe.</p>
+            {% endif %}
+        </section>
+
+        <section class="wf-panel evento-bloco" aria-labelledby="evento-sobre">
+            <h2 id="evento-sobre" class="wf-panel-title">Sobre o evento</h2>
+            <dl class="evento-dados">
+                <div><dt>Ação de inspeção</dt><dd>{{ event.TX_ACAO_INSPECAO or event.CO_ACAO_INSPECAO or "Não informada" }}</dd></div>
+                <div><dt>Teste e etiquetagem</dt><dd>{{ "Sim" if event.IC_TESTE_ETIQUETAGEM == 1 else "Não" }}</dd></div>
+                {% if event.TX_OBSERVACAO %}
+                <div><dt>Observações</dt><dd class="evento-texto">{{ event.TX_OBSERVACAO }}</dd></div>
+                {% endif %}
+            </dl>
+        </section>
+
+        {% if overview.label_models %}
+        {% set permission_labels = {"UM_LOCAL": "Permitido em um local", "TODOS": "Permitido em todos", "NAO_PERMITIDO": "Não permitido"} %}
+        <section class="wf-panel evento-bloco" aria-labelledby="evento-etiquetas">
+            <h2 id="evento-etiquetas" class="wf-panel-title">Etiquetas</h2>
+            <ul class="evento-etiquetas">
+                {% for model in overview.label_models %}
+                {% set batch = model[0] %}
+                <li>
+                    {{ label_svg(batch.acronym, batch.color_code, "%05d" | format(batch.initial_number), batch.permission_code == "NAO_PERMITIDO", batch.art,
+                                 url_for("label_art_image", art_id=batch.art.id) if batch.art else "") }}
+                    <span>{{ permission_labels.get(batch.permission_code, batch.permission_code) }}
+                        {% for item in model %}<small>{{ item.range_text }}</small>{% endfor %}</span>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+
+        {% if overview.group %}
+        <section class="wf-panel evento-bloco" aria-labelledby="evento-grupo">
+            <h2 id="evento-grupo" class="wf-panel-title">Grupo de eventos</h2>
+            <p>Este evento faz parte de <a href="{{ url_for('query_event_group_detail', group_id=overview.group.id) }}">{{ overview.group.name }}</a>.</p>
+            {% if overview.siblings %}
+            <h3 class="evento-grupo-titulo">Ir para outro evento do grupo</h3>
+            <form method="post" action="{{ url_for('select_context') }}" class="evento-grupo">
+                <input type="hidden" name="next_route" value="index">
+                {% for sibling in overview.siblings %}
+                <button type="submit" name="event_id" value="{{ sibling.id }}">{{ sibling.name }}{% if sibling.municipality %}<small>{{ sibling.municipality }}</small>{% endif %}</button>
+                {% endfor %}
+            </form>
+            {% endif %}
+        </section>
+        {% endif %}
+    </div>
+    {% if has_point %}
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+          crossorigin="anonymous">
+    <script data-cfasync="false" defer
+            src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+            crossorigin="anonymous"></script>
+    <script data-cfasync="false" defer src="{{ url_for('events_static', path='js/event-overview-1.js') }}"></script>
+    {% endif %}
+    {% endif %}
+    {% if can_delete %}{% include "events/event_delete_dialog.html" %}{% endif %}
+</div>

@@ -41,9 +41,8 @@
                     {% for row in linked.emissions %}
                     <li><a href="{{ url_for('query_suspicious_emission_detail', emission_id=row.id) }}">{{ row.label }}</a> ({{ row.status }})</li>
                     {% endfor %}
-                    {# O incidente ainda não tem página de consulta. #}
                     {% for row in linked.issues %}
-                    <li>{{ row.label }} ({{ row.status }})</li>
+                    <li><a href="{{ url_for('query_issue_detail', issue_id=row.id) }}">{{ row.label }}</a> ({{ row.status }})</li>
                     {% endfor %}
                 </ul>
                 {% else %}

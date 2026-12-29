@@ -335,6 +335,28 @@ class TaggingHandler(ResponsibleHandler, FrequencyHandler, LabelArtReader):
                 "ANEXOS": self.list_attachments(test_id),
             }
 
+    def list_fiscal_names(self, fiscal_ids: list[int]) -> list[str]:
+        """Lista os nomes dos fiscais de um teste.
+
+        Args:
+            fiscal_ids (list[int]): `FISCAIS` de get_test.
+
+        Returns:
+            list[str]: Nomes em ordem alfabética.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        if not fiscal_ids:
+            return []
+        rows = self._select_batch(
+            "TB_FISCAL",
+            {"ID_FISCAL__in": fiscal_ids},
+            columns=("NO_FISCAL",),
+            order_by=(("NO_FISCAL", "ASC"),),
+        )
+        return [str(row["NO_FISCAL"]) for row in rows]
+
     def list_attachments(self, test_id: int) -> list[DbRow]:
         """Lista os anexos de um teste, do mais antigo ao mais recente.
 

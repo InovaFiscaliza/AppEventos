@@ -1,13 +1,18 @@
-{# Formulário de incidente, incluído por issues/issue_reg.html. Quem inclui define #}
-{# form_action, além de form, opened_at, error, event, team, options, chosen_fiscais, entity #}
-{# e responsibles (estes dois, do painel de common/entity_fields.html), attachment_rules #}
-{# (limites) e lost_uploads (arquivos escolhidos antes de um erro, que o navegador não #}
-{# devolve). Os nomes dos campos são os de IssueFormData (src/modules/issues/models.py). #}
-{# Fiscais, entidade, responsáveis, frequências e anexos funcionam com #}
-{# common/static/js/record-form-<n>.js; o município pelo ponto, com municipality-<n>.js. #}
+{# Formulário de incidente, compartilhado por issues/issue_reg.html e #}
+{# issues/issue_query_detail.html. Mesmo contrato de emissions/emission_form.html: quem inclui #}
+{# define mode ("cadastro" ou "consulta"), form_action e read_only, além de form, opened_at, #}
+{# error, event, team, options, chosen_fiscais, entity e responsibles (estes dois, do painel #}
+{# de common/entity_fields.html). Os nomes dos campos são os de IssueFormData #}
+{# (src/modules/issues/models.py). Anexos: attachment_rules (limites), attachments (gravados, #}
+{# só na consulta, com issue_id) e lost_uploads (arquivos escolhidos antes de um erro, que o #}
+{# navegador não devolve). Fiscais, entidade, responsáveis, frequências e anexos funcionam #}
+{# com common/static/js/record-form-<n>.js; o município pelo ponto, com municipality-<n>.js. #}
+{% set disabled = " disabled" if read_only else "" %}
+{% from "common/municipality_field.html" import municipality_field with context %}
 {# data-registro: artigo e nome do registro nas mensagens do JS comum. #}
 <form id="formulario-incidente" method="post" action="{{ form_action }}" enctype="multipart/form-data"
-      data-registro="o incidente" class="form-registro teste-form">
+      data-registro="o incidente"
+      class="form-registro teste-form{% if read_only %} form-somente-leitura{% endif %}">
     {% if error %}
     <p id="incidente-form-erro" class="form-erro" role="alert" tabindex="-1">{{ error }}</p>
     {% endif %}
@@ -16,10 +21,10 @@
     {# local, fiscais com os detalhes. Sem espaço, empilham na mesma ordem. #}
     <div class="teste-linha">
         {# A descrição cresce até a altura do painel de local (registro-identificacao). #}
-        <fieldset class="wf-panel registro-identificacao">
+        <fieldset class="wf-panel registro-identificacao"{{ disabled }}>
             <legend>Identificação</legend>
             <div class="form-grade">
-                {# DH_CRIACAO: o momento em que a página foi aberta, como na etiquetagem. #}
+                {# DH_CRIACAO: no cadastro, o momento em que a página foi aberta. #}
                 <div class="form-field form-campo-largo">
                     <label for="incidente-registro">Data e hora</label>
                     <input id="incidente-registro" class="form-control" type="text" readonly
@@ -35,29 +40,9 @@
             </div>
         </fieldset>
 
-        <fieldset class="wf-panel">
+        <fieldset class="wf-panel"{{ disabled }}>
             <legend>Local</legend>
-            <div class="form-grade">
-                {# CO_MUNICIPIO_IBGE: os municípios da UF do evento (e o de outra UF já escolhido). #}
-                {# Ao informar o ponto, o JS consulta o município no Ibama (data-consulta-url) e o #}
-                {# escolhe na lista; o fiscal pode trocá-lo. #}
-                <div class="form-field form-campo-largo">
-                    <label for="incidente-municipio">Município <span class="obrigatorio">*</span></label>
-                    <div class="select-shell">
-                        <select id="incidente-municipio" name="municipality_ibge_code" class="form-control" required
-                                aria-describedby="incidente-municipio-status"
-                                data-consulta-url="{{ url_for('lookup_municipality') }}">
-                            <option value="">Selecione...</option>
-                            {% for item in options.municipalities %}
-                            <option value="{{ item.CO_MUNICIPIO_IBGE }}"
-                                    {%- if form.municipality_ibge_code == item.CO_MUNICIPIO_IBGE | string %} selected{% endif %}>
-                                {{ item.NO_MUNICIPIO }}/{{ item.SG_UF }}
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <p id="incidente-municipio-status" class="equipe-status" role="status"></p>
-                </div>
+            <div class="form-grade" data-ponto>
                 {# DE_LOCAL. #}
                 <div class="form-field form-campo-largo">
                     <label for="incidente-local">Local/Referência <span class="obrigatorio">*</span></label>
@@ -68,26 +53,22 @@
                 {# VR_LATITUDE e VR_LONGITUDE: NUMERIC(9, 6), por isso 6 casas e os limites do banco. #}
                 <div class="form-field">
                     <label for="incidente-latitude">Latitude <span class="obrigatorio">*</span></label>
-                    <input id="incidente-latitude" name="latitude" class="form-control" type="number"
+                    <input id="incidente-latitude" name="latitude" class="form-control" type="number" data-latitude
                            step="0.000001" min="-90" max="90" placeholder="Ex.: -22.912167" required
                            value="{{ form.latitude }}">
                 </div>
                 <div class="form-field">
                     <label for="incidente-longitude">Longitude <span class="obrigatorio">*</span></label>
-                    <input id="incidente-longitude" name="longitude" class="form-control" type="number"
+                    <input id="incidente-longitude" name="longitude" class="form-control" type="number" data-longitude
                            step="0.000001" min="-180" max="180" placeholder="Ex.: -43.230182" required
                            value="{{ form.longitude }}">
                 </div>
-                {# Abre o seletor de ponto compartilhado (layout/map_picker.html), que preenche #}
-                {# latitude e longitude. Sem ponto, o mapa enquadra a UF do evento (data-mapa-uf). #}
-                <div class="form-campo-largo acoes">
-                    <button type="button" id="abrir-mapa-incidente" class="btn btn-secondary"
-                            data-mapa-latitude="incidente-latitude" data-mapa-longitude="incidente-longitude"
-                            data-mapa-titulo="Local do incidente" data-mapa-uf="{{ event.SG_UF or '' }}"
-                            aria-haspopup="dialog">
-                        Selecionar no mapa
-                    </button>
-                </div>
+                {# CO_MUNICIPIO_IBGE: vem do ponto, digitado ou marcado no mapa, como no evento. #}
+                {% set municipality = options.municipalities | selectattr("CO_MUNICIPIO_IBGE", "equalto", form.municipality_ibge_code | int(0)) | first %}
+                {{ municipality_field("incidente", "Local do incidente",
+                                      municipality.NO_MUNICIPIO ~ "/" ~ municipality.SG_UF if municipality else "",
+                                      event.SG_UF, code=form.municipality_ibge_code if municipality else "", required=true,
+                                      options=options.municipalities) }}
             </div>
         </fieldset>
     </div>
@@ -95,11 +76,11 @@
     <div class="teste-linha">
         {# Fiscais (TB_INCIDENTE_FISCAL): mesmo painel da etiquetagem, limitado à equipe #}
         {# do evento de trabalho. A busca e o botão "+" vêm do JS comum. #}
-        <fieldset class="wf-panel equipe teste-fiscais">
+        <fieldset class="wf-panel equipe teste-fiscais"{{ disabled }}>
             <legend>Fiscais envolvidos</legend>
             {% if team %}
             <div class="equipe-colunas">
-                <div class="equipe-selecao">
+                <div class="equipe-selecao teste-entrada">
                     <div class="form-field equipe-busca">
                         <label class="equipe-subtitulo" for="fiscal-nome">Buscar fiscal</label>
                         <div class="select-shell">
@@ -142,7 +123,7 @@
             {% endif %}
         </fieldset>
 
-        <fieldset class="wf-panel">
+        <fieldset class="wf-panel"{{ disabled }}>
             <legend>Detalhes</legend>
             <div class="teste-grade">
                 {# CO_TIPO_INCIDENTE: TB_TIPO_INCIDENTE (BSR, ERB Fake). #}
@@ -188,10 +169,10 @@
     {# Emissões de RF: cada linha vira um registro de TB_FREQ_EMITIDA com ID_INCIDENTE. #}
     {# Mesmo formato e mesmos ids da etiquetagem, para o JS comum; data-item e data-itens #}
     {# dão o nome das linhas nas mensagens. #}
-    <fieldset class="wf-panel">
+    <fieldset class="wf-panel"{{ disabled }}>
         <legend>Emissões de RF
             <span id="emissoes-contagem" class="teste-contagem"></span></legend>
-        <div class="teste-grade teste-emissao-linha">
+        <div class="teste-grade teste-entrada teste-emissao-linha">
             <div class="form-field">
                 <label for="emissao-frequencia">Frequência (MHz)</label>
                 <input id="emissao-frequencia" class="form-control" type="number"
@@ -251,8 +232,11 @@
     </fieldset>
 
     {# Evidências e anexos (TB_INCIDENTE_ANEXO): mesmas regras da etiquetagem. Os arquivos #}
-    {# vão no campo attachments. #}
-    <fieldset class="wf-panel teste-anexos">
+    {# novos vão no campo attachments. Os já gravados (consulta) abrem pelo link e, na edição, #}
+    {# a caixa Excluir os marca em removed_attachment_ids. #}
+    {% set saved_attachments = attachments | default([], true) %}
+    {% set removed_ids = form.removed_attachment_ids %}
+    <fieldset class="wf-panel teste-anexos"{{ disabled }}>
         <legend>Evidências e anexos <span id="anexos-contagem" class="teste-contagem"></span></legend>
         {% if lost_uploads %}
         <p class="teste-erro teste-anexos-perdidos" role="alert">
@@ -261,7 +245,7 @@
         </p>
         {% endif %}
         {# O campo nativo fica invisível, mas recebe o foco; o rótulo faz as vezes de botão. #}
-        <div class="form-field">
+        <div class="form-field teste-entrada">
             <div id="anexos-area" class="teste-anexos-area">
                 <input id="anexos-arquivos" name="attachments" class="teste-anexos-campo" type="file" multiple
                        accept="{{ attachment_rules.accept }}" aria-describedby="anexos-ajuda"
@@ -278,18 +262,45 @@
             </p>
             <p id="anexos-erro" class="teste-erro" role="alert"></p>
         </div>
-        {# Anexos já gravados: vazia no cadastro (o CSS a esconde), mas o JS comum a lê. #}
-        <ul id="anexos-gravados" class="teste-anexos-lista" aria-label="Anexos gravados"></ul>
+        {# Sem espaços dentro da lista vazia: o CSS a esconde por :empty. #}
+        <ul id="anexos-gravados" class="teste-anexos-lista" aria-label="Anexos gravados">
+            {%- for item in saved_attachments %}
+            {% set file_url = url_for('query_issue_attachment', issue_id=issue_id, attachment_id=item.id) %}
+            {% set file_target %}{% if item.inline %}target="_blank" rel="noopener"{% else %}download{% endif %}{% endset %}
+            <li data-anexo>
+                {# Miniatura: a imagem reduzida pelo servidor ou, nos demais tipos, a extensão. Repete #}
+                {# o link do nome, fora da ordem do teclado e do leitor de tela. #}
+                <a class="anexo-miniatura" href="{{ file_url }}" {{ file_target }} tabindex="-1" aria-hidden="true">
+                    {%- if item.thumbnail -%}
+                    <img src="{{ url_for('query_issue_attachment_thumbnail', issue_id=issue_id, attachment_id=item.id) }}" alt=""
+                         loading="lazy" width="64" height="64" data-extensao="{{ item.extension }}">
+                    {%- else -%}
+                    {{ item.extension }}
+                    {%- endif -%}
+                </a>
+                <a class="anexo-nome" href="{{ file_url }}" {{ file_target }}>{{ item.name }}</a>
+                <span class="teste-anexo-dados">{{ item.size }}{% if item.size %} · {% endif %}{{ item.created_at.strftime('%d/%m/%Y %H:%M') }}</span>
+                <label class="teste-anexo-excluir teste-entrada">
+                    <input type="checkbox" name="removed_attachment_ids" value="{{ item.id }}"
+                           {% if item.id | string in removed_ids %}checked{% endif %}>
+                    Excluir
+                </label>
+            </li>
+            {%- endfor -%}
+        </ul>
         {# Escolhidos agora, ainda não enviados: o JS monta os itens. #}
         <ul id="anexos-novos" class="teste-anexos-lista" aria-live="polite" aria-label="Arquivos a enviar"></ul>
-        <p id="anexos-vazio" class="teste-anexos-vazio">Nenhum anexo adicionado.</p>
+        <p id="anexos-vazio" class="teste-anexos-vazio"{% if saved_attachments %} hidden{% endif %}>Nenhum anexo adicionado.</p>
     </fieldset>
 
+    {# Na consulta, Cancelar e Salvar ficam na barra acima do formulário. #}
+    {% if mode == "cadastro" %}
     <div class="acoes-pagina acoes">
         <a class="btn btn-secondary" href="{{ url_for('registration') }}">Cancelar</a>
         <button type="submit" class="btn btn-primary">Salvar incidente</button>
     </div>
+    {% endif %}
 </form>
 {% include "layout/map_picker.html" %}
-<script src="{{ url_for('common_static', path='js/record-form-4.js') }}" defer></script>
-<script src="{{ url_for('common_static', path='js/municipality-1.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/record-form-6.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/municipality-3.js') }}" defer></script>

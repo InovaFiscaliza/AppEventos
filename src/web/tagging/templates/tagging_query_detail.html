@@ -5,7 +5,7 @@
 {% block styles %}
 {{ super() }}
 {% if ute_comparison is defined %}
-<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-3.css') }}">
+<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-5.css') }}">
 {% endif %}
 {% endblock %}
 
@@ -16,7 +16,10 @@
     <a class="consulta-voltar" href="{{ url_for('query_tagging') }}">Todos os testes de {{ work_event.NO_EVENTO }}</a>
     {# Botões de ícone com dica (data-dica) ao passar o mouse ou focar. #}
     <div class="consulta-ferramentas">
-        {% if read_only %}
+        {% if read_only and not can_register %}
+        <span class="consulta-leitura" tabindex="0"
+              data-dica="Só a equipe do evento edita os registros dele.">Somente leitura</span>
+        {% elif read_only %}
         <a class="consulta-icone consulta-editar" href="{{ url_for('query_tagging_detail', test_id=test_id) }}?edit=1"
            aria-label="Editar teste" data-dica="Editar teste"></a>
         {% else %}

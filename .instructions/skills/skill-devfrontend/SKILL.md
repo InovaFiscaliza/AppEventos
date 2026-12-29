@@ -18,7 +18,7 @@ Nomes e idioma (ids, classes CSS e `data-*` em português; `name` dos campos e v
 | `tagging/` | `tagging/tagging_form.html`, `tagging_reg.html`, `tagging_query.html`, `tagging_query_detail.html` | `tagging_static`: `tagging-form-<n>.js`, depois do `record-form-<n>.js` |
 | `common/` | `common/entity_fields.html`: painel de entidade e responsáveis, uma etapa por vez, incluído pelos formulários que gravam uma entidade (`entity_required` false a deixa opcional; `has_responsibles` false tira os responsáveis, como na UTE) | `common_static`: `record-form-<n>.js`, partes comuns dos formulários de registro no evento (fiscais, entidade, responsáveis, frequências e anexos; ignora as que o formulário não tiver), carregado antes do JS do módulo, e `municipality-<n>.js`, município pelo ponto (emissão e incidente) |
 | `emissions/` | `emissions/emission_form.html`, `emission_reg.html`, `emission_query.html`, `emission_query_detail.html` | sem JS próprio: usa os de `common/` |
-| `issues/` | `issues/issue_form.html`, `issue_reg.html` e `issue_query.html` (consulta em construção) | sem JS próprio: usa os de `common/` |
+| `issues/` | `issues/issue_form.html`, `issue_reg.html`, `issue_query.html`, `issue_query_detail.html` | sem JS próprio: usa os de `common/` |
 | `fiscais/` | `fiscais/fiscais.html` (diretório de fiscais) | `fiscais_static`: `fiscais-<n>.css` e `fiscais.js` |
 | `utes/` | `utes/ute_form.html`, incluído por `ute_reg.html`; `ute_query.html`, `ute_query_detail.html` `ute_field.html`, o campo UTE do teste e da emissão; `ute_comparison.html`, a comparação mostrada na consulta dos dois; e `ute_authorized.html`, a tabela de frequências autorizadas | `utes_static`: `utes-<n>.css` e `ute-form-<n>.js` (estações) |
 | `tickets/` | `tickets/ticket_layout.html` (moldura do menu), `ticket_list.html`, `ticket_detail.html` e `ticket_form.html`, incluído por `ticket_new.html` e `ticket_edit.html` | `tickets_static`: `tickets-<n>.css`; sem JS próprio |
@@ -60,7 +60,7 @@ Ordem de carga: os temas e `layout-<n>.css` vêm de `layout/base.html`. Depois, 
 
 ## 5. Cache
 
-Ao alterar um CSS ou JS, o navegador precisa recebê-lo com outro endereço. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos que mudam levam a versão no nome (`layout-9.css`, `forms-7.css`, `tagging-form-14.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
+Ao alterar um CSS ou JS, o navegador precisa recebê-lo com outro endereço. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos que mudam levam a versão no nome (`layout-12.css`, `forms-11.css`, `tagging-form-14.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
 
 ## 6. Identidade visual
 

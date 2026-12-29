@@ -1,6 +1,7 @@
 """Testes da página inicial."""
 
 import re
+from datetime import date, timedelta
 from html.parser import HTMLParser
 from unittest.mock import MagicMock, Mock
 from urllib.parse import urljoin, urlsplit
@@ -8,14 +9,18 @@ from urllib.parse import urljoin, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 from html_page import HtmlPage
-from psycopg import Connection
+from psycopg import Connection, OperationalError
 from psycopg.pq import TransactionStatus
 
 from src.main import app
 from src.modules.events.event_access import EventAccess
 from src.modules.events.event_handler import EventHandler
-from src.modules.events.models import EventPermissions
+from src.modules.events.models import EventGroup, EventPermissions
 from src.modules.fiscais.fiscal_handler import FiscalHandler
+from src.modules.tagging.label_batch_handler import LabelBatchHandler
+from src.modules.tagging.models import LabelBatch
+from src.web.events.event_overview import event_overview, event_timeline
+from src.web.layout.work_event import home_events
 
 
 class PageStructure(HTMLParser):
@@ -84,7 +89,8 @@ def test_template_static_files_are_served(client: TestClient) -> None:
     assert [urlsplit(url).path for url in page.stylesheets] == [
         "/static/layout/css/tema_anatel.css",
         "/static/layout/css/tema_desempenho.css",
-        "/static/layout/css/layout-9.css",
+        "/static/layout/css/layout-12.css",
+        "/static/layout/css/query.css",
     ]
     assert len(page.scripts) == 1
 
@@ -93,7 +99,7 @@ def test_template_static_files_are_served(client: TestClient) -> None:
         assert css.status_code == 200
         assert css.headers["content-type"].startswith("text/css")
 
-    stylesheet = page.stylesheets[-1]
+    stylesheet = page.stylesheets[2]
     font_paths = re.findall(r'url\("([^"]+\.woff2)"\)', client.get(stylesheet).text)
     assert len(font_paths) == 4
     for path in font_paths:
@@ -173,19 +179,20 @@ def test_event_context_respects_role(
         if '"TB_EVENTO_FISCAL"' in text:
             assert params == (1, 42)
             return linked
-        assert roles, "A lista completa exige um papel global ativo."
         columns = ("ID_EVENTO", "NO_EVENTO")
         return [{c: row[c] for c in columns} for row in (*linked, external)]
 
     monkeypatch.setattr(EventHandler, "_select_raw", select_raw)
 
+    # Todos os eventos ativos são oferecidos; só os da equipe aceitam registros.
     page = client.get("/")
     assert connect.call_count == 1
     connection.close.assert_called()
-    assert "Evento da equipe" in page.text
-    assert "Evento coordenado" in page.text
-    assert "Evento externo" not in page.text
-    assert client.post("/contexto", data={"event_id": 3}).status_code == 403
+    events = HtmlPage(page.text, within="evento").options["event_id"]
+    assert list(events) == ["", "1", "2", "3"]
+    assert client.post("/contexto", data={"event_id": 4}).status_code == 403
+    assert work_event(client.post("/contexto", data={"event_id": 3}).text) == ["3"]
+    assert client.post("/cadastro/incidente").status_code == 403
     assert client.post("/contexto", data={"event_id": 1}).status_code == 200
     assert work_event(client.get("/").text) == ["1"]
     assert work_event(client.post("/contexto", data={"event_id": ""}).text) == [""]
@@ -196,16 +203,16 @@ def test_event_context_respects_role(
     assert client.post("/contexto", data={"role": "coordinator"}).status_code == 403
 
     page = client.post("/contexto", data={"role": role})
-    assert "Evento externo" in page.text
     assert work_event(page.text) == ["1"]
     assert work_event(client.post("/contexto", data={"event_id": 3}).text) == ["3"]
 
     roles.clear()
     page = client.get("/")
-    assert "Evento externo" not in page.text
+    # Sem o papel, o evento continua escolhido, mas só para consulta.
+    assert work_event(page.text) == ["3"]
     assert role not in offered_roles(page.text)
     assert client.post("/contexto", data={"role": role}).status_code == 403
-    assert client.post("/contexto", data={"event_id": 3}).status_code == 403
+    assert client.post("/cadastro/incidente").status_code == 403
 
 
 def test_index_syncs_identity_from_headers(
@@ -308,3 +315,211 @@ def test_invalid_profile_is_treated_as_anonymous(
     assert response.status_code == 200
     assert "Anônimo" in response.text
     sync.assert_not_called()
+
+
+# --- Escolha do evento e página dele ---
+
+TODAY = date.today()
+
+
+def summary(event_id: int, name: str, start: int, end: int) -> dict:
+    """Linha de list_summaries, com o período em dias a partir de hoje."""
+    return {
+        "ID_EVENTO": event_id,
+        "NO_EVENTO": name,
+        "DT_INICIO": TODAY + timedelta(days=start),
+        "DT_FIM": TODAY + timedelta(days=end),
+        "MUNICIPIO": "Salvador (BA)",
+        "SG_UF": "BA",
+        "COORDENADOR": None,
+        "IC_ATIVO": 1,
+        "ID_GRUPO_EVENTO": 3 if event_id == 3 else None,
+    }
+
+
+SUMMARIES = [
+    summary(1, "Antigo", -400, -390),
+    summary(2, "Encerrado há pouco", -30, -20),
+    summary(3, "Futuro", 30, 40),
+    summary(4, "Atual", -5, 5),
+    summary(9, "De outra equipe", -5, 5),
+]
+WORK_EVENTS = [
+    {key: row[key] for key in ("ID_EVENTO", "NO_EVENTO")} for row in SUMMARIES
+]
+
+
+@pytest.fixture
+def summaries(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Liga os detalhes dos eventos, lidos de SUMMARIES em vez do banco."""
+    monkeypatch.setattr("src.web.layout.router.home_events", home_events)
+    rows = Mock(return_value=SUMMARIES)
+    monkeypatch.setattr(EventHandler, "list_summaries", rows)
+    groups = [EventGroup(3, "Copa do Mundo")]
+    monkeypatch.setattr(EventHandler, "list_event_groups", lambda _: groups)
+    return rows
+
+
+def test_home_offers_own_events_first(summaries: Mock, sign_in) -> None:
+    """Todos os eventos são oferecidos: os da equipe, os outros e os encerrados."""
+    page = sign_in("fiscal", {4: True, 3: False}, WORK_EVENTS).get("/").text
+
+    offered = re.findall(r'name="event_id" value="(\d+)"', page)
+    assert offered == ["4", "3", "9", "2", "1"]
+    text = HtmlPage(page).text
+    assert "Salvador (BA)" in text and "Em andamento" in text
+    assert "Você coordena" in text and "Você está na equipe" in text
+    assert text.index("Futuro", text.index("Seus eventos")) < text.rindex(
+        "De outra equipe"
+    )
+    # O grupo também é oferecido, com os eventos ativos dele.
+    assert HtmlPage(page).link_targets.keys() >= {"Grupos de eventos"}
+    assert "/consulta/grupo-de-eventos/3" in HtmlPage(page).links
+    assert "Eventos encerrados (2)" in text
+
+
+def test_home_works_without_details(summaries: Mock, sign_in) -> None:
+    """Se os detalhes falharem, a escolha segue só com os nomes."""
+    summaries.side_effect = OperationalError()
+    page = sign_in("fiscal", {4: True}, WORK_EVENTS[3:]).get("/")
+
+    assert page.status_code == 200
+    assert 'name="event_id" value="4"' in page.text
+
+
+def overview_row(**changes: object) -> dict:
+    """Linha de get_event_overview: o evento 4, num grupo com o 3."""
+    return {
+        **SUMMARIES[3],
+        "VR_LATITUDE": -12.97,
+        "VR_LONGITUDE": -38.5,
+        "ID_FISCAL_RESPONSAVEL": 8,
+        "CO_ACAO_INSPECAO": 248368,
+        "TX_ACAO_INSPECAO": "ACAO_2026_00162",
+        "IC_TESTE_ETIQUETAGEM": 1,
+        "TX_OBSERVACAO": "Portão 3",
+        "ID_GRUPO_EVENTO": 3,
+        "GRUPO": EventGroup(3, "Copa do Mundo"),
+        "FISCAIS": [
+            {"ID_FISCAL": 7, "NO_FISCAL": "Ana Lima"},
+            {"ID_FISCAL": 8, "NO_FISCAL": "Bruno da Silva"},
+        ],
+        "EVENTOS_GRUPO": [SUMMARIES[2]],
+        **changes,
+    }
+
+
+@pytest.fixture
+def overview(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Liga a página do evento, lida de overview_row em vez do banco."""
+    monkeypatch.setattr("src.web.layout.router.event_overview", event_overview)
+    row = Mock(return_value=overview_row())
+    monkeypatch.setattr(EventHandler, "get_event_overview", row)
+    batches = [
+        LabelBatch(3, 4, "UM_LOCAL", 1, 500, "SAL", id=1),
+        LabelBatch(3, 3, "UM_LOCAL", 501, 900, "REC", id=2),
+    ]
+    monkeypatch.setattr(LabelBatchHandler, "list_batches", lambda *_: batches)
+    return row
+
+
+def test_chosen_event_shows_its_data(overview: Mock, summaries: Mock, sign_in) -> None:
+    """A página do evento traz os dados dele, sem menu de registros nem consultas."""
+    client = sign_in("fiscal", {4: False}, WORK_EVENTS)
+
+    page = client.post("/contexto", data={"event_id": 4, "next_route": "index"})
+    shown = HtmlPage(page.text)
+    assert work_event(page.text) == ["4"]
+    for snippet in (
+        "Salvador (BA)",
+        "Dia 6 de 11",
+        "Bruno da Silva Coordenação",
+        "ACAO_2026_00162",
+        "Portão 3",
+        "00001 a 00500",
+        "Copa do Mundo",
+        "Você está na equipe",
+    ):
+        assert snippet in shown.text
+    # A etiqueta de outra sede do grupo não vale aqui.
+    assert "00501" not in shown.text
+    assert "/cadastro/incidente" not in shown.links
+    assert "/consulta/incidente" not in shown.links
+
+    page = client.post("/contexto", data={"event_id": "", "next_route": "index"})
+    assert "Escolha um evento ou um grupo para começar." in page.text
+
+
+@pytest.mark.parametrize(
+    ("role", "team", "can_edit", "can_delete"),
+    [
+        ("fiscal", {}, False, False),
+        ("fiscal", {4: False}, False, False),
+        ("fiscal", {4: True}, True, False),
+        ("admin", {}, True, True),
+    ],
+)
+def test_event_page_offers_only_allowed_actions(
+    overview: Mock, sign_in, role: str, team: dict, can_edit: bool, can_delete: bool
+) -> None:
+    """Editar e Excluir só aparecem para quem pode; a página é a mesma para todos."""
+    client = sign_in(role, team, WORK_EVENTS)
+    page = HtmlPage(client.post("/contexto", data={"event_id": 4}).text)
+
+    assert ("Editar" in page.link_targets) is can_edit
+    assert ("Excluir" in page.buttons) is can_delete
+    assert ("Somente consulta" in page.text) is (role == "fiscal" and not team)
+
+
+def test_event_page_with_minimum_data(overview: Mock, sign_in) -> None:
+    """Sem datas, ponto, grupo e equipe, a página abre sem esses blocos."""
+    empty = dict.fromkeys(
+        ("DT_INICIO", "DT_FIM", "VR_LATITUDE", "VR_LONGITUDE", "MUNICIPIO", "GRUPO")
+    )
+    overview.return_value = overview_row(**empty, FISCAIS=[], EVENTOS_GRUPO=[])
+    client = sign_in("fiscal", {}, WORK_EVENTS)
+    page = HtmlPage(client.post("/contexto", data={"event_id": 4}).text)
+
+    assert "Local não informado" in page.text
+    assert "Nenhum fiscal na equipe." in page.text
+    assert "Como chegar" not in page.text and "Grupo de eventos" not in page.text
+
+
+def test_event_page_reports_database_failure(overview: Mock, sign_in) -> None:
+    """Sem os dados, a página avisa e ainda deixa trocar de evento."""
+    overview.side_effect = OperationalError("detalhe interno")
+    client = sign_in("fiscal", {}, WORK_EVENTS)
+    page = client.post("/contexto", data={"event_id": 4})
+
+    assert page.status_code == 200 and "detalhe interno" not in page.text
+    assert "Não foi possível carregar os dados do evento" in page.text
+    assert "Trocar evento" in HtmlPage(page.text).buttons
+
+
+@pytest.mark.parametrize(
+    ("day", "text", "percent"),
+    [
+        (1, "Começa em 9 dias", 0),
+        (9, "Começa amanhã", 0),
+        (10, "Dia 1 de 4", 25),
+        (13, "Dia 4 de 4", 100),
+        (14, "Terminou ontem", 100),
+        (20, "Terminou há 7 dias", 100),
+    ],
+)
+def test_timeline(day: int, text: str, percent: int) -> None:
+    """O período conta o primeiro e o último dia."""
+    timeline = event_timeline(date(2026, 6, 10), date(2026, 6, 13), date(2026, 6, day))
+
+    assert timeline is not None
+    assert (timeline["text"], timeline["percent"]) == (text, percent)
+
+
+@pytest.mark.parametrize(("role", "is_offered"), [("admin", True), ("fiscal", False)])
+def test_only_elevated_mode_registers_events(
+    sign_in, role: str, is_offered: bool
+) -> None:
+    """O cadastro de evento fica na página inicial, só no modo elevado."""
+    client = sign_in(role, {4: False}, WORK_EVENTS)
+
+    assert ("/cadastro/evento" in HtmlPage(client.get("/").text).links) is is_offered

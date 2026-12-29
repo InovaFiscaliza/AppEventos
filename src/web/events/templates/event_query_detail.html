@@ -7,7 +7,12 @@
 {% set confirmation_title = "Confirmar alterações do evento" %}
 {% set confirmation_label = "Salvar alterações" %}
 <div class="consulta-barra">
+    {# O evento escolhido é mostrado no Início; os outros vieram da pesquisa. #}
+    {% if active_event_id == event_id %}
+    <a class="consulta-voltar" href="{{ url_for('index') }}">Voltar ao evento</a>
+    {% else %}
     <a class="consulta-voltar" href="{{ url_for('query_event_list') }}">Todos os eventos</a>
+    {% endif %}
     {# Botões de ícone com dica (data-dica) ao passar o mouse ou focar. #}
     <div class="consulta-ferramentas">
         {% if not is_active %}
@@ -39,19 +44,12 @@
 {# vem depois deles e envia o do evento pelo atributo form. #}
 {% if not read_only %}
 <div id="acoes-evento" class="acoes-pagina acoes">
-    <a class="btn btn-secondary" href="{{ url_for('query_event_detail', event_id=event_id) }}">Cancelar</a>
+    <a class="btn btn-secondary" href="{{ url_for('index') if active_event_id == event_id else url_for('query_event_detail', event_id=event_id) }}">Cancelar</a>
     <button type="submit" form="formulario-evento" class="btn btn-primary">Salvar alterações</button>
 </div>
 {% endif %}
 {% if read_only and can_delete %}
-<dialog id="excluir-evento" class="wf-panel dialogo-confirmacao" aria-labelledby="excluir-evento-titulo" aria-describedby="excluir-evento-texto">
-    <h2 id="excluir-evento-titulo" class="wf-panel-title">Excluir evento</h2>
-    <p id="excluir-evento-texto">O evento {{ name }} deixará de aparecer nas consultas e de receber registros, e sua ação de inspeção ficará livre para outro evento. Esta ação não pode ser desfeita.</p>
-    <form method="post" action="{{ url_for('delete_event', event_id=event_id) }}" class="acoes-pagina acoes">
-        <button type="submit" formmethod="dialog" formnovalidate class="btn btn-secondary" autofocus>Cancelar</button>
-        <button type="submit" class="btn btn-primary">Excluir evento</button>
-    </form>
-</dialog>
+{% include "events/event_delete_dialog.html" %}
 {% endif %}
 {% if can_reactivate %}
 <dialog id="reativar-evento" class="wf-panel dialogo-confirmacao" aria-labelledby="reativar-evento-titulo" aria-describedby="reativar-evento-texto">

@@ -1,33 +1,44 @@
-{# Evento em que o registro será feito. Recebe work_event, work_events e return_route. #}
+{# Evento consultado ou em que o registro será feito. Recebe work_event, work_events, #}
+{# return_route e, nas consultas e nos tickets, can_register. #}
+{% from "layout/event_options.html" import event_options %}
+{% set is_query = query_type is defined or tickets_page is defined %}
 <section class="wf-panel evento-trabalho" aria-labelledby="evento-trabalho-titulo">
     {% if work_event %}
     <p id="evento-trabalho-titulo">
-        {{ "Consultando o" if (query_type is defined and query_type) or tickets_page is defined else "Registrando no" }} evento <strong>{{ work_event.NO_EVENTO }}</strong>.
-        Para trocar, use o seletor de evento no topo da página.
+        {{ "Consultando o" if is_query else "Registrando no" }} evento <strong>{{ work_event.NO_EVENTO }}</strong>.
+        {% if is_query and not can_register %}
+        Você não é da equipe dele, por isso só pode consultar.
+        {% endif %}
     </p>
     {% elif events_unavailable %}
-    <p id="evento-trabalho-titulo">Não foi possível consultar seus eventos. Tente novamente.</p>
+    <p id="evento-trabalho-titulo">Não foi possível consultar os eventos. Tente novamente.</p>
     {% elif not work_events %}
     <p id="evento-trabalho-titulo">
-        Este registro é feito dentro de um evento, e você não integra a equipe de nenhum.
+        {% if is_query %}
+        Não há eventos ativos para consultar.
+        {% elif active_event %}
+        Só a equipe do evento <strong>{{ active_event.NO_EVENTO }}</strong> registra nele. Você pode
+        <a href="{{ url_for('query') }}">consultar os registros</a> ou pedir ao coordenador para entrar na equipe.
+        {% else %}
+        Os registros são feitos pela equipe do evento, e você não integra nenhuma.
         Peça ao coordenador do evento para incluí-lo na equipe.
+        {% endif %}
     </p>
     {% else %}
-    <h2 id="evento-trabalho-titulo" class="wf-panel-title">{{ "De qual evento são os tickets?" if tickets_page is defined else "Em qual evento você vai registrar?" }}</h2>
+    {% if active_event and not is_query %}
+    <p>Só a equipe do evento <strong>{{ active_event.NO_EVENTO }}</strong> registra nele. Para registrar, escolha um dos seus.</p>
+    {% endif %}
+    <h2 id="evento-trabalho-titulo" class="wf-panel-title">{{ "Qual evento você quer consultar?" if is_query else "Em qual evento você vai registrar?" }}</h2>
     <form method="post" action="{{ url_for('select_context') }}" class="evento-trabalho-form acoes">
         <input type="hidden" name="next_route" value="{{ return_route }}">
         <label for="evento-trabalho">Evento</label>
-
-            <div class="select-shell">
-                <select id="evento-trabalho" name="event_id" class="form-control" required>
-                    <option value="">Selecione o evento</option>
-                    {% for event in work_events %}
-                    <option value="{{ event.ID_EVENTO }}">{{ event.NO_EVENTO }}</option>
-                    {% endfor %}
-                </select>
-            </div>
+        <div class="select-shell">
+            <select id="evento-trabalho" name="event_id" class="form-control" required>
+                <option value="">Selecione o evento</option>
+                {{ event_options(work_events, event_permissions.team if event_permissions else {}) }}
+            </select>
+        </div>
         <button type="submit" class="btn btn-primary">Continuar</button>
-
     </form>
     {% endif %}
 </section>

@@ -1,8 +1,9 @@
 {% extends "layout/query_layout.html" %}
 
-{% from "events/event_card.html" import event_card with context %}
+{% from "events/event_card.html" import event_card, event_choice_form with context %}
 
 {% block query_content %}
+{{ event_choice_form() }}
 <section aria-labelledby="consulta-eventos-titulo">
     <div class="consulta-lista-topo">
         <h2 id="consulta-eventos-titulo" class="consulta-titulo">Eventos</h2>

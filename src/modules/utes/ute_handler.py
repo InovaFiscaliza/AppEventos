@@ -5,15 +5,14 @@ from typing import cast
 
 from src.infra.db_handler import DbRow
 from src.modules.common.entity_handler import EntityHandler
-from src.modules.common.municipality_handler import MunicipalityHandler
 from src.modules.utes.models import Ute, UteFrequency, UteStation
 
 
-class UteHandler(EntityHandler, MunicipalityHandler):
+class UteHandler(EntityHandler):
     """Lê as UTEs que valem num evento e grava as novas.
 
-    Herda os handlers da entidade e do município: a entidade nova e a UTE são
-    gravadas na mesma transação.
+    Herda o handler da entidade: a entidade nova e a UTE são gravadas na mesma
+    transação.
 
     Args:
         None.

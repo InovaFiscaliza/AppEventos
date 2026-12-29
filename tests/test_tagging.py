@@ -851,31 +851,86 @@ def test_lookup_event_entities(
     url = "/cadastro/teste-e-etiquetagem/entidades"
 
     assert client.get(f"{url}?event_id=5").json() == [
-        {"id": 3, "profile": "PJ", "name": "Globo", "document": "", "responsibles": 2}
+        {
+            "id": 3,
+            "profile": "PJ",
+            "name": "Globo",
+            "document": "",
+            "in_event": True,
+            "responsibles": 2,
+            "last_event": "",
+        }
     ]
     assert client.get(url).json() == []
 
 
-def test_event_entities_come_from_the_latest_links(
+def test_event_entities_include_utes_and_start_from_the_latest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """As entidades do evento vêm da vinculada por último à mais antiga."""
-    links = [
-        {"ID_ENTIDADE": 3, "QT_RESPONSAVEIS": 2, "ID_ULTIMO": 10},
-        {"ID_ENTIDADE": 8, "QT_RESPONSAVEIS": 1, "ID_ULTIMO": 25},
-    ]
+    """As entidades do evento vêm dos responsáveis e das UTEs, a última primeiro."""
+    sources = {
+        ("TB_RESPONSAVEL_VINCULO", "ID_EVENTO"): [(3, 2, 10), (8, 1, 25)],
+        ("TB_UTE", "ID_EVENTO"): [(3, 1, 28)],
+        ("TB_UTE", "ID_GRUPO_EVENTO"): [(9, 4, 26)],
+    }
+
+    def aggregate(self, table, *_, where, **__):
+        (column,) = where
+        return [
+            {
+                "ID_ENTIDADE": entity_id,
+                "QT_REGISTROS": total,
+                "DH_ULTIMO": datetime(2026, 12, day, tzinfo=UTC),
+            }
+            for entity_id, total, day in sources[table, column]
+        ]
+
     monkeypatch.setattr(TaggingHandler, "_unit_of_work", lambda _: nullcontext())
-    monkeypatch.setattr(TaggingHandler, "_select_aggregate", lambda *_, **__: links)
+    monkeypatch.setattr(
+        TaggingHandler, "_select_row", lambda *_, **__: {"ID_GRUPO_EVENTO": 1}
+    )
+    monkeypatch.setattr(TaggingHandler, "_select_aggregate", aggregate)
     monkeypatch.setattr(
         TaggingHandler,
         "_select_batch",
-        lambda *_, **__: [{"ID_ENTIDADE": 3}, {"ID_ENTIDADE": 8}],
+        lambda *_, **__: [{"ID_ENTIDADE": item} for item in (3, 8, 9)],
     )
 
+    # A quantidade é só de responsáveis: a UTE não tem.
     assert TaggingHandler().list_event_entities(5) == [
-        {"ID_ENTIDADE": 8, "QT_RESPONSAVEIS": 1},
         {"ID_ENTIDADE": 3, "QT_RESPONSAVEIS": 2},
+        {"ID_ENTIDADE": 9, "QT_RESPONSAVEIS": 0},
+        {"ID_ENTIDADE": 8, "QT_RESPONSAVEIS": 1},
     ]
+
+
+def test_search_puts_event_entities_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A entidade do evento vem antes das outras de mesmo nome e não se repete."""
+    everyone = [{"ID_ENTIDADE": item} for item in range(1, 11)]
+    in_event = {"ID_ENTIDADE": 30, "QT_RESPONSAVEIS": 2}
+    monkeypatch.setattr(TaggingHandler, "_unit_of_work", lambda _: nullcontext())
+    monkeypatch.setattr(TaggingHandler, "list_event_entities", lambda *_: [in_event])
+    monkeypatch.setattr(
+        TaggingHandler,
+        "_select_batch",
+        lambda self, table, where, **_: (
+            [{"ID_ENTIDADE": 30}]
+            if where.get("ID_ENTIDADE__in") == [30]
+            else [*everyone, {"ID_ENTIDADE": 30}]
+        ),
+    )
+    monkeypatch.setattr(
+        TaggingHandler, "_list_last_events", lambda self, ids: {1: "Carnaval SP"}
+    )
+
+    found = TaggingHandler().find_event_entities("vivo", 5)
+
+    assert [row["ID_ENTIDADE"] for row in found] == [30, *range(1, 10)]
+    assert (found[0]["IN_EVENTO"], found[0]["QT_RESPONSAVEIS"]) == (True, 2)
+    assert (found[1]["IN_EVENTO"], found[1]["NO_ULTIMO_EVENTO"]) == (
+        False,
+        "Carnaval SP",
+    )
 
 
 def test_lookup_responsibles(
@@ -902,6 +957,15 @@ def test_lookup_responsibles(
         }
     ]
     assert client.get(f"{url}?event_id=5&entity_id=0").status_code == 422
+
+    # Os de outros eventos vêm à parte, com o nome do evento.
+    monkeypatch.setattr(
+        TaggingHandler,
+        "list_previous_responsibles",
+        lambda *_: [{**LINKED, "NO_EVENTO": "Carnaval RJ"}],
+    )
+    (person,) = client.get(f"{url}?event_id=5&entity_id=3&previous=true").json()
+    assert (person["id"], person["event"]) == (10, "Carnaval RJ")
 
 
 def test_form_shows_opening_time_and_chosen_entity(
@@ -1046,6 +1110,25 @@ def test_query_compares_test_with_the_ute(
     assert page.link_targets["Abrir UTE"] == "/consulta/ute/9"
 
 
+def test_outsider_reads_but_does_not_edit(
+    client: TestClient, sign_in, stored: list
+) -> None:
+    """Quem não é da equipe abre a lista e o detalhe, sempre em leitura."""
+    events = [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}]
+    outsider = sign_in("fiscal", {}, events, FISCAL_ID)
+    outsider.post("/contexto", data={"event_id": 5}, follow_redirects=False)
+
+    assert (
+        "/consulta/teste-e-etiquetagem/99"
+        in HtmlPage(outsider.get("/consulta/teste-e-etiquetagem").text).links
+    )
+    page = HtmlPage(outsider.get("/consulta/teste-e-etiquetagem/99?edit=1").text)
+    assert "Somente leitura" in page.text
+    assert {"entity_name"} & set(page.disabled_fields)
+    assert "Salvar alterações" not in page.buttons
+    assert "Editar teste" not in page.link_targets
+
+
 def test_query_detail_is_read_only_then_editable(
     client: TestClient, stored: list
 ) -> None:
@@ -1129,7 +1212,7 @@ def test_work_event_failure_is_reported(
     monkeypatch.setattr(EventAccess, "fetch", fail)
     page = client.get("/cadastro/teste-e-etiquetagem").text
 
-    assert "Não foi possível consultar seus eventos" in page
+    assert "Não foi possível consultar os eventos" in page
     assert FORM_URL not in HtmlPage(page).forms
 
 

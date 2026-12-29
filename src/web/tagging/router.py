@@ -12,6 +12,7 @@ from psycopg import Error
 from src.infra.db_handler import DbRow
 from src.modules.session.user_session import UserSession
 from src.modules.tagging.models import (
+    MAX_BATCH_CODE_LENGTH,
     UTE_LICENSE,
     TaggingError,
     TaggingFormData,
@@ -32,7 +33,12 @@ from src.web.common.record_form import (
     responsible_json,
 )
 from src.web.layout.rendering import render_page
-from src.web.layout.work_event import work_event_context, work_event_data
+from src.web.layout.work_event import (
+    query_event_context,
+    work_event_context,
+    work_event_data,
+)
+from src.web.tagging.label_query import label_query_context
 from src.web.tagging.tagging_form import (
     tagging_form_context,
     tagging_form_data,
@@ -167,18 +173,19 @@ def lookup_entities(
 ) -> list[dict]:
     """Procura entidades já cadastradas pelo nome ou CPF/CNPJ.
 
-    Sem texto e com o evento, lista as já registradas nele, que o formulário
-    oferece antes de o fiscal digitar.
+    Com o evento, as já registradas nele vêm primeiro; sem texto, só elas, que
+    o formulário oferece antes de o fiscal digitar.
 
     Args:
         request (Request): Requisição com o fiscal da sessão.
         q (str): Texto digitado; menos de 2 caracteres não busca.
-        event_id (int | None): Evento cujas entidades são listadas sem texto.
+        event_id (int | None): Evento de trabalho.
 
     Returns:
-        list[dict]: Até 10 entidades com `id`, `profile`, `name` e `document`;
-            as do evento trazem também `responsibles`, a quantidade de
-            responsáveis nele.
+        list[dict]: Entidades com `id`, `profile`, `name` e `document`: até 10
+            na busca ou todas as do evento. Com o evento, trazem também
+            `in_event`, `responsibles` (quantidade nele) e `last_event`, o nome
+            do último evento das que não estão nele, ou vazio.
 
     Raises:
         HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
@@ -193,15 +200,23 @@ def lookup_entities(
         with closing(TaggingHandler()) as handler:
             if lists_event:
                 rows = handler.list_event_entities(event_id)
+            elif event_id is not None:
+                rows = handler.find_event_entities(term, event_id)
             else:
                 rows = handler.find_entities(term)
     except Error as error:
         raise HTTPException(503, "Não foi possível consultar as entidades.") from error
-    if lists_event:
-        return [
-            {**entity_json(row), "responsibles": row["QT_RESPONSAVEIS"]} for row in rows
-        ]
-    return [entity_json(row) for row in rows]
+    if event_id is None:
+        return [entity_json(row) for row in rows]
+    return [
+        {
+            **entity_json(row),
+            "in_event": lists_event or row["IN_EVENTO"],
+            "responsibles": row["QT_RESPONSAVEIS"],
+            "last_event": row.get("NO_ULTIMO_EVENTO") or "",
+        }
+        for row in rows
+    ]
 
 
 @router.get("/cadastro/teste-e-etiquetagem/responsaveis", name="lookup_responsibles")
@@ -209,20 +224,24 @@ def lookup_responsibles(
     request: Request,
     event_id: int = Query(ge=1, le=2_147_483_647),
     entity_id: int = Query(ge=1, le=2_147_483_647),
+    previous: bool = False,
 ) -> list[dict]:
-    """Lista quem já representa a entidade no evento.
+    """Lista quem já representa a entidade no evento ou a representou em outros.
 
     Usado quando o fiscal escolhe uma entidade na busca: os responsáveis já
-    vinculados valem para o teste e não precisam ser informados de novo.
+    vinculados valem para o teste e não precisam ser informados de novo. Os de
+    outros eventos são só sugestões: o responsável pode ter mudado.
 
     Args:
         request (Request): Requisição com o fiscal da sessão.
         event_id (int): Evento do teste.
         entity_id (int): Entidade escolhida.
+        previous (bool): Lista os de outros eventos, no lugar dos do evento.
 
     Returns:
         list[dict]: Responsáveis com `id`, `name`, `document`, `foreign`,
-            `phone` e `email`.
+            `phone` e `email`; os de outros eventos trazem também `event`, o
+            nome do último.
 
     Raises:
         HTTPException: Com status 401 sem identidade ou 503 se o banco falhar.
@@ -231,11 +250,16 @@ def lookup_responsibles(
         raise HTTPException(401, "Sua identidade não foi reconhecida.")
     try:
         with closing(TaggingHandler()) as handler:
-            rows = handler.list_responsibles(event_id, entity_id)
+            if previous:
+                rows = handler.list_previous_responsibles(event_id, entity_id)
+            else:
+                rows = handler.list_responsibles(event_id, entity_id)
     except Error as error:
         raise HTTPException(
             503, "Não foi possível consultar os responsáveis."
         ) from error
+    if previous:
+        return [{**responsible_json(row), "event": row["NO_EVENTO"]} for row in rows]
     return [responsible_json(row) for row in rows]
 
 
@@ -398,8 +422,7 @@ def show_tagging_query(request: Request) -> HTMLResponse:
         HTMLResponse: Lista de testes ou escolha do evento.
     """
     notice = request.session.pop("notice", None)
-    events = work_event_data(request)
-    work_event = work_event_context(events, request.session.get("event_id"))
+    work_event = query_event_context(request)
     context = _tagging_query_context(work_event, notice)
     if context["work_event"]:
         try:
@@ -428,6 +451,40 @@ def show_tagging_query(request: Request) -> HTMLResponse:
     return render_page(request, "tagging/tagging_query.html", context)
 
 
+@router.get("/consulta/etiqueta", response_class=HTMLResponse, name="query_label")
+def show_label_query(
+    request: Request,
+    number: Annotated[str, Query(max_length=60)] = "",
+    acronym: Annotated[str, Query(max_length=MAX_BATCH_CODE_LENGTH)] = "",
+) -> HTMLResponse:
+    """Diz de qual equipamento é a etiqueta vista em campo.
+
+    Procura nos lotes do evento escolhido e do grupo dele. Aberta a qualquer
+    usuário, como as outras consultas.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal já sincronizada.
+        number (str): Número da etiqueta, com ou sem o prefixo.
+        acronym (str): Prefixo escolhido na lista.
+
+    Returns:
+        HTMLResponse: Busca e resultado, ou a escolha do evento.
+    """
+    context = {
+        "query_type": "etiqueta",
+        "return_route": "query_label",
+        "number": number.strip(),
+        "acronym": acronym,
+        **query_event_context(request),
+    }
+    if context["work_event"]:
+        event_id = context["work_event"]["ID_EVENTO"]
+        context.update(
+            label_query_context(event_id, context["work_events"], number, acronym)
+        )
+    return render_page(request, "tagging/label_query.html", context)
+
+
 @router.get(
     "/consulta/teste-e-etiquetagem/{test_id}",
     response_class=HTMLResponse,
@@ -438,13 +495,13 @@ def show_tagging_test(
 ) -> HTMLResponse:
     """Mostra um teste do evento de trabalho, em leitura ou em edição.
 
-    Só testes do evento de trabalho são abertos; ele já garante que o usuário
-    é da equipe ou usa um modo elevado, e por isso pode editar.
+    Só testes do evento escolhido são abertos. Qualquer usuário os consulta; a
+    edição exige poder registrar no evento.
 
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
         test_id (int): ID_TESTE_ETIQUETAGEM.
-        edit (bool): Abre o formulário em edição.
+        edit (bool): Abre em edição. É ignorado para quem só consulta.
 
     Returns:
         HTMLResponse: Detalhe do teste ou escolha do evento.
@@ -453,14 +510,14 @@ def show_tagging_test(
         HTTPException: Com status 404 se o teste não for do evento de trabalho.
     """
     notice = request.session.pop("notice", None)
-    events = work_event_data(request)
-    work_event = work_event_context(events, request.session.get("event_id"))
+    work_event = query_event_context(request)
     context = _tagging_query_context(work_event, notice)
     if not context["work_event"]:
         return render_page(request, "tagging/tagging_query.html", context)
     test = _load_tagging_test(test_id, context["work_event"]["ID_EVENTO"])
     data = tagging_form_values(test)
     form = tagging_form_data(test["ID_EVENTO"], chosen_entity_id(data), test_id)
+    edit = edit and context["can_register"]
     context.update(
         _tagging_test_context(
             test, data, form, request.session.get("fiscal_id"), read_only=not edit
@@ -619,8 +676,7 @@ def _load_tagging_attachment(
         HTTPException: Com status 403 sem evento de trabalho, 404 se o anexo
             não for um teste desse evento e 503 se o banco falhar.
     """
-    events = work_event_data(request)
-    work_event = work_event_context(events, request.session.get("event_id"))
+    work_event = query_event_context(request)
     if not work_event["work_event"]:
         raise HTTPException(403, "Escolha o evento de trabalho para abrir o anexo.")
     try:

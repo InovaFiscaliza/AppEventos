@@ -9,6 +9,7 @@
 {# anexos funcionam com common/static/js/record-form-<n>.js; o município pelo ponto, com #}
 {# common/static/js/municipality-<n>.js. #}
 {% set disabled = " disabled" if read_only else "" %}
+{% from "common/municipality_field.html" import municipality_field with context %}
 {# data-registro: artigo e nome do registro nas mensagens do JS comum. #}
 <form id="formulario-emissao" method="post" action="{{ form_action }}" enctype="multipart/form-data"
       data-registro="a emissão"
@@ -51,27 +52,7 @@
 
         <fieldset class="wf-panel"{{ disabled }}>
             <legend>Local</legend>
-            <div class="form-grade">
-                {# CO_MUNICIPIO_IBGE: os municípios da UF do evento (e o de outra UF já escolhido). #}
-                {# Ao informar o ponto, o JS consulta o município no Ibama (data-consulta-url) e o #}
-                {# escolhe na lista; o fiscal pode trocá-lo. #}
-                <div class="form-field form-campo-largo">
-                    <label for="emissao-municipio">Município <span class="obrigatorio">*</span></label>
-                    <div class="select-shell">
-                        <select id="emissao-municipio" name="municipality_ibge_code" class="form-control" required
-                                aria-describedby="emissao-municipio-status"
-                                data-consulta-url="{{ url_for('lookup_municipality') }}">
-                            <option value="">Selecione...</option>
-                            {% for item in options.municipalities %}
-                            <option value="{{ item.CO_MUNICIPIO_IBGE }}"
-                                    {%- if form.municipality_ibge_code == item.CO_MUNICIPIO_IBGE | string %} selected{% endif %}>
-                                {{ item.NO_MUNICIPIO }}/{{ item.SG_UF }}
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <p id="emissao-municipio-status" class="equipe-status" role="status"></p>
-                </div>
+            <div class="form-grade" data-ponto>
                 {# DE_LOCAL_REGIAO. #}
                 <div class="form-field form-campo-largo">
                     <label for="emissao-local">Local/Referência <span class="obrigatorio">*</span></label>
@@ -82,27 +63,22 @@
                 {# VR_LATITUDE e VR_LONGITUDE: NUMERIC(9, 6), por isso 6 casas e os limites do banco. #}
                 <div class="form-field">
                     <label for="emissao-latitude">Latitude <span class="obrigatorio">*</span></label>
-                    <input id="emissao-latitude" name="latitude" class="form-control" type="number"
+                    <input id="emissao-latitude" name="latitude" class="form-control" type="number" data-latitude
                            step="0.000001" min="-90" max="90" placeholder="Ex.: -22.912167" required
                            value="{{ form.latitude }}">
                 </div>
                 <div class="form-field">
                     <label for="emissao-longitude">Longitude <span class="obrigatorio">*</span></label>
-                    <input id="emissao-longitude" name="longitude" class="form-control" type="number"
+                    <input id="emissao-longitude" name="longitude" class="form-control" type="number" data-longitude
                            step="0.000001" min="-180" max="180" placeholder="Ex.: -43.230182" required
                            value="{{ form.longitude }}">
                 </div>
-                {# Abre o seletor de ponto compartilhado (layout/map_picker.html), que preenche #}
-                {# latitude e longitude. Sem ponto, o mapa enquadra a UF do evento (data-mapa-uf). #}
-                {# Some na consulta em leitura (teste-entrada). #}
-                <div class="form-campo-largo acoes teste-entrada">
-                    <button type="button" id="abrir-mapa-emissao" class="btn btn-secondary"
-                            data-mapa-latitude="emissao-latitude" data-mapa-longitude="emissao-longitude"
-                            data-mapa-titulo="Local da emissão" data-mapa-uf="{{ event.SG_UF or '' }}"
-                            aria-haspopup="dialog">
-                        Selecionar no mapa
-                    </button>
-                </div>
+                {# CO_MUNICIPIO_IBGE: vem do ponto, digitado ou marcado no mapa, como no evento. #}
+                {% set municipality = options.municipalities | selectattr("CO_MUNICIPIO_IBGE", "equalto", form.municipality_ibge_code | int(0)) | first %}
+                {{ municipality_field("emissao", "Local da emissão",
+                                      municipality.NO_MUNICIPIO ~ "/" ~ municipality.SG_UF if municipality else "",
+                                      event.SG_UF, code=form.municipality_ibge_code if municipality else "", required=true,
+                                      options=options.municipalities) }}
             </div>
         </fieldset>
     </div>
@@ -355,5 +331,5 @@
     {% endif %}
 </form>
 {% include "layout/map_picker.html" %}
-<script src="{{ url_for('common_static', path='js/record-form-4.js') }}" defer></script>
-<script src="{{ url_for('common_static', path='js/municipality-1.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/record-form-6.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/municipality-3.js') }}" defer></script>

@@ -276,7 +276,6 @@ def test_form_shows_options_and_optional_entity(client: TestClient) -> None:
     assert FORM_URL in page.forms and "Salvar emissão" in page.buttons
     assert {
         "emitted_at",
-        "municipality_ibge_code",
         "location",
         "latitude",
         "longitude",
@@ -290,7 +289,7 @@ def test_form_shows_options_and_optional_entity(client: TestClient) -> None:
     assert "Entidade não identificada" in page.text
     assert "Quem é a entidade?" not in page.text
     assert "entity_name" in page.hidden_fields
-    assert page.options["municipality_ibge_code"]["3303302"] == "Niterói/RJ"
+    assert page.fields["municipality_ibge_code"] == [""]
     assert page.options["identification_code"]["RUIDO"] == "Ruído"
     assert page.options["status_code"]["PENDENTE"] == "Pendente"
     assert page.options["is_interferer"] == {"": "Selecione...", "1": "Sim", "0": "Não"}
@@ -304,7 +303,7 @@ def test_form_shows_options_and_optional_entity(client: TestClient) -> None:
     assert 'data-mapa-uf="RJ"' in html
     # O JS comum vem antes do que consulta o município pelo ponto.
     assert any(src.endswith("/js/map-picker-3.js") for src in page.scripts)
-    assert html.index("/js/record-form-4.js") < html.index("/js/municipality-1.js")
+    assert html.index("/js/record-form-6.js") < html.index("/js/municipality-3.js")
     assert 'data-registro="a emissão"' in html
 
 
@@ -396,7 +395,7 @@ def test_save_accepts_point_in_other_state(client: TestClient, saved: list) -> N
 
     # Com erro, o município de outra UF continua escolhido na lista.
     page = HtmlPage(client.post(FORM_URL, data={**form, "location": ""}).text)
-    assert page.options["municipality_ibge_code"]["3106200"] == "Belo Horizonte/MG"
+    assert page.fields["emissao-municipio"] == ["Belo Horizonte/MG"]
     assert page.fields["municipality_ibge_code"] == ["3106200"]
 
 
@@ -588,6 +587,22 @@ def test_query_needs_work_event(client: TestClient, stored: list) -> None:
     page = client.get(QUERY_URL).text
 
     assert f"{QUERY_URL}/7" not in HtmlPage(page).links
+
+
+def test_outsider_reads_but_does_not_edit(
+    client: TestClient, sign_in, stored: list
+) -> None:
+    """Quem não é da equipe abre a lista e o detalhe, sempre em leitura."""
+    events = [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}]
+    outsider = sign_in("fiscal", {}, events, FISCAL_ID)
+    outsider.post("/contexto", data={"event_id": 5}, follow_redirects=False)
+
+    assert f"{QUERY_URL}/7" in HtmlPage(outsider.get(QUERY_URL).text).links
+    page = HtmlPage(outsider.get(f"{QUERY_URL}/7?edit=1").text)
+    assert "Somente leitura" in page.text
+    assert {"location", "notes"} & set(page.disabled_fields)
+    assert "Salvar alterações" not in page.buttons
+    assert "Editar emissão" not in page.link_targets
 
 
 def test_query_detail_is_read_only_then_editable(

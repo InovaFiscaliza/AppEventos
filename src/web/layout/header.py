@@ -1,4 +1,4 @@
-"""Cabeçalho exibido em todas as páginas: perfil, modos e evento de trabalho."""
+"""Cabeçalho exibido em todas as páginas: perfil, modos e evento escolhido."""
 
 from fastapi import Request
 
@@ -18,16 +18,27 @@ def header_context(
         event_id (int | None): Evento guardado na sessão.
 
     Returns:
-        dict: `header_profile`, `event_permissions` e `active_event_id` (None
-            se o evento da sessão deixou de ser de trabalho); só
-            `header_profile` e `events_unavailable` se o banco falhou.
+        dict: `header_profile`, `event_permissions`, `active_event` (ID e nome
+            do evento escolhido, ou None), `active_event_id` e `offers_registration`
+            (se o menu Cadastro aparece: sem evento, para quem tem equipe; com
+            um, só para quem registra nele). Só `header_profile` e
+            `events_unavailable` se o banco falhou.
     """
     if permissions is None:
         return {"header_profile": profile, "events_unavailable": True}
+    active_event = next(
+        (event for event in permissions.events if event["ID_EVENTO"] == event_id), None
+    )
+    if active_event is None:
+        offers_registration = permissions.is_elevated or bool(permissions.work_events)
+    else:
+        offers_registration = permissions.can_register(event_id)
     return {
         "header_profile": profile,
         "event_permissions": permissions,
-        "active_event_id": event_id if permissions.can_register(event_id) else None,
+        "active_event": active_event,
+        "active_event_id": event_id if active_event else None,
+        "offers_registration": offers_registration,
     }
 
 

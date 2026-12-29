@@ -16,6 +16,7 @@ from src.web.common.record_form import chosen_entity_id
 from src.web.layout.rendering import render_page
 from src.web.layout.work_event import (
     can_coordinate,
+    query_event_context,
     work_event_context,
     work_event_data,
 )
@@ -185,7 +186,7 @@ def show_ute(request: Request, ute_id: UteId, edit: bool = False) -> HTMLRespons
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
         ute_id (int): ID_UTE.
-        edit (bool): Abre o formulário em edição.
+        edit (bool): Abre em edição. É ignorado para quem só consulta.
 
     Returns:
         HTMLResponse: Detalhe da UTE ou escolha do evento.
@@ -200,7 +201,7 @@ def show_ute(request: Request, ute_id: UteId, edit: bool = False) -> HTMLRespons
     event_id = context["work_event"]["ID_EVENTO"]
     ute = _load_ute(ute_id, event_id)
     context["ute"] = ute
-    if edit:
+    if edit and context["can_register"]:
         _require_editor(request, event_id, is_group=ute["is_group"])
         context["editing"] = True
         context.update(_form_context(request, event_id, ute_form_values(ute)))
@@ -209,7 +210,9 @@ def show_ute(request: Request, ute_id: UteId, edit: bool = False) -> HTMLRespons
     if context["records"] is None:
         raise HTTPException(503, "Não foi possível consultar a UTE.")
     context["can_delete"] = can_coordinate(request, event_id)
-    context["can_edit"] = context["can_delete"] or not ute["is_group"]
+    context["can_edit"] = context["can_delete"] or (
+        context["can_register"] and not ute["is_group"]
+    )
     return render_page(request, _DETAIL_PAGE, context)
 
 
@@ -337,7 +340,7 @@ def _query_context(request: Request) -> dict:
         "query_type": "ute",
         "return_route": "query_ute",
         "notice": request.session.pop("notice", None),
-        **work_event_context(work_event_data(request), request.session.get("event_id")),
+        **query_event_context(request),
     }
 
 

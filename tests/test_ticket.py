@@ -401,6 +401,30 @@ def test_detail_offers_actions_of_the_status(
     assert offered == expected
 
 
+def test_outsider_reads_but_does_not_treat(login, sign_in, stored: list[dict]) -> None:
+    """Quem não é da equipe acompanha os tickets, sem abrir, editar ou relatar."""
+    stored[:] = [ticket_row(1)]
+    login()
+    events = [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}]
+    outsider = sign_in("fiscal", {}, events, FISCAL_ID)
+    outsider.post("/contexto", data={"event_id": 5}, follow_redirects=False)
+
+    listing = HtmlPage(outsider.get("/tickets").text)
+    assert "/tickets/1" in listing.links and "/tickets/novo" not in listing.links
+    page = HtmlPage(outsider.get("/tickets/1?edit=1").text)
+    assert "Histórico" in page.text and "Tratamento" not in page.text
+    assert "Editar ticket" not in page.link_targets
+    assert "priority_code" not in page.fields
+
+
+def test_detail_links_to_the_records(login, stored: list[dict]) -> None:
+    """Do ticket se chega à emissão e ao incidente vinculados."""
+    stored[0]["INCIDENTES"] = [3]
+    page = HtmlPage(login().get("/tickets/1").text)
+
+    assert {"/consulta/emissao-suspeita/7", "/consulta/incidente/3"} <= page.links
+
+
 def test_detail_shows_return_reason_and_history(login, stored: list[dict]) -> None:
     """O fiscal lê o motivo da devolução e as mudanças por extenso."""
     stored[0].update(

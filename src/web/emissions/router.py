@@ -38,7 +38,11 @@ from src.web.emissions.emission_form import (
     emission_query_items,
 )
 from src.web.layout.rendering import render_page
-from src.web.layout.work_event import work_event_context, work_event_data
+from src.web.layout.work_event import (
+    query_event_context,
+    work_event_context,
+    work_event_data,
+)
 from src.web.utes.ute_views import ute_comparison
 
 logger = logging.getLogger(__name__)
@@ -244,8 +248,7 @@ def show_emission_query(request: Request) -> HTMLResponse:
         HTMLResponse: Lista de emissões ou escolha do evento.
     """
     notice = request.session.pop("notice", None)
-    events = work_event_data(request)
-    work_event = work_event_context(events, request.session.get("event_id"))
+    work_event = query_event_context(request)
     context = _emission_query_context(work_event, notice)
     if context["work_event"]:
         event_id = context["work_event"]["ID_EVENTO"]
@@ -275,13 +278,13 @@ def show_emission(
 ) -> HTMLResponse:
     """Mostra uma emissão do evento de trabalho, em leitura ou em edição.
 
-    Só emissões do evento de trabalho são abertas; ele já garante que o
-    usuário é da equipe ou usa um modo elevado, e por isso pode editar.
+    Só emissões do evento escolhido são abertas. Qualquer usuário as consulta;
+    a edição exige poder registrar no evento.
 
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
         emission_id (int): ID_EMISSAO_SUSPEITA.
-        edit (bool): Abre o formulário em edição.
+        edit (bool): Abre em edição. É ignorado para quem só consulta.
 
     Returns:
         HTMLResponse: Detalhe da emissão ou escolha do evento.
@@ -290,13 +293,13 @@ def show_emission(
         HTTPException: Com status 404 se a emissão não for do evento de trabalho.
     """
     notice = request.session.pop("notice", None)
-    events = work_event_data(request)
-    work_event = work_event_context(events, request.session.get("event_id"))
+    work_event = query_event_context(request)
     context = _emission_query_context(work_event, notice)
     if not context["work_event"]:
         return render_page(request, "emissions/emission_query.html", context)
     emission = _load_emission(emission_id, context["work_event"]["ID_EVENTO"])
     data = emission_form_values(emission)
+    edit = edit and context["can_register"]
     form = emission_form_data(
         emission["ID_EVENTO"],
         chosen_entity_id(data),
@@ -463,8 +466,7 @@ def _load_emission_attachment(
         HTTPException: Com status 403 sem evento de trabalho, 404 se o anexo
             não for uma emissão desse evento e 503 se o banco falhar.
     """
-    events = work_event_data(request)
-    work_event = work_event_context(events, request.session.get("event_id"))
+    work_event = query_event_context(request)
     if not work_event["work_event"]:
         raise HTTPException(403, "Escolha o evento de trabalho para abrir o anexo.")
     try:

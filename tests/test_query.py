@@ -18,8 +18,9 @@ from src.modules.events.action_receipt import ActionReceipt
 from src.modules.events.event_filters import EventFilters
 from src.modules.events.event_handler import EventHandler
 from src.modules.events.event_registration import EventRegistration
-from src.modules.events.models import GLOBAL_ROLES, EventPermissions, EventSummary
+from src.modules.events.models import EventPermissions, EventSummary
 from src.modules.fiscais.fiscal_handler import FiscalHandler
+from src.modules.issues.issue_handler import IssueHandler
 from src.modules.tagging.label_batch_handler import LabelBatchHandler
 from src.utils import efiscaliza_api
 
@@ -208,12 +209,11 @@ def permissions(
     """Monta as permissões de um usuário de teste."""
     role, default_team = PERSONAS[persona]
     team = default_team if team is None else team
-    ids = all_events if role in GLOBAL_ROLES else sorted(team)
     return EventPermissions(
         {"fiscal": "Fiscal", role: role},
         role,
         team,
-        [{"ID_EVENTO": i, "NO_EVENTO": f"Evento <{i}>"} for i in ids],
+        [{"ID_EVENTO": i, "NO_EVENTO": f"Evento <{i}>"} for i in all_events],
     )
 
 
@@ -598,9 +598,10 @@ def test_event_list_and_active_event(login, db) -> None:
         assert snippet in HtmlPage(listing.text).text
 
     client.post("/contexto", data={"event_id": 5})
-    response = client.get("/consulta/evento", follow_redirects=False)
-    assert (response.status_code, response.headers["location"]) == (303, "evento/5")
     assert "Sem dados" in client.get("/consulta/evento/lista").text
+    # O endereço antigo da consulta leva ao Início.
+    response = client.get("/consulta/evento", follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "../")
 
 
 def test_empty_list(login, db) -> None:
@@ -719,14 +720,19 @@ def test_record_page_asks_for_work_event(
     assert "Registrando no evento Evento <5>" in page.text
 
 
-def test_outsider_cannot_choose_work_event(login) -> None:
-    """Quem não integra a equipe consulta o evento, mas não registra nele."""
+def test_outsider_only_consults_the_event(
+    login, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Quem não integra a equipe escolhe o evento, mas só para consultar."""
+    monkeypatch.setattr(IssueHandler, "list_issues", Mock(side_effect=OperationalError))
     client = login("outsider")
+    assert "você não integra nenhuma" in client.get("/cadastro/incidente").text
 
-    assert (
-        "você não integra a equipe de nenhum" in client.get("/cadastro/incidente").text
-    )
-    assert client.post("/contexto", data={"event_id": 5}).status_code == 403
+    assert client.post("/contexto", data={"event_id": 5}).status_code == 200
+    page = HtmlPage(client.get("/cadastro/incidente").text)
+    assert "Só a equipe do evento Evento <5> registra nele" in page.text
+    assert "Tipos de cadastro" not in page.menus and "notes" not in page.fields
+    assert "só pode consultar" in client.get("/consulta/incidente").text
 
 
 @pytest.mark.parametrize(
@@ -769,41 +775,29 @@ def test_work_event_blocks_new_event(login) -> None:
     assert "O que você quer cadastrar?" in client.get("/cadastro/evento").text
 
 
-def test_query_home_opens_work_event(login) -> None:
-    """A consulta abre direto o evento de trabalho; sem ele, mostra o menu."""
-    client = login("team")
-    assert client.get("/consulta", follow_redirects=False).status_code == 200
-
-    client.post("/contexto", data={"event_id": 5})
-    response = client.get("/consulta", follow_redirects=False)
-    assert (response.status_code, response.headers["location"]) == (
-        303,
-        "consulta/evento/5",
-    )
-    assert client.get("/consulta/incidente", follow_redirects=False).status_code == 200
-
-
 @pytest.mark.parametrize(
-    ("event_id", "location"),
+    ("event_id", "next_route"),
     [
-        ("6", "http://testserver/consulta/evento/6"),
-        ("", "http://testserver/consulta/evento"),
+        ("6", "query_event_detail"),
+        ("", "query_event_detail"),
+        ("6", "query_event_list"),
+        ("6", "query_event_group"),
     ],
 )
-def test_switching_event_in_query_stays_in_query(
-    login, db, event_id: str, location: str
+def test_choosing_event_in_event_pages_opens_home(
+    login, db, event_id: str, next_route: str
 ) -> None:
-    """Trocar o evento na consulta abre o novo evento; limpar volta à lista."""
+    """Escolher ou limpar o evento nas páginas de eventos leva ao Início."""
     db.events[6] = {**db.events[5], "ID_EVENTO": 6, "NO_EVENTO": "Outro"}
     client = login("team", team={5: False, 6: False})
 
     response = client.post(
         "/contexto",
-        data={"event_id": event_id, "next_route": "query_event_detail"},
+        data={"event_id": event_id, "next_route": next_route},
         follow_redirects=False,
     )
 
-    assert response.headers["location"] == location
+    assert response.headers["location"] == "http://testserver/"
 
 
 def test_edit_actions_match_registration(login) -> None:
@@ -844,6 +838,7 @@ def three_events(db) -> None:
 
 LIST_URL = "/consulta/evento/lista"
 EVENT_LINK = re.compile(r"/consulta/evento/\d+")
+EVENT_CHOICE = re.compile(r'form="escolher-evento" name="event_id" value="(\d+)"')
 
 
 def removable_filters(page: HtmlPage) -> dict[str, str]:
@@ -857,9 +852,11 @@ def removable_filters(page: HtmlPage) -> dict[str, str]:
 
 
 def listed(page: str) -> set[int]:
-    """Eventos com cartão na lista, pelo link de cada um."""
-    paths = HtmlPage(page).links
-    return {int(path.rsplit("/", 1)[1]) for path in paths if EVENT_LINK.fullmatch(path)}
+    """Eventos com cartão na lista: os ativos são botões e os desativados, links."""
+    paths = [path for path in HtmlPage(page).links if EVENT_LINK.fullmatch(path)]
+    return {int(path.rsplit("/", 1)[1]) for path in paths} | {
+        int(event_id) for event_id in EVENT_CHOICE.findall(page)
+    }
 
 
 def test_card_shows_coordinator(login, three_events) -> None:

@@ -1,0 +1,161 @@
+{# Consulta de uma etiqueta vista em campo: diz de qual equipamento ela é. #}
+{# Recebe work_event, number e acronym (o que foi buscado), label_models, label_acronyms e, com #}
+{# uma busca, error ou matches (label_query.py) e searched_label; form_unavailable se o banco falhar. #}
+{% extends "layout/query_layout.html" %}
+{% from "events/label_svg.html" import label_svg %}
+
+{% block styles %}
+{{ super() }}
+<link rel="stylesheet" href="{{ url_for('tagging_static', path='css/label-query-2.css') }}">
+{% endblock %}
+
+{% macro number_with_prefix(match) %}{{ match.batch.acronym ~ " " if match.batch.acronym else "" }}{{ match.number }}{% endmacro %}
+
+{# Resposta da busca, para ler antes de conferir o equipamento. #}
+{% macro verdict(match) %}
+{% if match.batch.permission_code == "NAO_PERMITIDO" %}
+<div class="etiqueta-resposta etiqueta-erro">
+    <h3>{{ "Equipamento não permitido" if match.equipment else "Etiqueta de uso não permitido" }}</h3>
+    <p>{{ "Esta etiqueta marca um equipamento que não pode ser usado no evento." if match.equipment
+          else "A etiqueta marca equipamento que não pode ser usado, mas nenhum teste a registrou." }}</p>
+</div>
+{% elif match.status == "registrada" %}
+<div class="etiqueta-resposta etiqueta-certa">
+    <h3>Etiqueta registrada</h3>
+    <p>Confira se o equipamento à sua frente é o descrito abaixo. Se for outro, a etiqueta está no lugar errado.</p>
+</div>
+{% elif match.status == "outro_evento" %}
+<div class="etiqueta-resposta etiqueta-atencao">
+    <h3>Registrada em outro evento</h3>
+    <p>O teste foi feito em {{ match.equipment.event_name or "um evento desativado" }}. A etiqueta vale em todo o grupo; confira se o equipamento é o descrito abaixo.</p>
+</div>
+{% else %}
+<div class="etiqueta-resposta etiqueta-atencao">
+    <h3>Sem teste registrado</h3>
+    <p>A etiqueta existe e vale neste evento, mas nenhum teste a registrou. Verifique com a equipe se o equipamento foi testado.</p>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro equipment_data(equipment) %}
+<h4 class="etiqueta-equipamento">{{ equipment.type }}</h4>
+<dl class="etiqueta-dados">
+    <div><dt>Entidade</dt><dd>{{ equipment.entity or "Não informada" }}</dd></div>
+    <div><dt>Local</dt><dd>{{ equipment.location }}</dd></div>
+    <div><dt>Homologação</dt><dd>{{ equipment.approval_number or ("Homologado" if equipment.is_approved else "Não homologado") }}</dd></div>
+    {% if equipment.quantity > 1 %}
+    <div><dt>Etiquetas do mesmo teste</dt><dd>{{ equipment.quantity }} equipamentos: {{ equipment.labels | join(", ") }}</dd></div>
+    {% endif %}
+    {% if equipment.notes %}
+    <div class="etiqueta-dado-largo"><dt>Observações</dt><dd class="etiqueta-texto">{{ equipment.notes }}</dd></div>
+    {% endif %}
+    <div><dt>Testado em</dt><dd>{{ equipment.created_at.strftime("%d/%m/%Y às %H:%M") }}</dd></div>
+    <div><dt>Por</dt><dd>{{ equipment.fiscais | join(", ") or "Não informado" }}</dd></div>
+</dl>
+{% if equipment.photos %}
+<ul class="etiqueta-fotos" aria-label="Fotos do teste">
+    {% for photo in equipment.photos %}
+    <li><a href="{{ url_for('query_tagging_attachment', test_id=equipment.test_id, attachment_id=photo.id) }}" target="_blank" rel="noopener">
+        <img src="{{ url_for('query_tagging_attachment_thumbnail', test_id=equipment.test_id, attachment_id=photo.id) }}"
+             alt="{{ photo.name }}" loading="lazy" width="96" height="96"></a></li>
+    {% endfor %}
+</ul>
+{% endif %}
+{% if equipment.event_id == work_event.ID_EVENTO %}
+<div class="acoes"><a class="btn btn-secondary" href="{{ url_for('query_tagging_detail', test_id=equipment.test_id) }}">Ver o teste completo</a></div>
+{% elif equipment.event_name %}
+{# O detalhe só abre no evento dele: o botão troca o evento escolhido e segue para o teste. #}
+<form method="post" action="{{ url_for('select_context') }}" class="acoes">
+    <input type="hidden" name="event_id" value="{{ equipment.event_id }}">
+    <input type="hidden" name="test_id" value="{{ equipment.test_id }}">
+    <button type="submit" class="btn btn-secondary">Ver o teste em {{ equipment.event_name }}</button>
+</form>
+{% endif %}
+{% endmacro %}
+
+{% block query_content %}
+{% set needs_work_event = true %}
+{% include "layout/work_event_picker.html" %}
+
+{% if work_event and form_unavailable %}
+<p class="form-erro" role="alert">Não foi possível consultar as etiquetas. Tente novamente.</p>
+{% elif work_event and not label_models %}
+<p>Este evento não tem etiquetas cadastradas.</p>
+{% elif work_event %}
+<div class="etiqueta-pagina">
+<section class="wf-panel etiqueta-busca" aria-labelledby="busca-etiqueta-titulo">
+    <h2 id="busca-etiqueta-titulo" class="consulta-titulo">De qual equipamento é esta etiqueta?</h2>
+    {# No celular, a resposta fica abaixo da busca: #resultado rola a página até ela. #}
+    <form method="get" action="{{ url_for('query_label') }}#resultado">
+        <div class="form-field">
+            <label for="numero-etiqueta">Número da etiqueta</label>
+            <input id="numero-etiqueta" name="number" class="form-control" type="text" inputmode="numeric" maxlength="60"
+                   required autocomplete="off" placeholder="00123" value="{{ number }}"{% if not number %} autofocus{% endif %}>
+        </div>
+        {% if label_acronyms %}
+        <div class="form-field">
+            <label for="prefixo-etiqueta">Prefixo</label>
+            <div class="select-shell">
+                <select id="prefixo-etiqueta" name="acronym" class="form-control">
+                    <option value="">Qualquer um</option>
+                    {% for item in label_acronyms %}
+                    <option value="{{ item }}"{% if item == acronym %} selected{% endif %}>{{ item }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        {% endif %}
+        <div class="acoes"><button type="submit" class="btn btn-primary">Consultar</button></div>
+    </form>
+    {% if error %}<p class="form-erro" role="alert">{{ error }}</p>{% endif %}
+</section>
+
+{% if matches is defined %}
+<div id="resultado" role="status" class="etiqueta-resultados">
+    {% if not matches %}
+    <section class="wf-panel etiqueta-resultado">
+        <div class="etiqueta-resposta etiqueta-erro">
+            <h3>Etiqueta não encontrada</h3>
+            <p>A etiqueta {{ searched_label }} não vale neste evento: está fora das faixas dele. Confira o número{{ " e o prefixo" if label_acronyms else "" }}.</p>
+        </div>
+    </section>
+    {% endif %}
+    {% for match in matches %}
+    {% set batch = match.batch %}
+    <section class="wf-panel etiqueta-resultado">
+        <div class="etiqueta-topo">
+            {{ label_svg(batch.acronym, batch.color_code, match.number, batch.permission_code == "NAO_PERMITIDO", batch.art,
+                         url_for("label_art_image", art_id=batch.art.id) if batch.art else "") }}
+            <h2>{{ number_with_prefix(match) }}</h2>
+        </div>
+        {{ verdict(match) }}
+        {% if match.equipment %}{{ equipment_data(match.equipment) }}{% endif %}
+    </section>
+    {% endfor %}
+</div>
+{% endif %}
+
+<section class="wf-panel etiqueta-faixas" aria-labelledby="faixas-etiqueta-titulo">
+    <h2 id="faixas-etiqueta-titulo" class="consulta-titulo">Etiquetas deste evento</h2>
+    <ul>
+        {% for model in label_models %}
+        {% set batch = model[0] %}
+        <li>
+            {{ label_svg(batch.acronym, batch.color_code, "%05d" | format(batch.initial_number), batch.permission_code == "NAO_PERMITIDO", batch.art,
+                         url_for("label_art_image", art_id=batch.art.id) if batch.art else "") }}
+            <div>
+                <strong>{{ batch.acronym or "Sem prefixo" }}</strong>
+                {% for item in model %}<span>{{ item.range_text }}</span>{% endfor %}
+                <small>
+                    {%- if batch.permission_code == "NAO_PERMITIDO" %}Uso não permitido
+                    {%- elif batch.event_id %}Só neste evento
+                    {%- else %}Vale em todo o grupo{% endif -%}
+                </small>
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+</div>
+{% endif %}
+{% endblock %}

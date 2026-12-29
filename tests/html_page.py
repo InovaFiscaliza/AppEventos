@@ -56,9 +56,8 @@ class HtmlPage(HTMLParser):
             cada elemento com atributos ``data-*``, na ordem da página, com
             esses atributos, ``name`` e ``value`` se houver e, em ``text``, o
             texto dentro dele, mesmo oculto.
-        menus (dict[str, dict[str, str | None]]): Opções de cada ``<nav>`` com
-            ``aria-label``, na ordem da página: rótulo e caminho do link, ou
-            None quando a opção está bloqueada.
+        menus (dict[str, dict[str, str]]): Opções de cada ``<nav>`` com
+            ``aria-label``, na ordem da página: rótulo e caminho do link.
         current (dict[str, str]): Rótulo da opção marcada como página atual
             em cada menu.
     """
@@ -83,7 +82,7 @@ class HtmlPage(HTMLParser):
         self.data: list[dict[str, str]] = []
         # Elementos com data-* ainda abertos: (profundidade, registro, palavras).
         self._data_open: list[tuple[int, dict[str, str], list[str]]] = []
-        self.menus: dict[str, dict[str, str | None]] = {}
+        self.menus: dict[str, dict[str, str]] = {}
         self.current: dict[str, str] = {}
         self._within = within
         # Profundidade do elemento lido com `within`; None fora dele.
@@ -171,10 +170,9 @@ class HtmlPage(HTMLParser):
         if tag == "nav" and attributes.get("aria-label"):
             self._menu = attributes["aria-label"]
             self.menus[self._menu] = {}
-        blocked = "modulo-opcao-bloqueada" in (attributes.get("class") or "")
-        if self._menu and not self._option and ((tag == "a" and path) or blocked):
+        if self._menu and not self._option and tag == "a" and path:
             is_current = attributes.get("aria-current") == "page"
-            self._option = (depth, (None if blocked else path, is_current), [])
+            self._option = (depth, (path, is_current), [])
 
     def handle_endtag(self, tag: str) -> None:
         if tag not in (name for name, _ in self._open):

@@ -16,7 +16,7 @@ from src.web.common.record_form import (
     entity_json,
     responsible_json,
 )
-from src.web.utes.ute_views import ute_options
+from src.web.utes.ute_views import ute_frequencies, ute_options
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,8 @@ def tagging_form_context(
             formato de responsible_json), `ute_options` (de ute_options),
             `label_ranges` (de label_ranges),
             `permission_batches` (de permission_batches) e `event_emissions`
-            (de event_emissions), `attachment_rules` (de attachment_rules);
+            (de event_emissions), `event_authorizations` (de ute_frequencies),
+            `attachment_rules` (de attachment_rules);
             só `form_unavailable` se o banco tiver falhado.
     """
     if form is None:
@@ -107,6 +108,7 @@ def tagging_form_context(
         "label_ranges": label_ranges(data.label_codes),
         "permission_batches": permission_batches(form["label_batches"]),
         "event_emissions": event_emissions(form["event_frequencies"]),
+        "event_authorizations": ute_frequencies(form["options"]["utes"]),
         "attachment_rules": attachment_rules(),
     }
 
@@ -187,6 +189,22 @@ def label_ranges(labels: list[str]) -> list[list[str]]:
     return ranges + [[label] for label in labels if not label.isdigit()]
 
 
+def tagging_observation(test: DbRow) -> dict:
+    """Manipulação: lê TX_OBSERVACAO, um objeto JSON com as chaves preenchidas.
+
+    Args:
+        test (DbRow): Linha de TB_TESTE_ETIQUETAGEM.
+
+    Returns:
+        dict: Chaves de TaggingTest.observation; um teste antigo pode ter só uma
+            string, que vira `textObservacao`.
+    """
+    observation = test["TX_OBSERVACAO"] or {}
+    if isinstance(observation, str):
+        return {"textObservacao": observation}
+    return observation
+
+
 def tagging_form_values(test: DbRow) -> TaggingFormData:
     """Converte o teste gravado nos valores do formulário.
 
@@ -199,10 +217,7 @@ def tagging_form_values(test: DbRow) -> TaggingFormData:
             de tagging_form_data, cada um com seus inputs responsible_*.
     """
     frequencies = test["FREQUENCIAS"]
-    # TX_OBSERVACAO é um objeto JSON; um teste antigo pode ter só uma string.
-    observation = test["TX_OBSERVACAO"] or {}
-    if isinstance(observation, str):
-        observation = {"textObservacao": observation}
+    observation = tagging_observation(test)
     return TaggingFormData(
         location=test["DE_LOCAL"],
         fiscal_ids=[str(fiscal) for fiscal in test["FISCAIS"]],

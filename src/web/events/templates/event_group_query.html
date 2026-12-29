@@ -1,4 +1,6 @@
 {% extends "layout/query_layout.html" %}
+{% set section_title = "Grupos de eventos" %}
+{% from "events/event_group_card.html" import event_group_card with context %}
 
 {# Lista dos grupos de eventos. Variáveis: groups (EventGroup), group_events (eventos #}
 {# ativos de cada grupo, pelo ID) e notice. #}
@@ -16,29 +18,11 @@
     {% if groups %}
     <ul class="consulta-cartoes">
         {% for group in groups %}
-        {% set events = group_events[group.id] %}
-        <li>
-            <a class="wf-panel consulta-cartao" href="{{ url_for('query_event_group_detail', group_id=group.id) }}">
-                <span class="consulta-situacao {{ 'consulta-andamento' if group.has_labeling_test else 'consulta-encerrado' }}">
-                    {{- "Com teste de etiquetagem" if group.has_labeling_test else "Sem teste de etiquetagem" -}}
-                </span>
-                <strong>{{ group.name }}</strong>
-                <span class="consulta-dado consulta-eventos">
-                    {%- if events %}{{ events | length }} {{ "evento" if events | length == 1 else "eventos" }}
-                    {%- else %}Nenhum evento ativo{% endif -%}
-                </span>
-                {% if events %}
-                <ul class="consulta-grupo-eventos">
-                    {% for event in events[:5] %}<li>{{ event.name }}</li>{% endfor %}
-                    {% if events | length > 5 %}<li>e mais {{ events | length - 5 }}</li>{% endif %}
-                </ul>
-                {% endif %}
-            </a>
-        </li>
+        <li>{{ event_group_card(group, group_events[group.id]) }}</li>
         {% endfor %}
     </ul>
     {% else %}
-    <p>Nenhum grupo cadastrado. Os grupos são criados no menu Cadastro, em Evento.</p>
+    <p>Nenhum grupo cadastrado. Administradores e desenvolvedores os cadastram pela página inicial.</p>
     {% endif %}
 </section>
 {% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}

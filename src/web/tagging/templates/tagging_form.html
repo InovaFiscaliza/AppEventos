@@ -139,45 +139,58 @@
                        value="{{ form.equipment_type_other }}"{% if other_type %} required{% endif %}>
             </div>
 
-            <fieldset class="teste-opcoes">
-                <legend>Licença <span class="obrigatorio">*</span></legend>
-                {% for item in options.licenses %}
-                <label class="teste-opcao">
-                    <input type="radio" name="license_code" value="{{ item.CO_LICENCA }}" required
-                           {%- if form.license_code == item.CO_LICENCA %} checked{% endif %}>
-                    {{ item.DE_LICENCA }}
-                </label>
-                {% endfor %}
-            </fieldset>
+            {# Duas colunas independentes: o campo que cada resposta abre (a UTE e o número de #}
+            {# homologação) fica logo abaixo da pergunta dele, também no celular. #}
+            <div class="teste-coluna">
+                <fieldset class="teste-opcoes">
+                    <legend>Licença <span class="obrigatorio">*</span></legend>
+                    {% for item in options.licenses %}
+                    <label class="teste-opcao">
+                        <input type="radio" name="license_code" value="{{ item.CO_LICENCA }}" required
+                               {%- if form.license_code == item.CO_LICENCA %} checked{% endif %}>
+                        {{ item.DE_LICENCA }}
+                    </label>
+                    {% endfor %}
+                </fieldset>
 
-            {# IC_EQUIPAMENTO_HOMOLOGADO: 1 = sim, 0 = não (padrão). #}
-            <fieldset class="teste-opcoes">
-                <legend>Equipamento homologado</legend>
-                <label class="teste-opcao">
-                    <input type="radio" name="is_equipment_approved" value="1"
-                           {%- if form.is_equipment_approved == "1" %} checked{% endif %}>
-                    Sim
-                </label>
-                <label class="teste-opcao">
-                    <input type="radio" name="is_equipment_approved" value="0"
-                           {%- if form.is_equipment_approved != "1" %} checked{% endif %}>
-                    Não
-                </label>
-            </fieldset>
+                {# ID_UTE: só com a licença UTE. Sem o ato cadastrado, o teste é gravado e a UTE #}
+                {# é indicada depois; o JS mostra o campo quando a licença muda. #}
+                <div id="licenca-ute-campo" class="form-field"{% if form.license_code != "UTE" %} hidden{% endif %}>
+                    {% with field_id = "licenca-ute", field_label = "Qual UTE?", empty_text = "Não informada (ato ainda não cadastrado)" %}
+                    {% include "utes/ute_field.html" %}
+                    {% endwith %}
+                </div>
+            </div>
+            <div class="teste-coluna">
+                {# IC_EQUIPAMENTO_HOMOLOGADO: 1 = sim, 0 = não (padrão). #}
+                <fieldset class="teste-opcoes">
+                    <legend>Equipamento homologado</legend>
+                    <label class="teste-opcao">
+                        <input type="radio" name="is_equipment_approved" value="1"
+                               {%- if form.is_equipment_approved == "1" %} checked{% endif %}>
+                        Sim
+                    </label>
+                    <label class="teste-opcao">
+                        <input type="radio" name="is_equipment_approved" value="0"
+                               {%- if form.is_equipment_approved != "1" %} checked{% endif %}>
+                        Não
+                    </label>
+                </fieldset>
 
-            {# ID_UTE: só com a licença UTE. Sem o ato cadastrado, o teste é gravado e a UTE #}
-            {# é indicada depois; o JS mostra o campo quando a licença muda. #}
-            <div id="licenca-ute-campo" class="form-field form-campo-largo"{% if form.license_code != "UTE" %} hidden{% endif %}>
-                {% with field_id = "licenca-ute", empty_text = "Não informada (ato ainda não cadastrado)" %}
-                {% include "utes/ute_field.html" %}
-                {% endwith %}
+                {# Só com "Sim". O número aparece fixo no topo das observações e só é apagado aqui. #}
+                {% set approved = form.is_equipment_approved == "1" %}
+                <div id="homologacao-campo" class="form-field"{% if not approved %} hidden{% endif %}>
+                    <label for="homologacao-numero">Número de homologação <span class="obrigatorio">*</span></label>
+                    <input id="homologacao-numero" name="approval_number" class="form-control" type="text"
+                           maxlength="30" autocomplete="off" placeholder="Ex.: 01234-20-01234"
+                           value="{{ form.approval_number }}"{% if approved %} required{% endif %}>
+                </div>
             </div>
 
-            {# Permissão na coluna da esquerda, lado a lado com o número de homologação. #}
             {# A permissão define em quais lotes do evento as etiquetas são procuradas. #}
             {# data-faixas leva os pares [inicial, final] desses lotes, para o JS mostrar #}
             {# a faixa aceita e conferir antes de enviar. Sem lote, a opção fica desabilitada. #}
-            <fieldset class="teste-opcoes">
+            <fieldset class="teste-opcoes form-campo-largo">
                 <legend>Permissão <span class="obrigatorio">*</span></legend>
                 {% for item in options.permissions %}
                 {% set ranges = permission_batches.get(item.CO_PERMISSAO, []) %}
@@ -191,16 +204,6 @@
                 {% endfor %}
                 <p id="etiqueta-faixa" class="equipe-status teste-faixa" aria-live="polite"></p>
             </fieldset>
-
-            {# Só com "Sim": na coluna da direita, ao lado da permissão e sob "Equipamento #}
-            {# homologado". O número aparece fixo no topo das observações e só é apagado aqui. #}
-            {% set approved = form.is_equipment_approved == "1" %}
-            <div id="homologacao-campo" class="form-field teste-coluna-direita"{% if not approved %} hidden{% endif %}>
-                <label for="homologacao-numero">Número de homologação <span class="obrigatorio">*</span></label>
-                <input id="homologacao-numero" name="approval_number" class="form-control" type="text"
-                       maxlength="30" autocomplete="off" placeholder="Ex.: 01234-20-01234"
-                       value="{{ form.approval_number }}"{% if approved %} required{% endif %}>
-            </div>
 
             {# Etiquetas por faixa: a primeira e quantas seguem dela (ex.: 00001 + 10 e 00031 + 10). #}
             {# O total precisa bater com a quantidade de equipamentos; o servidor confere cada #}
@@ -298,7 +301,10 @@
         {# data-emissoes-evento: emissões dos outros testes do evento. O JS preenche a faixa #}
         {# ocupada de cada linha (frequência ± metade da largura) e avisa das sobreposições, #}
         {# com as outras linhas e com esses testes; o aviso não impede o cadastro. #}
-        <table class="teste-emissoes" data-emissoes-evento='{{ event_emissions | default([], true) | tojson }}'>
+        {# data-utes-evento: frequências autorizadas pelas UTEs do evento e do grupo, para o #}
+        {# mesmo aviso, com a empresa e a faixa. #}
+        <table class="teste-emissoes" data-emissoes-evento='{{ event_emissions | default([], true) | tojson }}'
+               data-utes-evento='{{ event_authorizations | default([], true) | tojson }}'>
             <thead>
                 <tr>
                     <th scope="col">Frequência (MHz)</th>
@@ -421,5 +427,5 @@
     {% endif %}
 </form>
 {# O comum (fiscais, entidade, responsáveis, emissões e anexos) antes do próprio do teste. #}
-<script src="{{ url_for('common_static', path='js/record-form-4.js') }}" defer></script>
+<script src="{{ url_for('common_static', path='js/record-form-6.js') }}" defer></script>
 <script src="{{ url_for('tagging_static', path='js/tagging-form-16.js') }}" defer></script>

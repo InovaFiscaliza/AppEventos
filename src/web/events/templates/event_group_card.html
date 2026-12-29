@@ -1,0 +1,20 @@
+{# Cartão de um grupo de eventos, na página inicial e na lista de grupos; abre a página dele. #}
+{# group: EventGroup; events: eventos ativos dele (EventSummary). #}
+{% macro event_group_card(group, events) %}
+<a class="wf-panel consulta-cartao" href="{{ url_for('query_event_group_detail', group_id=group.id) }}">
+    <span class="consulta-situacao {{ 'consulta-andamento' if group.has_labeling_test else 'consulta-encerrado' }}">
+        {{- "Com teste de etiquetagem" if group.has_labeling_test else "Sem teste de etiquetagem" -}}
+    </span>
+    <strong>{{ group.name }}</strong>
+    <span class="consulta-dado consulta-eventos">
+        {%- if events %}{{ events | length }} {{ "evento" if events | length == 1 else "eventos" }}
+        {%- else %}Nenhum evento ativo{% endif -%}
+    </span>
+    {% if events %}
+    <ul class="consulta-grupo-eventos">
+        {% for event in events[:5] %}<li>{{ event.name }}</li>{% endfor %}
+        {% if events | length > 5 %}<li>e mais {{ events | length - 5 }}</li>{% endif %}
+    </ul>
+    {% endif %}
+</a>
+{% endmacro %}

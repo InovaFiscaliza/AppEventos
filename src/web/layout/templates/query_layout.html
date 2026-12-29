@@ -1,19 +1,26 @@
 {% extends "layout/base.html" %}
 
+{# Consulta dos registros do evento escolhido. As páginas de eventos e de grupos também a #}
+{# estendem, com query_type "evento": são parte do Início e ficam sem o menu de tipos. #}
+{# section_title: nome da seção nessas páginas ("Eventos", se não vier); has_own_title: a página #}
+{# já traz o <h1>. #}
+{% set is_event_page = query_type == "evento" %}
+
 {% set query_types = {
-    "evento": ("Evento", "query_event"),
     "teste-e-etiquetagem": ("Teste e etiquetagem", "query_tagging"),
+    "etiqueta": ("Etiqueta", "query_label"),
     "emissao-suspeita": ("Emissão suspeita", "query_suspicious_emission"),
     "incidente": ("Incidente", "query_issue"),
     "ute": ("UTE", "query_ute"),
 } %}
 
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-7.css') }}">
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-11.css') }}">
 <link rel="stylesheet" href="{{ url_for('layout_static', path='css/query.css') }}?v=19">
 {% endblock %}
 
-{% block title %}{% if query_type %}{{ query_types[query_type][0] }} - {% endif %}Consulta - AppEventos{% endblock %}
+{% set type_label = (section_title or "Eventos") if is_event_page else query_types[query_type][0] if query_type else "" %}
+{% block title %}{% if is_event_page %}{{ type_label }}{% else %}{% if query_type %}{{ type_label }} - {% endif %}Consulta{% endif %} - AppEventos{% endblock %}
 
 {% block content %}
 <div class="modulo">
@@ -22,42 +29,37 @@
             <span class="icone icone-inicio" aria-hidden="true"></span>
         </a>
         <span class="modulo-caminho-separador" aria-hidden="true">›</span>
-        {% if query_type %}
+        {% if is_event_page %}
+        <span aria-current="page">{{ type_label }}</span>
+        {% elif query_type %}
         <a href="{{ url_for('query') }}">Consulta</a>
         <span class="modulo-caminho-separador" aria-hidden="true">›</span>
-        <span aria-current="page">{{ query_types[query_type][0] }}</span>
+        <span aria-current="page">{{ type_label }}</span>
         {% else %}
         <span aria-current="page">Consulta</span>
         {% endif %}
     </nav>
 
+    {# Todos os tipos são de um evento: sem um escolhido, a página só pede a escolha. #}
+    {% if active_event and not is_event_page %}
     <section class="modulo-tipos wf-panel" aria-labelledby="modulo-tipos-titulo">
         <h1 id="modulo-tipos-titulo" class="wf-panel-title">Selecione o tipo de consulta</h1>
         <nav class="modulo-opcoes" aria-label="Tipos de consulta">
-            {% set has_event = active_event_id is defined and active_event_id is not none %}
             {% for key, (label, route) in query_types.items() %}
-            {# Os registros de um evento só são consultados com um evento selecionado no topo. #}
-            {% if key != "evento" and not has_event %}
-            <span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"
-                  title="Selecione um evento no seletor do topo da página para consultar.">
-                <span class="icone icone-{{ key }}" aria-hidden="true"></span>
-                {{ label }}
-            </span>
-            {% else %}
             <a class="modulo-opcao" href="{{ url_for(route) }}"
                {% if key == query_type %}aria-current="page"{% endif %}>
                 <span class="icone icone-{{ key }}" aria-hidden="true"></span>
                 {{ label }}
             </a>
-            {% endif %}
             {% endfor %}
         </nav>
     </section>
+    {% elif not has_own_title %}
+    <h1 class="sr-only">{{ type_label or "Consulta" }}</h1>
+    {% endif %}
 
     {% block query_content %}
-    {% if query_type %}
-    <p class="modulo-em-preparacao">A consulta deste tipo de registro ainda está em preparação.</p>
-    {% endif %}
+    {% include "layout/work_event_picker.html" %}
     {% endblock %}
 </div>
 {% endblock %}

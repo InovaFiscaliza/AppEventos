@@ -1,7 +1,8 @@
 {# Menu de módulos aberto pelo botão hambúrguer. app.js controla a abertura. #}
 {# Cada módulo define sua variável, vazia na página inicial do módulo. #}
 {% set in_registration = registration_type is defined %}
-{% set in_query = query_type is defined %}
+{# As páginas de eventos e de grupos fazem parte do Início. #}
+{% set in_query = query_type is defined and query_type != "evento" %}
 {% set in_tickets = tickets_page is defined %}
 {% set in_fiscais = fiscais_page is defined %}
 <dialog id="menu-lateral" class="menu-lateral" aria-labelledby="menu-lateral-titulo">
@@ -14,7 +15,9 @@
     </div>
     <nav class="menu-lateral-links" aria-label="Módulos do sistema">
         <a class="icone-inicio" href="{{ url_for('index') }}"{% if not (in_registration or in_query or in_tickets or in_fiscais) %} aria-current="page"{% endif %}>Início</a>
+        {% if offers_registration is not defined or offers_registration %}
         <a class="icone-cadastro" href="{{ url_for('registration') }}"{% if in_registration %} aria-current="page"{% endif %}>Cadastro</a>
+        {% endif %}
         <a class="icone-consulta" href="{{ url_for('index') }}consulta"{% if in_query %} aria-current="page"{% endif %}>Consulta</a>
         <a class="icone-tickets" href="{{ url_for('index') }}tickets"{% if in_tickets %} aria-current="page"{% endif %}>Tickets</a>
         {% if event_permissions is defined and event_permissions.is_elevated %}

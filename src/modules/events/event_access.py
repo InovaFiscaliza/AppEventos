@@ -38,11 +38,8 @@ class EventAccess:
         Raises:
             psycopg.Error: Se a consulta ao banco falhar.
         """
-        global_role = role if role in GLOBAL_ROLES else None
         with closing(EventHandler()) as handler:
-            active_roles, linked, accessible = handler.fetch_access(
-                fiscal_id, global_role
-            )
+            active_roles, linked, events = handler.fetch_access(fiscal_id)
 
         available = {DEFAULT_ROLE} | (active_roles & GLOBAL_ROLES.keys())
         if role not in available:
@@ -55,5 +52,5 @@ class EventAccess:
                 int(event["ID_EVENTO"]): event["IC_COORDENACAO"] == 1
                 for event in linked
             },
-            events=accessible,
+            events=events,
         )

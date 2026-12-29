@@ -18,19 +18,6 @@
     margin: 0;
 }
 
-/* Campo que cresce, com o botão na mesma base. */
-.ute-leitura-linha {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 0.75rem;
-}
-
-.ute-leitura-linha > .form-field {
-    flex: 1 1 16rem;
-    margin: 0;
-}
-
 /* ===== Conferência da leitura ===== */
 
 .ute-conferencia {
@@ -91,26 +78,69 @@
     color: var(--wf-text-muted);
 }
 
-/* Dados à esquerda e frequências à direita; sem espaço, uma coluna. */
+/* Dados da estação em cima e, abaixo, as frequências, na largura toda como as
+   emissões de RF dos outros registros. */
 .ute-estacao-corpo {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-    gap: 1.5rem 2rem;
-    align-items: start;
-    padding: 0.5rem 0.875rem 0.875rem;
+    gap: 1.25rem;
+    padding: 0.25rem 0.875rem 0.875rem;
 }
 
 .ute-estacao-corpo > * {
     min-width: 0;
 }
 
+/* Celular: latitude e longitude lado a lado; os demais ocupam a linha. */
+.ute-estacao-dados {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+.ute-estacao-dados > .form-field {
+    margin: 0;
+}
+
+.ute-estacao-subtitulo {
+    margin: 0 0 0.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--wf-border);
+    color: var(--azul);
+    font-size: 0.875rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
 .ute-frequencia-linha {
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-/* São dois campos, e não três como na emissão: o botão fica abaixo deles. */
-.ute-frequencia-linha > .teste-emissao-botao {
-    grid-column: 1 / -1;
+@media (max-width: 600px) {
+    .ute-estacao-dados > .form-field:nth-child(-n + 2) {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (min-width: 601px) {
+    .ute-frequencia-linha {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    }
+
+    .ute-frequencia-linha > .teste-emissao-botao {
+        grid-column: auto;
+    }
+}
+
+/* Com espaço, número, local, ponto e município cabem numa linha. */
+@media (min-width: 1100px) {
+    .ute-estacao-dados {
+        grid-template-columns: 9.5rem minmax(0, 2fr) repeat(2, minmax(0, 1fr)) minmax(0, 1.75fr);
+    }
+
+    .ute-estacao-dados > .form-field {
+        grid-column: auto;
+    }
 }
 
 /* Sem o bloco de responsáveis ao lado, os campos da entidade usam a largura toda. */

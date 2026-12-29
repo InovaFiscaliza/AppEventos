@@ -41,9 +41,14 @@ ELEVATED_ONLY = [
 ]
 # Rotas também liberadas ao coordenador do evento 5.
 EDITORS_ONLY = [("POST", "/consulta/evento/5")]
-# Rotas que gravam no evento de trabalho: sem um escolhido, ninguém registra.
+# Rotas que gravam no evento escolhido: exigem um, e a equipe dele.
 WORK_EVENT_ONLY = [
+    ("POST", "/cadastro/teste-e-etiquetagem"),
+    ("POST", "/consulta/teste-e-etiquetagem/7"),
+    ("POST", "/cadastro/emissao-suspeita"),
+    ("POST", "/consulta/emissao-suspeita/7"),
     ("POST", "/cadastro/incidente"),
+    ("POST", "/consulta/incidente/7"),
     ("POST", "/cadastro/ute"),
     ("POST", "/cadastro/ute/leitura"),
     ("POST", "/consulta/ute/9"),
@@ -57,7 +62,6 @@ WORK_EVENT_ONLY = [
 ]
 # Rotas de leitura, abertas a qualquer usuário identificado.
 READ_ONLY = [
-    ("GET", "/consulta/evento"),
     ("GET", "/consulta/evento/5"),
     ("GET", "/consulta/grupo-de-eventos/3"),
 ]
@@ -131,6 +135,21 @@ def test_record_needs_work_event(
     response = request(fiscal(sign_in, persona), event, method, path)
 
     assert response.status_code == 403
+
+
+@pytest.mark.parametrize("persona", ["outsider", "other_coordinator"])
+@pytest.mark.parametrize(
+    ("method", "path"), [*WORK_EVENT_ONLY, ("GET", "/tickets/novo")]
+)
+def test_choosing_event_does_not_allow_recording(
+    sign_in, event: dict, persona: str, method: str, path: str
+) -> None:
+    """Quem não é da equipe escolhe o evento para consultar, mas não grava nele."""
+    client = sign_in("fiscal", FISCAIS[persona], [event])
+    chosen = client.post("/contexto", data={"event_id": 5}, follow_redirects=False)
+    assert chosen.status_code == 303
+
+    assert request(client, event, method, path).status_code == 403
 
 
 @pytest.mark.parametrize("action", ["encerrar", "devolver"])

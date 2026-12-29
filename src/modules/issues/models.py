@@ -44,6 +44,8 @@ class IssueFormData(EntityFormData):
         frequencies_mhz (list[str]): Frequências em MHz.
         bandwidths_khz (list[str]): Larguras de banda em kHz, como digitadas.
         application_type_ids (list[str]): Tipos de aplicação (ID_TIPO_APLICACAO).
+        removed_attachment_ids (list[str]): Anexos gravados marcados para
+            exclusão; só na edição.
 
     Returns:
         IssueFormData: Valores ainda sujeitos às regras de validação.
@@ -61,6 +63,7 @@ class IssueFormData(EntityFormData):
     frequencies_mhz: list[str] = Field(default_factory=list)
     bandwidths_khz: list[str] = Field(default_factory=list)
     application_type_ids: list[str] = Field(default_factory=list)
+    removed_attachment_ids: list[str] = Field(default_factory=list)
 
 
 class IssueError(RegistrationError):
@@ -149,6 +152,7 @@ class Issue:
         frequencies (tuple[EmittedFrequency, ...]): Linhas de TB_FREQ_EMITIDA.
         fiscais (tuple[IssueFiscal, ...]): Linhas de TB_INCIDENTE_FISCAL.
         attachments (tuple[IssueAttachment, ...]): Anexos novos, já em disco.
+        id (int | None): ID_INCIDENTE na edição; None na inclusão.
 
     Returns:
         Issue: Incidente validado, pronto para o IssueHandler.
@@ -170,6 +174,7 @@ class Issue:
     frequencies: tuple[EmittedFrequency, ...] = ()
     fiscais: tuple[IssueFiscal, ...] = ()
     attachments: tuple[IssueAttachment, ...] = ()
+    id: int | None = None
 
     def columns(self, entity_id: int | None) -> dict[str, object]:
         """Monta as colunas editáveis de TB_INCIDENTE.

@@ -1,24 +1,28 @@
 """Testes dos menus: opções de cada módulo e página destacada."""
 
+from unittest.mock import Mock
+
 import pytest
 from fastapi.testclient import TestClient
 from html_page import HtmlPage
+from psycopg import OperationalError
 
 from src.modules.fiscais.fiscal_directory import FiscalDirectory
 from src.modules.fiscais.fiscal_handler import FiscalHandler
+from src.modules.issues.issue_handler import IssueHandler
 
 EVENTS = [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}]
 # Opções dos módulos, na ordem do menu.
 REGISTRATION = {
-    "Evento": "/cadastro/evento",
     "Teste e etiquetagem": "/cadastro/teste-e-etiquetagem",
     "Emissão suspeita": "/cadastro/emissao-suspeita",
     "Incidente": "/cadastro/incidente",
     "UTE": "/cadastro/ute",
 }
 QUERY = {
-    "Evento": "/consulta/evento",
+    # O evento não é um tipo de consulta: ele é mostrado no Início.
     "Teste e etiquetagem": "/consulta/teste-e-etiquetagem",
+    "Etiqueta": "/consulta/etiqueta",
     "Emissão suspeita": "/consulta/emissao-suspeita",
     "Incidente": "/consulta/incidente",
     "UTE": "/consulta/ute",
@@ -40,67 +44,70 @@ def client_of(sign_in, role: str, has_work_event: bool) -> TestClient:
     return client
 
 
-def available(options: dict[str, str], *labels: str) -> dict[str, str | None]:
-    """Opções do menu com só as pedidas liberadas, na ordem original."""
-    return {label: path if label in labels else None for label, path in options.items()}
+@pytest.mark.parametrize("role", ["admin", "fiscal"])
+def test_registration_menu(sign_in, role: str) -> None:
+    """O Cadastro mostra os registros do evento; sem um, pede a escolha dele."""
+    page = HtmlPage(client_of(sign_in, role, True).get("/cadastro").text)
+    assert page.menus["Tipos de cadastro"] == REGISTRATION
+
+    page = HtmlPage(client_of(sign_in, role, False).get("/cadastro").text)
+    assert "Tipos de cadastro" not in page.menus
+    assert "Em qual evento você vai registrar?" in page.text
+
+
+@pytest.mark.parametrize("team", [{5: False}, {}], ids=["team", "outsider"])
+def test_query_menu(sign_in, monkeypatch: pytest.MonkeyPatch, team: dict) -> None:
+    """A Consulta traz os registros do evento escolhido; sem um, pede a escolha."""
+    monkeypatch.setattr(IssueHandler, "list_issues", Mock(side_effect=OperationalError))
+    client = sign_in("fiscal", team, EVENTS)
+    for path in ("/consulta", "/consulta/incidente"):
+        page = HtmlPage(client.get(path).text)
+        assert "Tipos de consulta" not in page.menus
+        assert "Qual evento você quer consultar?" in page.text
+
+    client.post("/contexto", data={"event_id": 5})
+    for path in ("/consulta", "/consulta/incidente"):
+        page = HtmlPage(client.get(path).text)
+        assert page.menus["Tipos de consulta"] == QUERY
 
 
 @pytest.mark.parametrize(
-    ("role", "has_work_event", "expected"),
+    ("role", "team", "chooses", "is_offered"),
     [
-        # Novo evento: só no modo elevado e com o seletor vazio.
-        ("admin", False, available(REGISTRATION, "Evento")),
-        ("fiscal", False, available(REGISTRATION)),
-        # Registros: só com evento de trabalho.
-        ("admin", True, available(REGISTRATION, *list(REGISTRATION)[1:])),
-        ("fiscal", True, available(REGISTRATION, *list(REGISTRATION)[1:])),
+        ("fiscal", {5: False}, True, True),
+        ("fiscal", {5: False}, False, True),
+        ("fiscal", {}, False, False),
+        ("fiscal", {6: True}, True, False),
+        ("admin", {}, True, True),
     ],
 )
-def test_registration_menu(
-    sign_in, role: str, has_work_event: bool, expected: dict
+def test_registration_link_only_for_the_team(
+    sign_in, role: str, team: dict, chooses: bool, is_offered: bool
 ) -> None:
-    """O Cadastro libera cada opção conforme o modo e o evento de trabalho."""
-    page = HtmlPage(client_of(sign_in, role, has_work_event).get("/cadastro").text)
+    """No evento de outra equipe, o menu não oferece o Cadastro."""
+    client = sign_in(role, team, [*EVENTS, {"ID_EVENTO": 6, "NO_EVENTO": "Outro"}])
+    if chooses:
+        client.post("/contexto", data={"event_id": 5})
+    page = HtmlPage(client.get("/").text)
 
-    assert page.menus["Tipos de cadastro"] == expected
-
-
-@pytest.mark.parametrize(
-    ("has_work_event", "expected"),
-    [(False, available(QUERY, "Evento")), (True, QUERY)],
-)
-def test_query_menu(sign_in, has_work_event: bool, expected: dict) -> None:
-    """Sem evento de trabalho, só a consulta de eventos fica disponível."""
-    client = client_of(sign_in, "fiscal", has_work_event)
-    # Com evento de trabalho, /consulta abre o evento; o menu é o mesmo.
-    page = HtmlPage(client.get("/consulta/incidente").text)
-
-    assert page.menus["Tipos de consulta"] == expected
+    for menu in ("Menu principal", "Módulos do sistema"):
+        assert ("Cadastro" in page.menus[menu]) is is_offered
 
 
-@pytest.mark.parametrize(
-    ("path", "question", "options"),
-    [
-        (
-            "/cadastro/evento",
-            "O que você quer cadastrar?",
-            {"/eventos/novo", "/cadastro/grupo-de-eventos"},
-        ),
-        (
-            "/consulta/evento",
-            "O que você quer consultar?",
-            {"/consulta/evento/lista", "/consulta/grupo-de-eventos"},
-        ),
-    ],
-)
-def test_event_option_asks_event_or_group(
-    sign_in, path: str, question: str, options: set[str]
-) -> None:
-    """Em Cadastro e em Consulta, Evento pergunta se são eventos ou grupos."""
-    page = HtmlPage(sign_in("admin").get(path).text)
+def test_event_option_asks_event_or_group(sign_in) -> None:
+    """O cadastro de evento pergunta se é um evento ou um grupo."""
+    page = HtmlPage(sign_in("admin").get("/cadastro/evento").text)
 
-    assert question in page.text
-    assert options <= page.links
+    assert "O que você quer cadastrar?" in page.text
+    assert {"/eventos/novo", "/cadastro/grupo-de-eventos"} <= page.links
+
+
+@pytest.mark.parametrize("role", ["admin", "fiscal"])
+def test_home_leads_to_search_and_groups(sign_in, role: str) -> None:
+    """A pesquisa de eventos e os grupos ficam no Início, para todos."""
+    page = HtmlPage(sign_in(role, {}, EVENTS).get("/").text)
+
+    assert {"/consulta/evento/lista", "/consulta/grupo-de-eventos"} <= page.links
 
 
 @pytest.mark.parametrize(

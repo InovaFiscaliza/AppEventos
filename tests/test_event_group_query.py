@@ -114,13 +114,14 @@ def test_event_list_filters_by_group(login, typed: str, expected: set[str]) -> N
     assert (f"Grupo: {typed.strip()}" in HtmlPage(html).text) == bool(typed.strip())
 
 
-def test_detail_shows_events_and_batches_read_only(login) -> None:
-    """O fiscal vê o grupo, os eventos (ativos e desativados) e os lotes, sem editar."""
-    page = HtmlPage(login("fiscal").get(f"{URL}/3?edit=1").text)
-    assert "name" in page.disabled_fields
-    assert "Somente leitura" in page.text
-    assert "Copa - Salvador" in page.text and "Eventos desativados" in page.text
-    assert "Copa - Recife" in page.text and "São João" not in page.text
+def test_group_page_shows_events_and_batches(login) -> None:
+    """O fiscal vê a página do grupo, com período, eventos e lotes, sem editar."""
+    html = login("fiscal").get(f"{URL}/3?edit=1").text
+    page = HtmlPage(html)
+    assert "Editar" not in page.link_targets and "name" not in page.fields
+    assert "01/06/2027" in page.text and "01/07/2027" in page.text
+    assert "Copa - Salvador" in page.text and "Eventos desativados (1)" in page.text
+    assert "Copa - Recife" in html and "São João" not in html
     assert "Vale em todo o grupo" in page.text
     assert not [path for path in page.links if path.endswith("/arte")]
 

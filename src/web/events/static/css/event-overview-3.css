@@ -1,0 +1,310 @@
+/* Página de um evento (events/event_overview.html) e de um grupo: capa com o período e blocos
+   com a equipe, o local, as etiquetas e o grupo. */
+
+/* ===== 1. Capa ===== */
+
+.evento-capa {
+    display: grid;
+    gap: 0.75rem;
+    padding: clamp(1.25rem, 4vw, 2rem);
+    border: 1px solid var(--wf-border);
+    border-radius: var(--border-radius-supersoft);
+    background: var(--color-neutral-2);
+    color: var(--texto);
+}
+
+.evento-capa-topo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.evento-papel {
+    font-size: 0.875rem;
+}
+
+.evento-capa h1 {
+    margin: 0;
+    color: var(--color-blue-dark);
+    font-size: clamp(1.625rem, 5vw, 2.25rem);
+    font-weight: 700;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.evento-capa-local {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.evento-capa-local::before {
+    margin-inline-end: 0.5rem;
+    color: var(--wf-accent);
+    font: 1rem/1 FontAwesome;
+    content: "\f041";
+}
+
+.evento-periodo {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.evento-datas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+}
+
+.evento-datas > div:last-child {
+    text-align: right;
+}
+
+.evento-datas span {
+    display: block;
+    font-size: 0.75rem;
+}
+
+.evento-datas p {
+    margin: 0;
+    font-weight: 600;
+}
+
+.evento-periodo progress {
+    width: 100%;
+    height: 0.5rem;
+    border: 0;
+    border-radius: 999px;
+    overflow: hidden;
+    appearance: none;
+    background: var(--color-neutral-4);
+}
+
+.evento-periodo progress::-webkit-progress-bar { background: transparent; }
+.evento-periodo progress::-webkit-progress-value { border-radius: 999px; background: var(--color-primary); }
+.evento-periodo progress::-moz-progress-bar { border-radius: 999px; background: var(--color-primary); }
+
+.evento-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.5rem 0 0;
+}
+
+.evento-acao {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--color-primary);
+    border-radius: var(--border-radius-intermediate);
+    background: var(--wf-surface);
+    font-family: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+/* :link e :visited superam a cor de link do tema. */
+.evento-acao,
+.evento-acao:is(:link, :visited, :hover) {
+    color: var(--color-primary);
+}
+
+.evento-acao:hover {
+    background: #e8f2fb;
+}
+
+.evento-acao:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.evento-acao::before { font: 1rem/1 FontAwesome; }
+.evento-acao-trocar::before { content: "\f0ec"; }
+.evento-acao-editar::before { content: "\f040"; }
+.evento-acao-excluir::before { content: "\f014"; }
+
+/* As cores claras dos selos sumiriam no fundo da capa. */
+.evento-capa .consulta-situacao {
+    background: var(--wf-surface);
+}
+
+/* ===== 2. Blocos ===== */
+
+/* Colunas de texto: os blocos têm alturas diferentes e se encaixam sem buracos. */
+.evento-blocos {
+    columns: 22rem 2;
+    column-gap: 1rem;
+}
+
+.evento-bloco {
+    display: grid;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    padding: 1.25rem;
+    break-inside: avoid;
+}
+
+.evento-bloco p {
+    margin: 0;
+}
+
+.evento-equipe,
+.evento-etiquetas {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.evento-equipe > li {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
+.evento-iniciais {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    background: #e8f2fb;
+    color: #1c4f82;
+    font-size: 0.875rem;
+    font-weight: 700;
+}
+
+.evento-coordenador > .evento-iniciais {
+    background: var(--color-primary);
+    color: #fff;
+}
+
+.evento-bloco small {
+    display: block;
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+}
+
+.evento-mapa {
+    /* Contexto próprio: as camadas do Leaflet não passam por cima do cabeçalho. */
+    isolation: isolate;
+    height: 15rem;
+    border-radius: var(--border-radius-intermediate);
+}
+
+.evento-coordenadas {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    font-size: 0.875rem;
+}
+
+.evento-dados {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+}
+
+.evento-dados dt {
+    color: var(--wf-text-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+
+.evento-dados dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.evento-texto {
+    white-space: pre-line;
+}
+
+.evento-etiquetas > li {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.evento-etiquetas .etiqueta {
+    flex: none;
+    width: 6rem;
+    max-height: 4rem;
+}
+
+.evento-grupo-titulo {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.evento-grupo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+}
+
+.evento-grupo button {
+    min-height: 44px;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--wf-border);
+    border-radius: var(--border-radius-intermediate);
+    background: var(--wf-surface);
+    color: var(--wf-accent);
+    font-family: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.evento-grupo button:is(:hover, :focus-visible) {
+    border-color: var(--wf-accent);
+    background: #e8f2fb;
+}
+
+/* ===== 3. Grupo de eventos (events/event_group_overview.html) ===== */
+
+.grupo-pagina {
+    display: grid;
+    gap: 1rem;
+}
+
+.grupo-pagina > .evento-bloco {
+    margin: 0;
+}
+
+.evento-resumo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* Os cartões já estão num painel: a largura inteira evita uma coluna só. */
+.grupo-etiquetas {
+    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+}
+
+.evento-bloco > details > summary {
+    width: fit-content;
+    margin-bottom: 0.75rem;
+    color: var(--wf-accent);
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+}

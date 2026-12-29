@@ -40,37 +40,39 @@ src/
 ├── config.py               # Configuração compartilhada da aplicação
 ├── web/                    # Interface: a moldura comum e uma pasta por módulo de src/modules
 │   ├── layout/             # Comum a todas as páginas
-│   │   ├── router.py       # Página inicial, cabeçalho (evento de trabalho e modo) e menus Cadastro e Consulta
+│   │   ├── router.py       # Página inicial, cabeçalho (evento escolhido e modo) e menus Cadastro e Consulta
 │   │   ├── rendering.py    # render_page: única saída HTML; templates nomeados pela pasta
 │   │   ├── header.py       # Contexto do cabeçalho de todas as páginas
-│   │   ├── work_event.py   # Contexto do evento de trabalho
-│   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, notice_dialog, work_event_picker, registration_layout e query_layout (menus)
-│   │   └── static/         # Temas, layout-9.css, forms-7.css (formulários), query.css (listas da Consulta), app.js, fontes e imagens
+│   │   ├── work_event.py   # Evento escolhido: consulta (qualquer um) e registro (equipe); eventos da página inicial
+│   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, event_options, notice_dialog, work_event_picker, registration_layout e query_layout (menus)
+│   │   └── static/         # Temas, layout-12.css, forms-11.css (formulários), query.css (listas da Consulta), app.js, fontes e imagens
 │   ├── common/             # Sem rota: o que o teste, a emissão, o incidente e a UTE compartilham
 │   │   ├── record_form.py  # Entidade, responsáveis, município, anexos e números no formato da tela
 │   │   ├── attachment_uploads.py # Arquivos de anexo enviados com o formulário
 │   │   ├── attachment_responses.py # Entrega do arquivo do anexo e da miniatura
 │   │   ├── templates/      # entity_fields.html: painéis de entidade e responsáveis
-│   │   └── static/         # record-form-4.js: fiscais, entidade, responsáveis, frequências e anexos; municipality-1.js: município pelo ponto (Ibama)
+│   │   └── static/         # record-form-6.js: fiscais, entidade, responsáveis, frequências e anexos; municipality-3.js: município pelo ponto (Ibama)
 │   ├── events/             # Evento e grupo de eventos (modules/events), com os lotes e a arte das etiquetas
 │   │   ├── router.py       # Cadastro e consulta de evento e de grupo, lotes, arte e buscas (município, ação)
+│   │   ├── event_overview.py # Dados da página de um evento e resumo do grupo
 │   │   ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
 │   │   ├── label_images.py # Arquivos de etiqueta enviados com os formulários
-│   │   ├── templates/      # event_form, event_reg, event_query, event_group_*, event_card, label_svg (desenho da etiqueta), label_fields, label_preview, label_art
-│   │   └── static/         # event-form-8.js, label-fields-7.js, event-group-batches-2.js
+│   │   ├── templates/      # event_form, event_reg, event_query, event_group_* (event_group_overview é a página do grupo; event_group_query_detail, a edição), event_card, event_overview (página inicial do evento), event_delete_dialog, label_svg (desenho da etiqueta), label_fields, label_preview, label_art
+│   │   └── static/         # event-form-8.js, label-fields-7.js, event-group-batches-2.js, event-overview-1.js (mapa) e event-overview-3.css
 │   ├── tagging/            # Teste e etiquetagem (modules/tagging)
 │   │   ├── router.py       # Cadastro e consulta do teste, buscas e anexos
 │   │   ├── tagging_form.py # Dados do formulário de teste e conversão do teste gravado
-│   │   ├── templates/      # tagging_form, tagging_reg, tagging_query, tagging_query_detail
-│   │   └── static/         # tagging-form-16.js: etiquetas, homologação, tipo "Outros" e UTE
+│   │   ├── label_query.py  # Consulta de etiqueta: de qual equipamento é o número
+│   │   ├── templates/      # tagging_form, tagging_reg, tagging_query, tagging_query_detail, label_query (consulta de etiqueta)
+│   │   └── static/         # tagging-form-16.js: etiquetas, homologação, tipo "Outros" e UTE; label-query-2.css
 │   ├── emissions/          # Emissão suspeita (modules/emissions)
 │   │   ├── router.py       # Cadastro e consulta da emissão e anexos
 │   │   ├── emission_form.py # Dados do formulário, cartões da consulta e conversão da emissão gravada
 │   │   └── templates/      # emission_form, emission_reg, emission_query, emission_query_detail
-│   ├── issues/             # Incidente (modules/issues); a consulta está em construção
-│   │   ├── router.py       # Cadastro do incidente
-│   │   ├── issue_form.py   # Dados do formulário
-│   │   └── templates/      # issue_form, issue_reg, issue_query
+│   ├── issues/             # Incidente (modules/issues)
+│   │   ├── router.py       # Cadastro e consulta do incidente e anexos
+│   │   ├── issue_form.py   # Dados do formulário, cartões da consulta e conversão do incidente gravado
+│   │   └── templates/      # issue_form, issue_reg, issue_query, issue_query_detail
 │   ├── tickets/            # Menu Tickets (modules/tickets)
 │   │   ├── router.py       # Lista, abertura, edição e tratamento
 │   │   ├── ticket_form.py  # Dados do formulário, cartões da lista e histórico
@@ -80,7 +82,7 @@ src/
 │   │   ├── router.py       # Leitura do ato, cadastro, consulta, edição e exclusão
 │   │   ├── ute_views.py    # Dados do formulário e da consulta; comparação com o teste e a emissão
 │   │   ├── templates/      # ute_reg, ute_form, ute_query, ute_query_detail, ute_authorized, ute_comparison (teste e emissão) e ute_field (campo UTE do teste e da emissão)
-│   │   └── static/         # css/utes-3.css e js/ute-form-2.js
+│   │   └── static/         # css/utes-5.css e js/ute-form-4.js
 │   └── fiscais/            # Menu Fiscais (só nos modos Administrador e Desenvolvedor)
 │       ├── router.py       # Diretório de fiscais e troca dos perfis elevados
 │       ├── templates/      # fiscais.html
@@ -102,10 +104,10 @@ src/
 │   │   ├── emission_handler.py     # Listas do formulário e gravação da emissão; herda os handlers de common
 │   │   ├── emission_registration.py # Regras da emissão: validação, cadastro, edição e exclusão
 │   │   └── emission_attachments.py # Pasta e mensagens dos anexos da emissão
-│   ├── issues/                     # Incidente; entidade e frequências opcionais; só o cadastro, por enquanto
+│   ├── issues/                     # Incidente; entidade e frequências opcionais
 │   │   ├── models.py               # Formulário, Issue (TB_INCIDENTE), fiscal, anexo e erro
-│   │   ├── issue_handler.py        # Listas do formulário e gravação do incidente; herda os handlers de common
-│   │   ├── issue_registration.py   # Regras do incidente: validação e cadastro
+│   │   ├── issue_handler.py        # Listas do formulário, leitura e gravação do incidente; herda os handlers de common
+│   │   ├── issue_registration.py   # Regras do incidente: validação, cadastro e edição
 │   │   └── issue_attachments.py    # Pasta e mensagens dos anexos do incidente
 │   ├── events/
 │   │   ├── models.py               # Formulário, Event (TB_EVENTO), EventGroup, EventSummary, erro e permissões
@@ -145,6 +147,7 @@ src/
 │       ├── label_design.py         # Modelos de etiqueta da aplicação, com cor e texto
 │       ├── label_identity.py       # Aparência escolhida na tela: padrão, modelo ou arquivo
 │       ├── label_ranges.py         # Validação das faixas, com prefixo
+│       ├── label_search.py         # Etiqueta vista em campo: lotes e testes com o número
 │       ├── label_batch_builder.py  # Lotes informados nos cadastros de evento e de grupo
 │       ├── label_batch_registration.py # Regras dos lotes: cadastro, ligação à sede e exclusão
 │       ├── tagging_attachments.py  # Anexos do teste: pasta, tabela e erro sobre as regras de common
@@ -167,7 +170,7 @@ A identificação do município parte da latitude e da longitude. `src/utils/mun
 
 A ação de fiscalização é obrigatória no cadastro de evento, e cada ação pertence a um único evento. O código é validado no eFiscaliza ao salvar, e o identificador textual é obtido da resposta da API. O cliente usa HTTP Basic com senha vazia e lê o nome de usuário de `src/.secret/.secret_efiscaliza`, com o nome em uma linha ou uma entrada `user=valor`. O cliente procura a CA interna em `src/.secret/efiscaliza-ca.pem`. Para usar outro arquivo PEM, configure `EFISCALIZA_CA_FILE`.
 
-## Eventos, permissões e evento de trabalho
+## Eventos, permissões e evento escolhido
 
 Todo usuário identificado consulta todos os eventos. As demais permissões dependem do vínculo com cada evento em `TB_EVENTO_FISCAL` e do modo em uso:
 
@@ -182,7 +185,7 @@ Só o coordenador do evento e os modos Administrador e Desenvolvedor encerram ou
 
 Os modos Administrador e Desenvolvedor existem para quem tem o papel ativo em `TB_FISCAL_ROLE` e precisam ser ativados no menu do nome do usuário. Fora deles, o usuário trabalha como Fiscal.
 
-O seletor do cabeçalho guarda o **evento de trabalho**: aquele em que o usuário registra incidentes, emissões e testes. Ele lista só os eventos em que o usuário pode registrar. Essas páginas mostram o evento de trabalho ou pedem que ele seja escolhido. No cadastro de um novo evento, o seletor fica travado, e o evento criado passa a ser o de trabalho quando o usuário integra a equipe. A seleção é limpa quando o evento deixa de ser de trabalho ou é excluído.
+O seletor do cabeçalho e a página inicial guardam o **evento escolhido**, que pode ser qualquer evento ativo. As consultas e os tickets mostram os registros dele a todos (`query_event_context`). As rotas que gravam só o aceitam como **evento de trabalho** se o usuário puder registrar nele (`work_event_data` e `EventPermissions.can_register`); uma rota nova que grave deve fazer o mesmo e entrar em `WORK_EVENT_ONLY`, em `tests/test_access.py`. No cadastro de um novo evento, o seletor fica travado, e o evento criado passa a ser o escolhido. A seleção é limpa quando o evento é excluído.
 
 A exclusão não apaga nada: grava `IC_ATIVO = 0`. O evento some das consultas e do seletor, deixa de aceitar registros e libera sua ação de inspeção para um novo cadastro; a equipe e os registros vinculados continuam no banco.
 

@@ -1,8 +1,9 @@
-"""Valida e registra incidentes."""
+"""Valida, registra e atualiza incidentes."""
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
+from typing import cast
 
 from psycopg import Error
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
@@ -35,7 +36,7 @@ class IssueRegistration(Registration):
         None.
 
     Returns:
-        IssueRegistration: Fluxo de cadastro, sem estado próprio.
+        IssueRegistration: Fluxo de cadastro e edição, sem estado próprio.
     """
 
     error = IssueError
@@ -82,6 +83,59 @@ class IssueRegistration(Registration):
             except BaseException:
                 attachments.discard(stored)
                 raise
+
+    def update(
+        self,
+        issue_id: int,
+        data: IssueFormData,
+        event_id: int,
+        team: Collection[int],
+        options: Mapping[str, list[DbRow]],
+        uploads: Sequence[AttachmentUpload] = (),
+    ) -> None:
+        """Valida e atualiza um incidente, substituindo as tabelas filhas.
+
+        Os anexos gravados ficam, exceto os marcados para exclusão, cujos
+        arquivos só são apagados depois que o banco confirma; os novos se somam.
+
+        Args:
+            issue_id (int): ID_INCIDENTE.
+            data (IssueFormData): Valores recebidos do formulário.
+            event_id (int): Evento do incidente.
+            team (Collection[int]): IDs da equipe do evento.
+            options (Mapping[str, list[DbRow]]): Listas do formulário.
+            uploads (Sequence[AttachmentUpload]): Anexos novos.
+
+        Returns:
+            None.
+
+        Raises:
+            IssueError: Se os dados forem inválidos, o incidente não existir
+                mais ou o banco falhar.
+        """
+        attachments = IssueAttachments()
+        with self._translate_db_error(), closing(IssueHandler()) as handler:
+            issue = self._validate(data, event_id, team, options, handler)
+            saved = {
+                cast(int, row["ID_INCIDENTE_ANEXO"]): cast(
+                    str, row["TX_REFERENCIA_ARQUIVO"]
+                )
+                for row in handler.list_attachments(issue_id)
+            }
+            removed = attachments.parse_removed(data.removed_attachment_ids, saved)
+            files = attachments.validate(uploads, kept=len(saved) - len(removed))
+            stored = attachments.store_files(files)
+            try:
+                found = handler.update_issue(
+                    replace(issue, id=issue_id, attachments=tuple(stored)), removed
+                )
+            except BaseException:
+                attachments.discard(stored)
+                raise
+        if not found:
+            attachments.discard(stored)
+            raise IssueError("O incidente não existe mais.")
+        attachments.discard(saved[item] for item in removed)
 
     # --- Validação ---
 

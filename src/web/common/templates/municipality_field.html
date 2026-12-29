@@ -1,0 +1,45 @@
+{# Município de um registro com local próprio, como no cadastro de evento: só leitura, #}
+{# identificado pelo ponto, com o botão do mapa dentro do campo. #}
+{# common/static/js/municipality-<n>.js o preenche; quem usa inclui layout/map_picker.html, #}
+{# marca com data-ponto o elemento que reúne os três campos e com data-latitude e #}
+{# data-longitude os do ponto. #}
+{# Importe com "with context", por causa do url_for. Argumentos: #}
+{# - key: final dos ids do ponto (<prefix>-latitude<key>), vazio se houver um só na tela. #}
+{# - text: município como "Niterói/RJ"; state: UF que o mapa enquadra sem ponto. #}
+{# - code: código IBGE, enviado em municipality_ibge_code. Sem ele (none), vai o texto, em text_name. #}
+{# - options: municípios (TB_MUNICIPIO) oferecidos numa lista só se a consulta não achar o do ponto. #}
+{% macro municipality_field(prefix, map_title, text, state, key="", code=none, text_name="", required=false, options=[]) %}
+<div class="form-field form-campo-largo">
+    <label for="{{ prefix }}-municipio{{ key }}">Município{% if required %} <span class="obrigatorio">*</span>{% endif %}</label>
+    <div class="form-campo-com-icone">
+        <input id="{{ prefix }}-municipio{{ key }}" class="form-control" type="text" readonly
+               {%- if text_name %} name="{{ text_name }}"{% endif %} placeholder="Informe as coordenadas"
+               value="{{ text or '' }}" aria-describedby="{{ prefix }}-municipio-status{{ key }}"
+               data-municipio data-consulta-url="{{ url_for('lookup_municipality') }}"{% if required %} data-obrigatorio{% endif %}>
+        <button type="button" class="form-campo-acao mapa-acao" aria-haspopup="dialog"
+                data-mapa-latitude="{{ prefix }}-latitude{{ key }}" data-mapa-longitude="{{ prefix }}-longitude{{ key }}"
+                data-mapa-titulo="{{ map_title }}" data-mapa-uf="{{ state or '' }}"
+                aria-label="Selecionar no mapa" title="Selecionar no mapa">
+            <span aria-hidden="true"></span>
+        </button>
+    </div>
+    {% if code is not none %}
+    <input type="hidden" name="municipality_ibge_code" value="{{ code }}" data-municipio-codigo>
+    {% endif %}
+    <p id="{{ prefix }}-municipio-status{{ key }}" class="equipe-status" role="status" data-municipio-status></p>
+    {% if options %}
+    {# Sem name: a escolha vai para os campos acima. #}
+    <div data-municipio-alternativa hidden>
+        <div class="select-shell">
+            <select id="{{ prefix }}-municipio-lista{{ key }}" class="form-control" autocomplete="off"
+                    aria-label="Escolher o município na lista" data-municipio-lista>
+                <option value="">Selecione...</option>
+                {% for item in options %}
+                <option value="{{ item.CO_MUNICIPIO_IBGE }}">{{ item.NO_MUNICIPIO }}/{{ item.SG_UF }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endmacro %}

@@ -746,6 +746,7 @@ body:has(.menu-lateral[open]) {
 .icone-evento::before { content: "\f073"; }
 .icone-grupo-de-eventos::before { content: "\f0e8"; }
 .icone-teste-e-etiquetagem::before { content: "\f02c"; }
+.icone-etiqueta::before { content: "\f02a"; }
 .icone-incidente::before { content: "\f071"; }
 .icone-emissao-suspeita::before { content: "\f012"; }
 .icone-ute::before { content: "\f0a3"; }
@@ -791,7 +792,7 @@ body:has(.menu-lateral[open]) {
 
 .modulo-opcoes {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
     gap: 0.75rem;
     margin-top: 0.75rem;
 }
@@ -829,16 +830,6 @@ body:has(.menu-lateral[open]) {
 .modulo-opcao:focus-visible {
     outline: 2px solid var(--wf-accent);
     outline-offset: 2px;
-}
-
-/* Tipo indisponível: depende de ter ou não um evento selecionado no topo. */
-.modulo-opcao-bloqueada,
-.modulo-opcao-bloqueada:hover {
-    border-color: var(--wf-border);
-    background: var(--wf-surface-soft);
-    color: var(--wf-text-muted);
-    cursor: not-allowed;
-    opacity: 0.7;
 }
 
 .modulo-em-preparacao {
@@ -898,6 +889,104 @@ body:has(.menu-lateral[open]) {
 /* O font-size vai no próprio select: ele não herda a fonte da caixa em volta. */
 .evento-trabalho-form .form-control {
     font-size: 12px;
+}
+
+/* Página inicial (index.html) sem evento: a escolha. A do evento tem folha própria. */
+.inicio-escolha {
+    justify-items: center;
+    gap: 1.5rem;
+}
+
+.inicio-topo {
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
+    margin-top: 1.5rem;
+    text-align: center;
+}
+
+.inicio-topo h1 {
+    margin: 0;
+    color: var(--color-blue-dark);
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.inicio-topo p {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.inicio-topo .inicio-dica {
+    color: var(--wf-text-muted);
+    font-size: 0.875rem;
+}
+
+.inicio-eventos {
+    display: grid;
+    gap: 1.5rem;
+    width: 100%;
+    max-width: 64rem;
+}
+
+.inicio-secao {
+    margin: 0 0 0.75rem;
+    color: var(--wf-accent);
+    font-size: 1.125rem;
+    text-align: center;
+}
+
+/* Poucos eventos ficam no centro, em vez de presos à esquerda. As duas classes
+   vencem a grade de query.css, carregado depois. */
+.consulta-cartoes.inicio-cartoes {
+    grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 20rem));
+    justify-content: center;
+}
+
+.inicio-encerrados > summary {
+    width: fit-content;
+    margin: 0 auto 1rem;
+    padding: 0.5rem;
+    color: var(--wf-accent);
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.inicio-atalhos {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.25rem 1.5rem;
+}
+
+.inicio-atalhos > a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.inicio-atalhos > a::before { font: 1rem/1 FontAwesome; }
+.inicio-atalhos > .icone-pesquisar::before { content: "\f002"; }
+.inicio-atalhos > .icone-grupo::before { content: "\f0e8"; }
+.inicio-atalhos > .icone-novo::before { content: "\f067"; }
+
+/* Cartão que escolhe o evento: um botão com a aparência dos cartões da consulta. */
+.evento-escolha {
+    width: 100%;
+    color: var(--texto);
+    text-align: left;
+    cursor: pointer;
+}
+
+@media (max-width: 480px) {
+    .consulta-cartoes.inicio-cartoes {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 /* ===== 10. Painéis ===== */

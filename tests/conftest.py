@@ -15,13 +15,20 @@ from src.modules.fiscais.fiscal_handler import FiscalHandler
 IDENTITY = {"X-User-Name": "Fiscal", "X-User-Email": "f@example.test"}
 
 
+@pytest.fixture(autouse=True)
+def no_home_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A página inicial, aonde muitos fluxos voltam, não lê os eventos do banco."""
+    monkeypatch.setattr("src.web.layout.router.home_events", lambda _: {})
+    monkeypatch.setattr("src.web.layout.router.event_overview", lambda _: None)
+
+
 @pytest.fixture
 def sign_in(monkeypatch: pytest.MonkeyPatch) -> Callable[..., TestClient]:
     """Cria clientes identificados, com as permissões pedidas e sem banco.
 
     A função devolvida recebe o modo em uso (``role``), a equipe
-    (``{evento: coordena}``), os eventos de trabalho do seletor e o ID do
-    fiscal sincronizado.
+    (``{evento: coordena}``), os eventos ativos do seletor e o ID do fiscal
+    sincronizado.
     """
 
     def _sign_in(

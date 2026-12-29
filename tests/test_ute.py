@@ -256,7 +256,6 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Ute, int]]:
     """Substitui as leituras e a gravação; devolve o que seria gravado."""
     records: list[tuple[Ute, int]] = []
     monkeypatch.setattr(UteHandler, "list_profiles", lambda _: PROFILES)
-    monkeypatch.setattr(UteHandler, "list_municipalities", lambda *_: MUNICIPALITIES)
     monkeypatch.setattr(
         UteHandler, "list_state_municipalities", lambda *_: MUNICIPALITIES
     )
@@ -701,6 +700,18 @@ def test_query_lists_and_searches(client: TestClient) -> None:
 
     invalid = HtmlPage(client.get("/consulta/ute?frequency=abc").text)
     assert "Informe a frequência em MHz" in invalid.text
+
+
+def test_outsider_reads_but_does_not_edit(client: TestClient, sign_in) -> None:
+    """Quem não é da equipe abre a UTE, sem editar nem excluir."""
+    outsider = sign_in("fiscal", {}, [EVENT], FISCAL_ID)
+    outsider.post("/contexto", data={"event_id": 5}, follow_redirects=False)
+
+    assert "/consulta/ute/9" in HtmlPage(outsider.get("/consulta/ute").text).links
+    page = HtmlPage(outsider.get("/consulta/ute/9?edit=1").text)
+    assert "467,15 MHz" in page.text and "Somente leitura" in page.text
+    assert "Editar UTE" not in page.link_targets
+    assert not {"Excluir UTE", "Salvar alterações"} & set(page.buttons)
 
 
 def test_detail_shows_the_act_and_the_frequencies(client: TestClient) -> None:

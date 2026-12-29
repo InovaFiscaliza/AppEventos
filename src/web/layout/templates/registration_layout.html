@@ -1,18 +1,20 @@
 {% extends "layout/base.html" %}
 
+{# O evento não entra no menu: quem pode cadastrá-lo começa pela página inicial. #}
 {% set registration_types = {
-    "evento": ("Evento", "registration_event"),
     "teste-e-etiquetagem": ("Teste e etiquetagem", "registration_tagging"),
     "emissao-suspeita": ("Emissão suspeita", "registration_suspicious_emission"),
     "incidente": ("Incidente", "registration_issue"),
     "ute": ("UTE", "registration_ute"),
 } %}
+{% set type_label = "Evento" if registration_type == "evento" else registration_types[registration_type][0] if registration_type else "" %}
+{% set has_event = active_event and event_permissions.can_register(active_event_id) %}
 
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-7.css') }}">
+<link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-11.css') }}">
 {% endblock %}
 
-{% block title %}{% if registration_type %}{{ registration_types[registration_type][0] }} - {% endif %}Cadastro - AppEventos{% endblock %}
+{% block title %}{% if registration_type %}{{ type_label }} - {% endif %}Cadastro - AppEventos{% endblock %}
 
 {% block content %}
 <div class="modulo">
@@ -24,47 +26,29 @@
         {% if registration_type %}
         <a href="{{ url_for('registration') }}">Cadastro</a>
         <span class="modulo-caminho-separador" aria-hidden="true">›</span>
-        <span aria-current="page">{{ registration_types[registration_type][0] }}</span>
+        <span aria-current="page">{{ type_label }}</span>
         {% else %}
         <span aria-current="page">Cadastro</span>
         {% endif %}
     </nav>
 
+    {# Todos os tipos são de um evento: sem um em que se possa registrar, a página só pede a escolha. #}
+    {% if has_event and registration_type != "evento" %}
     <section class="modulo-tipos wf-panel" aria-labelledby="modulo-tipos-titulo">
         <h1 id="modulo-tipos-titulo" class="wf-panel-title">Selecione o tipo de cadastro</h1>
         <nav class="modulo-opcoes" aria-label="Tipos de cadastro">
-            {% set can_create_event = event_permissions and event_permissions.can_create_event() %}
-            {% set has_event = active_event_id is defined and active_event_id is not none %}
             {% for key, (label, route) in registration_types.items() %}
-            {# Um novo evento só é cadastrado sem evento selecionado no topo; os demais registros, só com um. #}
-            {% if key == "evento" and not can_create_event %}
-            <span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"
-                  title="Só administradores e desenvolvedores cadastram eventos.">
-                <span class="icone icone-{{ key }}" aria-hidden="true"></span>
-                {{ label }}
-            </span>
-            {% elif key == "evento" and has_event %}
-            <span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"
-                  title="Para cadastrar um novo evento, deixe vazio o seletor de evento no topo.">
-                <span class="icone icone-{{ key }}" aria-hidden="true"></span>
-                {{ label }}
-            </span>
-            {% elif key != "evento" and not has_event %}
-            <span class="modulo-opcao modulo-opcao-bloqueada" aria-disabled="true"
-                  title="Selecione um evento no seletor do topo da página para cadastrar.">
-                <span class="icone icone-{{ key }}" aria-hidden="true"></span>
-                {{ label }}
-            </span>
-            {% else %}
             <a class="modulo-opcao" href="{{ url_for(route) }}"
                {% if key == registration_type %}aria-current="page"{% endif %}>
                 <span class="icone icone-{{ key }}" aria-hidden="true"></span>
                 {{ label }}
             </a>
-            {% endif %}
             {% endfor %}
         </nav>
     </section>
+    {% else %}
+    <h1 class="sr-only">Cadastro{% if type_label %} de {{ type_label | lower if type_label != "UTE" else type_label }}{% endif %}</h1>
+    {% endif %}
 
     {% block registration_form %}
     {% if needs_work_event %}

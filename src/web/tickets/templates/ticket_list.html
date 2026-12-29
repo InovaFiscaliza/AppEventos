@@ -13,9 +13,11 @@
             </span>
             {% endif %}
         </h1>
+        {% if can_register %}
         <div class="acoes">
             <a class="btn btn-primary" href="{{ url_for('new_ticket') }}">Abrir ticket</a>
         </div>
+        {% endif %}
     </div>
 
     {% if tickets %}

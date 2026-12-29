@@ -1,6 +1,8 @@
 /**
- * Estações do formulário de UTE: cartões que abrem e fecham, cada um com a
- * tabela das frequências autorizadas.
+ * Cadastro e edição de UTE: a espera da leitura do ato e as estações, em cartões
+ * que abrem e fecham, cada um com a tabela das frequências autorizadas.
+ *
+ * O município de cada estação vem do ponto, por common/static/js/municipality-<n>.js.
  *
  * Os campos levam os nomes das listas station_*, que o servidor lê na ordem da
  * tela. As frequências de uma estação vão num input hidden só
@@ -16,12 +18,29 @@
 
     const { form, removeButton } = window.RecordForm;
     const template = document.getElementById("ute-estacao-modelo");
-    const municipalities = document.getElementById("ute-municipios");
     const counter = document.getElementById("ute-estacoes-contagem");
     const listError = document.getElementById("ute-estacoes-erro");
     const addButton = document.getElementById("ute-estacao-adicionar");
     /** Distingue os ids das estações incluídas na tela. */
     let added = 0;
+
+    // --- Leitura do ato ---
+
+    // Só no cadastro. A leitura é um envio comum, que troca a página: o diálogo
+    // mostra que ela está em curso e permite interrompê-la.
+    const readingForm = document.getElementById("ute-leitura");
+    if (readingForm) {
+        const dialog = document.getElementById("ute-lendo");
+        const cancelReading = () => {
+            window.stop();
+            dialog.close();
+        };
+        readingForm.addEventListener("submit", () => dialog.showModal());
+        dialog.addEventListener("cancel", cancelReading);
+        document.getElementById("ute-lendo-cancelar").addEventListener("click", cancelReading);
+        // Ao voltar pelo histórico, a página pode reaparecer com o diálogo aberto.
+        window.addEventListener("pageshow", () => dialog.close());
+    }
 
     // --- Estações ---
 
@@ -70,41 +89,12 @@
         counter.textContent = `${total} ${total === 1 ? "estação" : "estações"}`;
     }
 
-    /**
-     * Completa a lista de municípios de um cartão aberto, mantendo o escolhido
-     * (o do ato pode ser de outra UF).
-     * @param {HTMLElement} station Cartão.
-     */
-    function fillMunicipalities(station) {
-        const select = field(station, "municipalities");
-        if (select.dataset.completo) return;
-        select.dataset.completo = "1";
-        const chosen = select.value;
-        select.options.length = 1;
-        select.append(municipalities.content.cloneNode(true));
-        select.value = chosen;
-        if (select.value !== chosen) select.add(new Option(chosen, chosen, true, true));
-    }
-
-    /**
-     * Prepara um cartão que está na página.
-     * @param {HTMLElement} station Cartão.
-     */
-    function setUpStation(station) {
-        const details = station.querySelector("details");
-        if (details.open) fillMunicipalities(station);
-        details.addEventListener("toggle", () => {
-            if (details.open) fillMunicipalities(station);
-        });
-        refreshStation(station);
-    }
-
     /** Inclui uma estação vazia, com o maior número da lista mais um. */
     function addStation() {
         const numbers = stations().map((station) => Number(field(station, "numbers").value) || 0);
         added += 1;
         const copy = template.content.cloneNode(true);
-        const attributes = ["id", "for", "data-mapa-latitude", "data-mapa-longitude"];
+        const attributes = ["id", "for", "aria-describedby", "data-mapa-latitude", "data-mapa-longitude"];
         for (const name of attributes) {
             for (const element of copy.querySelectorAll(`[${name}$="-nova"]`)) {
                 element.setAttribute(name, `${element.getAttribute(name)}-${added}`);
@@ -113,10 +103,10 @@
         list.append(copy);
         const station = list.lastElementChild;
         field(station, "numbers").value = Math.max(0, ...numbers) + 1;
-        setUpStation(station);
+        refreshStation(station);
         refreshCounter();
         listError.textContent = "";
-        field(station, "municipalities").focus();
+        field(station, "locations").focus();
     }
 
     // --- Frequências ---
@@ -232,6 +222,6 @@
         }
     });
 
-    stations().forEach(setUpStation);
+    stations().forEach(refreshStation);
     refreshCounter();
 })();

@@ -5,7 +5,7 @@
 
 {% block styles %}
 {{ super() }}
-<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-3.css') }}">
+<link rel="stylesheet" href="{{ url_for('utes_static', path='css/utes-5.css') }}">
 {% endblock %}
 
 {% block query_content %}
@@ -19,6 +19,10 @@
         <button type="submit" form="formulario-ute" class="consulta-icone consulta-salvar"
                 aria-label="Salvar alterações" data-dica="Salvar alterações"></button>
         {% else %}
+        {% if not can_register %}
+        <span class="consulta-leitura" tabindex="0"
+              data-dica="Só a equipe do evento edita as UTEs dele.">Somente leitura</span>
+        {% endif %}
         {% if can_edit %}
         <a class="consulta-icone consulta-editar" href="{{ url_for('query_ute_detail', ute_id=ute.ID_UTE) }}?edit=1"
            aria-label="Editar UTE" data-dica="Editar UTE"></a>

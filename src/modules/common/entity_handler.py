@@ -1,6 +1,7 @@
 """Lê e grava entidades (TB_ENTIDADE) e os perfis que as classificam."""
 
 import re
+from collections.abc import Mapping
 from typing import cast
 
 from src.infra.db_handler import DbRow
@@ -134,6 +135,7 @@ class EntityHandler(EventsDb):
         columns: tuple[str, ...],
         term: str,
         limit: int,
+        where: Mapping[str, object] | None = None,
     ) -> list[DbRow]:
         """Procura pelo nome ou pelo começo de CO_DOCUMENTO.
 
@@ -147,6 +149,7 @@ class EntityHandler(EventsDb):
             columns (tuple[str, ...]): Colunas lidas.
             term (str): Texto digitado.
             limit (int): Máximo de linhas devolvidas.
+            where (Mapping[str, object] | None): Filtros somados aos da busca.
 
         Returns:
             list[DbRow]: Linhas em ordem de nome, sem repetição.
@@ -163,12 +166,16 @@ class EntityHandler(EventsDb):
         pattern = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         with self._unit_of_work():
             found = self._select_batch(
-                table, {f"{name_column}__ilike": f"%{pattern}%"}, **options
+                table,
+                {f"{name_column}__ilike": f"%{pattern}%", **(where or {})},
+                **options,
             )
             document = re.sub(r"[.\-/\s]", "", pattern)
             if re.search(r"\d", document):
                 by_document = self._select_batch(
-                    table, {"CO_DOCUMENTO__ilike": f"{document}%"}, **options
+                    table,
+                    {"CO_DOCUMENTO__ilike": f"{document}%", **(where or {})},
+                    **options,
                 )
                 known = {row[id_column] for row in found}
                 found += [row for row in by_document if row[id_column] not in known]

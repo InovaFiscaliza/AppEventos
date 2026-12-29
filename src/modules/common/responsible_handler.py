@@ -1,10 +1,17 @@
 """Lê e grava quem representa cada entidade no evento (TB_RESPONSAVEL)."""
 
 from collections.abc import Iterable
+from datetime import datetime
 from typing import cast
 
+from psycopg import sql
+
 from src.infra.db_handler import DbRow
-from src.modules.common.entity_handler import ENTITY_COLUMNS, EntityHandler
+from src.modules.common.entity_handler import (
+    ENTITY_COLUMNS,
+    MAX_ENTITY_RESULTS,
+    EntityHandler,
+)
 from src.modules.common.models import Entity, Responsible
 
 _RESPONSIBLE_COLUMNS = (
@@ -16,7 +23,7 @@ _RESPONSIBLE_COLUMNS = (
     "ED_EMAIL",
 )
 MAX_RESPONSIBLE_RESULTS = 10
-MAX_EVENT_ENTITIES = 12
+MAX_PREVIOUS_RESPONSIBLES = 5
 
 
 class ResponsibleHandler(EntityHandler):
@@ -62,50 +69,192 @@ class ResponsibleHandler(EntityHandler):
                 order_by=(("NO_RESPONSAVEL", "ASC"), ("ID_RESPONSAVEL", "ASC")),
             )
 
+    def list_previous_responsibles(self, event_id: int, entity_id: int) -> list[DbRow]:
+        """Lista quem representou a entidade em outros eventos, para sugerir.
+
+        Quem já a representa no evento fica de fora: vem de list_responsibles.
+
+        Args:
+            event_id (int): Evento de trabalho.
+            entity_id (int): Entidade.
+
+        Returns:
+            list[DbRow]: Colunas de TB_RESPONSAVEL e `NO_EVENTO`, o último em que
+                a pessoa foi vinculada à entidade. Até MAX_PREVIOUS_RESPONSIBLES,
+                da vinculada por último à mais antiga.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        query = sql.SQL(
+            "SELECT * FROM ("
+            'SELECT DISTINCT ON (pessoa."ID_RESPONSAVEL") {columns}, '
+            'evento."NO_EVENTO", vinculo."DH_CRIACAO" AS "DH_VINCULO" '
+            "FROM {links} AS vinculo "
+            'JOIN {people} AS pessoa USING ("ID_RESPONSAVEL") '
+            'JOIN {events} AS evento USING ("ID_EVENTO") '
+            'WHERE vinculo."ID_ENTIDADE" = %s AND evento."IC_ATIVO" = 1 '
+            "AND NOT EXISTS (SELECT 1 FROM {links} AS atual "
+            'WHERE atual."ID_EVENTO" = %s '
+            'AND atual."ID_ENTIDADE" = vinculo."ID_ENTIDADE" '
+            'AND atual."ID_RESPONSAVEL" = vinculo."ID_RESPONSAVEL") '
+            'ORDER BY pessoa."ID_RESPONSAVEL", vinculo."DH_CRIACAO" DESC'
+            ') AS anteriores ORDER BY "DH_VINCULO" DESC, "ID_RESPONSAVEL" LIMIT %s'
+        ).format(
+            columns=sql.SQL(", ").join(
+                sql.Identifier("pessoa", column) for column in _RESPONSIBLE_COLUMNS
+            ),
+            links=self._table_identifier(Responsible.LINK_TABLE),
+            people=self._table_identifier(Responsible.TABLE),
+            events=self._table_identifier("TB_EVENTO"),
+        )
+        return self._select_raw(query, (entity_id, event_id, MAX_PREVIOUS_RESPONSIBLES))
+
+    # --- Entidades do evento ---
+
     def list_event_entities(self, event_id: int) -> list[DbRow]:
         """Lista as entidades já registradas no evento, para reaproveitá-las.
 
-        Toda entidade gravada num registro do evento tem ao menos um
-        responsável vinculado nele; é por esse vínculo que ela é achada.
+        São as que têm responsável vinculado no evento e as das UTEs dele ou do
+        grupo a que ele pertence, que não têm responsáveis.
 
         Args:
             event_id (int): Evento.
 
         Returns:
             list[DbRow]: Colunas da entidade e `QT_RESPONSAVEIS` (vinculados no
-                evento), até MAX_EVENT_ENTITIES, da vinculada por último à mais
-                antiga.
+                evento), da registrada por último à mais antiga.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
         """
         with self._unit_of_work():
-            links = self._select_aggregate(
-                Responsible.LINK_TABLE,
-                {
-                    "QT_RESPONSAVEIS": ("count", None, None),
-                    "ID_ULTIMO": ("max", "ID_RESPONSAVEL_VINCULO", None),
-                },
-                group_by=("ID_ENTIDADE",),
-                where={"ID_EVENTO": event_id},
+            event = self._select_row(
+                "TB_EVENTO", {"ID_EVENTO": event_id}, columns=("ID_GRUPO_EVENTO",)
             )
-            links.sort(key=lambda row: cast(int, row["ID_ULTIMO"]), reverse=True)
-            recent = links[:MAX_EVENT_ENTITIES]
-            if not recent:
+            if event is None:
                 return []
+            sources = [
+                (Responsible.LINK_TABLE, {"ID_EVENTO": event_id}),
+                ("TB_UTE", {"ID_EVENTO": event_id}),
+            ]
+            if event["ID_GRUPO_EVENTO"] is not None:
+                sources.append(
+                    ("TB_UTE", {"ID_GRUPO_EVENTO": event["ID_GRUPO_EVENTO"]})
+                )
+            responsibles: dict[int, int] = {}
+            latest: dict[int, datetime] = {}
+            for table, where in sources:
+                for row in self._select_aggregate(
+                    table,
+                    {
+                        "QT_REGISTROS": ("count", None, None),
+                        "DH_ULTIMO": ("max", "DH_CRIACAO", None),
+                    },
+                    group_by=("ID_ENTIDADE",),
+                    where=where,
+                ):
+                    entity_id = cast(int, row["ID_ENTIDADE"])
+                    created_at = cast(datetime, row["DH_ULTIMO"])
+                    latest[entity_id] = max(
+                        created_at, latest.get(entity_id, created_at)
+                    )
+                    if table == Responsible.LINK_TABLE:
+                        responsibles[entity_id] = cast(int, row["QT_REGISTROS"])
             rows = self._select_batch(
                 Entity.TABLE,
-                {"ID_ENTIDADE__in": [row["ID_ENTIDADE"] for row in recent]},
+                {"ID_ENTIDADE__in": list(latest)},
                 columns=ENTITY_COLUMNS,
             )
-        entities = {row["ID_ENTIDADE"]: row for row in rows}
+        rows.sort(key=lambda row: latest[cast(int, row["ID_ENTIDADE"])], reverse=True)
         return [
             {
-                **entities[link["ID_ENTIDADE"]],
-                "QT_RESPONSAVEIS": link["QT_RESPONSAVEIS"],
+                **row,
+                "QT_RESPONSAVEIS": responsibles.get(cast(int, row["ID_ENTIDADE"]), 0),
             }
-            for link in recent
+            for row in rows
         ]
+
+    def find_event_entities(self, term: str, event_id: int) -> list[DbRow]:
+        """Procura em todas as entidades, com as do evento em primeiro lugar.
+
+        Args:
+            term (str): Texto digitado, com as regras de find_entities.
+            event_id (int): Evento de trabalho.
+
+        Returns:
+            list[DbRow]: Até MAX_ENTITY_RESULTS entidades, com `IN_EVENTO` (bool),
+                `QT_RESPONSAVEIS` (no evento) e `NO_ULTIMO_EVENTO`, o último em que
+                a de fora do evento foi registrada, ou None.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        with self._unit_of_work():
+            totals = {
+                row["ID_ENTIDADE"]: row["QT_RESPONSAVEIS"]
+                for row in self.list_event_entities(event_id)
+            }
+            in_event = self._find_by_name_or_document(
+                Entity.TABLE,
+                ("ID_ENTIDADE", "NO_ENTIDADE"),
+                ENTITY_COLUMNS,
+                term,
+                MAX_ENTITY_RESULTS,
+                {"ID_ENTIDADE__in": list(totals)},
+            )
+            others = [
+                row
+                for row in self.find_entities(term)
+                if row["ID_ENTIDADE"] not in totals
+            ][: MAX_ENTITY_RESULTS - len(in_event)]
+            last_events = self._list_last_events(
+                [cast(int, row["ID_ENTIDADE"]) for row in others]
+            )
+        return [
+            {
+                **row,
+                "IN_EVENTO": row["ID_ENTIDADE"] in totals,
+                "QT_RESPONSAVEIS": totals.get(row["ID_ENTIDADE"], 0),
+                "NO_ULTIMO_EVENTO": last_events.get(cast(int, row["ID_ENTIDADE"])),
+            }
+            for row in in_event + others
+        ]
+
+    def _list_last_events(self, entity_ids: list[int]) -> dict[int, str]:
+        """Lê o nome do último evento em que cada entidade foi registrada.
+
+        Args:
+            entity_ids (list[int]): Entidades.
+
+        Returns:
+            dict[int, str]: Nome do evento pela entidade. Sem as que nunca foram
+                registradas num evento ativo; a UTE de um grupo não conta.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        if not entity_ids:
+            return {}
+        query = sql.SQL(
+            'SELECT DISTINCT ON (uso."ID_ENTIDADE") '
+            'uso."ID_ENTIDADE", evento."NO_EVENTO" FROM ('
+            'SELECT "ID_ENTIDADE", "ID_EVENTO", "DH_CRIACAO" FROM {links} '
+            'UNION ALL SELECT "ID_ENTIDADE", "ID_EVENTO", "DH_CRIACAO" FROM {utes}'
+            ') AS uso JOIN {events} AS evento USING ("ID_EVENTO") '
+            'WHERE uso."ID_ENTIDADE" = ANY(%s) AND evento."IC_ATIVO" = 1 '
+            'ORDER BY uso."ID_ENTIDADE", uso."DH_CRIACAO" DESC'
+        ).format(
+            links=self._table_identifier(Responsible.LINK_TABLE),
+            utes=self._table_identifier("TB_UTE"),
+            events=self._table_identifier("TB_EVENTO"),
+        )
+        return {
+            cast(int, row["ID_ENTIDADE"]): cast(str, row["NO_EVENTO"])
+            for row in self._select_raw(query, (entity_ids,))
+        }
+
+    # --- Busca de pessoas ---
 
     def find_responsibles(self, term: str) -> list[DbRow]:
         """Procura pessoas pelo nome ou pelo começo do documento.

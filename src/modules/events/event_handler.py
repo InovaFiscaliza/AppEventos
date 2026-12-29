@@ -322,6 +322,40 @@ class EventHandler(LabelBatchWriter):
                 order_by=(("NO_FISCAL", "ASC"), ("ID_FISCAL", "ASC")),
             )
 
+    def get_event_overview(self, event_id: int) -> DbRow | None:
+        """Lê um evento com a equipe e o grupo dele, para a página inicial.
+
+        Args:
+            event_id (int): Identificador do evento.
+
+        Returns:
+            DbRow | None: O de get_event com `FISCAIS` (list_team), `GRUPO`
+                (EventGroup ou None) e `EVENTOS_GRUPO`, as linhas de
+                list_summaries dos outros eventos ativos do grupo. None se o
+                evento não existir.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        with self._unit_of_work():
+            event = self.get_event(event_id)
+            if event is None:
+                return None
+            group_id = event["ID_GRUPO_EVENTO"]
+            siblings = [] if group_id is None else self.list_summaries()
+            return {
+                **event,
+                "FISCAIS": self.list_team(event_id),
+                "GRUPO": None if group_id is None else self.get_event_group(group_id),
+                "EVENTOS_GRUPO": [
+                    row
+                    for row in siblings
+                    if row["ID_GRUPO_EVENTO"] == group_id
+                    and row["IC_ATIVO"] == 1
+                    and row["ID_EVENTO"] != event_id
+                ],
+            }
+
     def has_labels(self, event_id: int) -> bool:
         """Indica se o evento já tem lote de etiquetas ou etiquetas afixadas.
 
@@ -514,21 +548,16 @@ class EventHandler(LabelBatchWriter):
 
     # --- Acesso ---
 
-    def fetch_access(
-        self, fiscal_id: int, global_role: str | None
-    ) -> tuple[set[str], list[DbRow], list[DbRow]]:
+    def fetch_access(self, fiscal_id: int) -> tuple[set[str], list[DbRow], list[DbRow]]:
         """Lê os papéis e os eventos do fiscal em uma única conexão.
 
         Args:
             fiscal_id (int): Identificador do fiscal autenticado.
-            global_role (str | None): Papel que dá acesso a todos os eventos,
-                ou None quando o perfil solicitado não é global.
 
         Returns:
             tuple[set[str], list[DbRow], list[DbRow]]: Papéis ativos, eventos
-                em que o fiscal integra a equipe e eventos acessíveis. Os
-                acessíveis são todos quando o papel global está ativo e os da
-                equipe nos demais casos.
+                em que o fiscal integra a equipe e todos os eventos ativos,
+                que qualquer um consulta.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
@@ -537,8 +566,8 @@ class EventHandler(LabelBatchWriter):
         with self._unit_of_work():
             roles = self._list_active_roles(fiscal_id)
             linked = self._list_fiscal_events(fiscal_id)
-            accessible = self._list_events() if global_role in roles else linked
-        return roles, linked, accessible
+            events = self._list_events()
+        return roles, linked, events
 
     # --- Auxiliares ---
 

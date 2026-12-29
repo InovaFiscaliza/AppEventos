@@ -1,4 +1,5 @@
-{# Seletor do evento de trabalho: aquele em que o usuário registra incidentes, emissões e testes. #}
+{# Seletor do evento escolhido: o consultado e, para a equipe, aquele em que se registra. #}
+{% from "layout/event_options.html" import event_options %}
 {# A página pode travá-lo com event_selector_label, como no cadastro de um novo evento. #}
 {% set event_selector_label = none if active_event_id is defined and active_event_id is not none else event_selector_label %}
 {% if event_selector_label %}
@@ -6,11 +7,11 @@
 {% elif events_unavailable %}
     {% set empty_option = "Eventos indisponíveis" %}
 {% elif event_permissions and not event_permissions.events %}
-    {% set empty_option = "Sem eventos de trabalho" %}
+    {% set empty_option = "Nenhum evento ativo" %}
 {% elif not request.session.get("fiscal_id") %}
     {% set empty_option = "Identidade indisponível" %}
 {% else %}
-    {% set empty_option = "Nenhum evento" %}
+    {% set empty_option = "Escolha um evento" %}
 {% endif %}
 {% set selector_enabled = event_permissions and not event_selector_label %}
 <div class="app-topo-evento display-flex align-items-center">
@@ -20,9 +21,7 @@
         <select id="evento" name="event_id" class="form-control"{% if not selector_enabled %} disabled{% endif %}>
             <option value="">{{ empty_option }}</option>
             {% if not event_selector_label %}
-            {% for event in (event_permissions.events if event_permissions else []) %}
-            <option value="{{ event.ID_EVENTO }}"{% if event.ID_EVENTO == active_event_id %} selected{% endif %}>{{ event.NO_EVENTO }}</option>
-            {% endfor %}
+            {% if event_permissions %}{{ event_options(event_permissions.events, event_permissions.team, active_event_id) }}{% endif %}
             {% endif %}
         </select>
         {% if selector_enabled %}<noscript><button type="submit">Aplicar</button></noscript>{% endif %}

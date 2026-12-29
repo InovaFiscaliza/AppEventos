@@ -415,8 +415,8 @@ class EventError(RegistrationError):
 class EventPermissions:
     """Reúne o modo em uso e o que o usuário pode fazer em cada evento.
 
-    Todos os eventos podem ser consultados por qualquer usuário identificado.
-    Os fiscais da equipe registram incidentes, emissões e testes, e o
+    Todos os eventos ativos podem ser escolhidos e consultados por qualquer
+    usuário identificado. Os fiscais da equipe registram incidentes, emissões e testes, e o
     coordenador do evento também o edita. No modo elevado (Administrador ou
     Desenvolvedor), tudo vale para qualquer evento, e só ele cadastra e exclui
     eventos.
@@ -426,8 +426,8 @@ class EventPermissions:
         role (str): Modo em uso após verificar a autorização.
         team (dict[int, bool]): Eventos em que o usuário integra a equipe, com
             True quando ele os coordena.
-        events (list[DbRow]): ID e nome dos eventos de trabalho, oferecidos no
-            seletor do cabeçalho: os da equipe, ou todos no modo elevado.
+        events (list[DbRow]): ID e nome de todos os eventos ativos, oferecidos
+            no seletor do cabeçalho. Escolher um não dá permissão de registrar.
 
     Returns:
         EventPermissions: Permissões da sessão autenticada.
@@ -450,6 +450,34 @@ class EventPermissions:
         """
         return self.role in GLOBAL_ROLES
 
+    @property
+    def work_events(self) -> list[DbRow]:
+        """Lista os eventos em que o usuário pode registrar.
+
+        Args:
+            None.
+
+        Returns:
+            list[DbRow]: Os de `events` em que ele é da equipe, ou todos no
+                modo elevado.
+        """
+        return [
+            event
+            for event in self.events
+            if self.is_elevated or event["ID_EVENTO"] in self.team
+        ]
+
+    def can_view(self, event_id: int | None) -> bool:
+        """Indica se o evento pode ser escolhido para consulta.
+
+        Args:
+            event_id (int | None): Identificador do evento.
+
+        Returns:
+            bool: True em qualquer evento ativo, mesmo fora da equipe.
+        """
+        return any(event["ID_EVENTO"] == event_id for event in self.events)
+
     def can_register(self, event_id: int | None) -> bool:
         """Indica se o usuário pode registrar incidentes, emissões e testes no evento.
 
@@ -457,9 +485,9 @@ class EventPermissions:
             event_id (int | None): Identificador do evento.
 
         Returns:
-            bool: True quando o evento está entre os de trabalho.
+            bool: True na equipe do evento ou no modo elevado, se ele estiver ativo.
         """
-        return any(event["ID_EVENTO"] == event_id for event in self.events)
+        return any(event["ID_EVENTO"] == event_id for event in self.work_events)
 
     def can_edit(self, event_id: int) -> bool:
         """Indica se o usuário pode editar o evento.

@@ -29,9 +29,8 @@ def ute_form_data(event_id: int, entity_id: int | None = None) -> dict | None:
 
     Returns:
         dict | None: `event` (linha do evento), `group_name` (nome do grupo de
-            eventos, ou None), `options` (`profiles`, os perfis de entidade, e
-            `municipalities`, os da UF do evento) e `entity` (linha de
-            TB_ENTIDADE, ou None); None se o banco falhar.
+            eventos, ou None), `options` (`profiles`, os perfis de entidade) e
+            `entity` (linha de TB_ENTIDADE, ou None); None se o banco falhar.
     """
     try:
         with closing(EventHandler()) as events:
@@ -44,10 +43,7 @@ def ute_form_data(event_id: int, entity_id: int | None = None) -> dict | None:
             return {
                 "event": event,
                 "group_name": group.name if group else None,
-                "options": {
-                    "profiles": utes.list_profiles(),
-                    "municipalities": utes.list_municipalities(event_id),
-                },
+                "options": {"profiles": utes.list_profiles()},
                 "entity": utes.get_entity(entity_id) if entity_id else None,
             }
     except Error:
@@ -329,6 +325,36 @@ def _status(row: DbRow, today: date) -> dict[str, str]:
 
 
 # --- Comparação ---
+
+
+def ute_frequencies(utes: list[DbRow]) -> list[dict[str, str]]:
+    """Manipulação: lista as frequências autorizadas, para o aviso do formulário.
+
+    A tela compara a faixa de cada emissão digitada com a destas. A frequência
+    repetida em várias estações da mesma UTE entra uma vez.
+
+    Args:
+        utes (list[DbRow]): UTEs do evento (UteHandler.list_utes).
+
+    Returns:
+        list[dict[str, str]]: `ute_id`, `entity`, `frequency` (MHz) e
+            `bandwidth` (kHz), com os números em texto para não perder casas.
+    """
+    found = {
+        (
+            str(row["ID_UTE"]),
+            row["NO_ENTIDADE"],
+            as_number(item["VR_FREQUENCIA_MHZ"]),
+            as_number(item["VR_BW_KHZ"]),
+        ): None
+        for row in utes
+        for station in row["ESTACOES"]
+        for item in station["FREQUENCIAS"]
+    }
+    return [
+        dict(zip(("ute_id", "entity", "frequency", "bandwidth"), item, strict=True))
+        for item in found
+    ]
 
 
 def authorized_items(

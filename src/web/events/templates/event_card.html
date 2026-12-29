@@ -1,22 +1,46 @@
-{# Cartão de um evento nas listas da Consulta (eventos e grupos de eventos). #}
-{# event: Event. O selo da situação só aparece no evento ativo. #}
+{# Cartão de um evento na página inicial, na pesquisa de eventos e nos grupos. #}
+{# event: EventSummary. O ativo é um botão que o escolhe e abre a página inicial dele; o #}
+{# desativado não pode ser escolhido e abre só a ficha. O selo só aparece no ativo. #}
 {# group_name: nome do grupo do evento; None omite a linha (evento isolado ou página do grupo). #}
-{% macro event_card(event, group_name=None) %}
-{% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
+{# coordinates: True se o usuário coordena o evento, False se é da equipe, None se não é. #}
+{% macro event_card(event, group_name=None, coordinates=None) %}
+{% if event.is_active %}
+<button type="submit" form="escolher-evento" name="event_id" value="{{ event.id }}" class="wf-panel consulta-cartao evento-escolha">
+    {{ _event_card_data(event, group_name, coordinates) }}
+</button>
+{% else %}
 <a class="wf-panel consulta-cartao" href="{{ url_for('query_event_detail', event_id=event.id) }}">
-    {% if event.is_active and event.status %}
-    <span class="consulta-situacao consulta-{{ event.status }}">{{ status_labels[event.status] }}</span>
-    {% endif %}
-    <strong>{{ event.name }}</strong>
-    <span class="consulta-dado consulta-local">{{ event.municipality or "Local não informado" }}</span>
-    <span class="consulta-dado consulta-periodo">{{ event.period }}</span>
-    {% if group_name %}
-    <span class="consulta-dado consulta-grupo">
-        <span class="sr-only">Grupo de eventos: </span>{{ group_name }}
-    </span>
-    {% endif %}
-    <span class="consulta-dado consulta-coordenador">
-        <span class="sr-only">Coordenador: </span>{{ event.coordinator or "Coordenador não informado" }}
-    </span>
+    {{ _event_card_data(event, group_name, coordinates) }}
 </a>
+{% endif %}
+{% endmacro %}
+
+{# Formulário que os cartões enviam. Uma vez por página e fora de qualquer outro formulário, #}
+{# como o da edição do grupo, que tem cartões dentro. #}
+{% macro event_choice_form() %}
+<form id="escolher-evento" method="post" action="{{ url_for('select_context') }}" hidden>
+    <input type="hidden" name="next_route" value="index">
+</form>
+{% endmacro %}
+
+{% macro _event_card_data(event, group_name, coordinates) %}
+{% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
+{% if event.is_active and event.status %}
+<span class="consulta-situacao consulta-{{ event.status }}">{{ status_labels[event.status] }}</span>
+{% endif %}
+<strong>{{ event.name }}</strong>
+<span class="consulta-dado consulta-local">{{ event.municipality or "Local não informado" }}</span>
+<span class="consulta-dado consulta-periodo">{{ event.period }}</span>
+{% if group_name %}
+<span class="consulta-dado consulta-grupo">
+    <span class="sr-only">Grupo de eventos: </span>{{ group_name }}
+</span>
+{% endif %}
+<span class="consulta-dado consulta-coordenador">
+    {% if coordinates is none %}
+    <span class="sr-only">Coordenador: </span>{{ event.coordinator or "Coordenador não informado" }}
+    {% else %}
+    {{ "Você coordena" if coordinates else "Você está na equipe" }}
+    {% endif %}
+</span>
 {% endmacro %}

@@ -1,6 +1,7 @@
 {# Campo que indica a UTE num registro: tagging_form.html e emission_form.html. #}
-{# Recebe field_id, empty_text (a opção sem UTE), ute_options, form e read_only. #}
-<label for="{{ field_id }}">UTE</label>
+{# Recebe field_id, empty_text (a opção sem UTE), ute_options, form, read_only e, se o rótulo #}
+{# não for "UTE", field_label. #}
+<label for="{{ field_id }}">{{ field_label | default("UTE") }}</label>
 <div class="select-shell">
     <select id="{{ field_id }}" name="ute_id" class="form-control">
         <option value="">{{ empty_text }}</option>

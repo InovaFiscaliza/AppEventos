@@ -1,7 +1,8 @@
-"""Testes do cadastro de incidente."""
+"""Testes do cadastro e da consulta de incidente."""
 
 from contextlib import nullcontext
 from dataclasses import replace
+from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import Mock
 
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from html_page import HtmlPage
 from psycopg import OperationalError
 
+from src.infra.file_store import FileStore
 from src.modules.common.models import (
     EmittedFrequency,
     Entity,
@@ -24,6 +26,7 @@ from src.modules.issues.models import Issue, IssueAttachment, IssueFiscal
 
 FISCAL_ID = 42
 FORM_URL = "/cadastro/incidente"
+QUERY_URL = "/consulta/incidente"
 TYPES = [
     {"CO_TIPO_INCIDENTE": "BSR", "DE_TIPO_INCIDENTE": "Bloqueador de sinal"},
     {"CO_TIPO_INCIDENTE": "ERB_FAKE", "DE_TIPO_INCIDENTE": "ERB Fake"},
@@ -139,6 +142,53 @@ def test_insert_opens_ticket_for_the_issue(db: dict[str, Mock]) -> None:
     )
 
 
+def test_update_replaces_children_and_keeps_attachments(
+    db: dict[str, Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A edição troca frequências e fiscais, e só apaga os anexos marcados."""
+    delete = Mock()
+    monkeypatch.setattr(IssueHandler, "_delete_batch", delete)
+    monkeypatch.setattr(IssueHandler, "_update_row", Mock(return_value=1))
+
+    assert IssueHandler().update_issue(replace(ISSUE, id=7), (4,))
+
+    assert [call.args for call in delete.call_args_list] == [
+        ("TB_FREQ_EMITIDA", {"ID_INCIDENTE": 7}),
+        ("TB_INCIDENTE_FISCAL", {"ID_INCIDENTE": 7}),
+        ("TB_INCIDENTE_ANEXO", {"ID_INCIDENTE": 7, "ID_INCIDENTE_ANEXO__in": [4]}),
+    ]
+    tables = [call.args[0] for call in db["_insert_batch"].call_args_list]
+    assert set(tables) == {
+        "TB_FREQ_EMITIDA",
+        "TB_INCIDENTE_FISCAL",
+        "TB_INCIDENTE_ANEXO",
+    }
+    # O ticket nasce com o cadastro; a edição não abre outro.
+    db["open_ticket"].assert_not_called()
+
+
+def test_list_keeps_issues_without_entity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lista traz o nome da entidade e mantém os incidentes sem entidade."""
+    rows = {
+        "TB_INCIDENTE": [
+            {"ID_INCIDENTE": 8, "ID_ENTIDADE": 3},
+            {"ID_INCIDENTE": 7, "ID_ENTIDADE": None},
+        ],
+        "TB_ENTIDADE": [{"ID_ENTIDADE": 3, "NO_ENTIDADE": "Rádio Teste Ltda"}],
+    }
+    monkeypatch.setattr(IssueHandler, "_unit_of_work", lambda _: nullcontext())
+    monkeypatch.setattr(
+        IssueHandler, "_select_batch", lambda _, table, *a, **k: rows[table]
+    )
+
+    issues = IssueHandler().list_issues(5)
+
+    assert [(row["ID_INCIDENTE"], row["NO_ENTIDADE"]) for row in issues] == [
+        (8, "Rádio Teste Ltda"),
+        (7, None),
+    ]
+
+
 # --- Formulário ---
 
 
@@ -204,7 +254,6 @@ def test_form_shows_options_and_required_fields(client: TestClient) -> None:
     assert FORM_URL in page.forms and "Salvar incidente" in page.buttons
     assert {
         "notes",
-        "municipality_ibge_code",
         "location",
         "latitude",
         "longitude",
@@ -214,7 +263,7 @@ def test_form_shows_options_and_required_fields(client: TestClient) -> None:
     # Entidade e emissões de RF são opcionais: o painel da entidade abre recolhido.
     assert not {"entity_name", "entity_profile_code"} & page.required
     assert "Entidade não identificada" in page.text
-    assert page.options["municipality_ibge_code"]["3303302"] == "Niterói/RJ"
+    assert page.fields["municipality_ibge_code"] == [""]
     assert page.options["type_code"]["ERB_FAKE"] == "ERB Fake"
     assert page.options["status_code"]["PENDENTE"] == "Pendente"
     assert page.fields["fiscal_ids"] == [str(FISCAL_ID)]
@@ -346,3 +395,187 @@ def test_database_failure_discards_files(
     # A tela pede de novo o arquivo que o navegador não devolve.
     assert "O arquivo escolhido não foi gravado" in response.text
     assert [path for path in attachment_dir.rglob("*") if path.is_file()] == []
+
+
+# --- Consulta ---
+
+
+STORED_ISSUE = {
+    "ID_INCIDENTE": 7,
+    "ID_EVENTO": 5,
+    "CO_TIPO_INCIDENTE": "BSR",
+    "CO_SITUACAO": "PENDENTE",
+    "CO_MUNICIPIO_IBGE": 3304557,
+    "DE_LOCAL": "Portão 3",
+    "VR_LATITUDE": Decimal("-22.912167"),
+    "VR_LONGITUDE": Decimal("-43.230182"),
+    "ID_ENTIDADE": None,
+    "TX_OBSERVACAO": "Bloqueador <perto do palco>",
+    "DH_CRIACAO": datetime(2026, 6, 1, 17, 30, tzinfo=UTC),
+    "FREQUENCIAS": [
+        {
+            "VR_FREQUENCIA_MHZ": Decimal("433.920000"),
+            "VR_BW_KHZ": Decimal("12.500"),
+            "ID_TIPO_APLICACAO": 1,
+        }
+    ],
+    "FISCAIS": [42],
+}
+
+
+@pytest.fixture
+def stored(client: TestClient, monkeypatch: pytest.MonkeyPatch, attachment_dir) -> list:
+    """Simula um incidente com um PDF no evento 5 e registra as atualizações."""
+    updates: list = []
+    attachment = {
+        "ID_INCIDENTE_ANEXO": 4,
+        "NO_ARQUIVO": "laudo.pdf",
+        "DE_TIPO_CONTEUDO": "application/pdf",
+        "QT_TAMANHO_BYTES": 14,
+        "TX_REFERENCIA_ARQUIVO": FileStore().save(
+            "incidente/2026/06", b"%PDF-1.7 laudo", ".pdf"
+        ),
+        "DH_CRIACAO": datetime(2026, 6, 1, 17, 30, tzinfo=UTC),
+    }
+    issue = {**STORED_ISSUE, "ANEXOS": [attachment]}
+    other_event = {**issue, "ID_INCIDENTE": 6, "ID_EVENTO": 6}
+    listed = [
+        {**issue, "NO_ENTIDADE": None},
+        {
+            **issue,
+            "ID_INCIDENTE": 8,
+            "CO_TIPO_INCIDENTE": "ERB_FAKE",
+            "CO_SITUACAO": "RELATADA",
+            "NO_ENTIDADE": "Rádio Teste Ltda",
+        },
+    ]
+    for name, method in {
+        "list_issues": lambda self, event_id: listed,
+        "get_issue": lambda self, issue_id: {7: issue, 6: other_event}.get(issue_id),
+        "list_attachments": lambda self, issue_id: [attachment],
+        "get_attachment": lambda self, issue_id, attachment_id: {
+            (7, 4): {**attachment, "ID_EVENTO": 5},
+            (6, 4): {**attachment, "ID_EVENTO": 6},
+        }.get((issue_id, attachment_id)),
+        "update_issue": lambda self, issue, removed=(): (
+            updates.append((issue, removed)) or True
+        ),
+    }.items():
+        monkeypatch.setattr(IssueHandler, name, method)
+    return updates
+
+
+def test_query_lists_issues_of_work_event(client: TestClient, stored: list) -> None:
+    """A lista mostra os incidentes no horário de Brasília, com ou sem entidade."""
+    page = HtmlPage(client.get(QUERY_URL).text)
+
+    assert {f"{QUERY_URL}/7", f"{QUERY_URL}/8"} <= page.links
+    assert "Bloqueador de sinal" in page.text and "ERB Fake" in page.text
+    assert "Entidade não identificada" in page.text
+    assert "Rádio Teste Ltda" in page.text
+    assert "Portão 3 · Rio de Janeiro/RJ" in page.text
+    assert "Pendente" in page.text and "Relatada" in page.text
+    assert "01/06/2026 14:30" in page.text
+
+
+def test_outsider_reads_but_does_not_edit(
+    client: TestClient, sign_in, stored: list
+) -> None:
+    """Quem não é da equipe abre a lista e o detalhe, sempre em leitura."""
+    events = [{"ID_EVENTO": 5, "NO_EVENTO": "Carnaval"}]
+    outsider = sign_in("fiscal", {}, events, FISCAL_ID)
+    outsider.post("/contexto", data={"event_id": 5}, follow_redirects=False)
+
+    assert f"{QUERY_URL}/7" in HtmlPage(outsider.get(QUERY_URL).text).links
+    page = HtmlPage(outsider.get(f"{QUERY_URL}/7?edit=1").text)
+    assert "Somente leitura" in page.text
+    assert {"location", "notes"} & set(page.disabled_fields)
+    assert "Salvar alterações" not in page.buttons
+    assert "Editar incidente" not in page.link_targets
+
+
+def test_query_detail_is_read_only_then_editable(
+    client: TestClient, stored: list
+) -> None:
+    """O detalhe abre em leitura com os valores gravados; ?edit=1 libera os campos."""
+    url = f"{QUERY_URL}/7"
+    page = HtmlPage(client.get(url).text)
+
+    assert {"location", "notes", "type_code"} <= set(page.disabled_fields)
+    assert page.link_targets["Editar incidente"] == f"{url}?edit=1"
+    assert page.fields["notes"] == ["Bloqueador <perto do palco>"]
+    assert page.fields["latitude"] == ["-22.912167"]
+    assert page.fields["municipality_ibge_code"] == ["3304557"]
+    assert page.fields["frequencies_mhz"] == ["433.92"]
+    assert page.fields["bandwidths_khz"] == ["12.5"]
+    assert page.fields["fiscal_ids"] == ["42"]
+    assert "01/06/2026 14:30" in client.get(url).text
+    assert f"{url}/anexos/4" in page.links and "laudo.pdf" in page.text
+    assert "Salvar incidente" not in page.buttons
+
+    page = HtmlPage(client.get(f"{url}?edit=1").text)
+    assert "location" not in page.disabled_fields
+    assert "Salvar alterações" in page.buttons and url in page.forms
+
+
+def test_query_saves_changes(client: TestClient, stored: list, attachment_dir) -> None:
+    """Salvar valida como no cadastro, troca os anexos e volta à leitura."""
+    url = f"{QUERY_URL}/7"
+    form = {
+        **VALID_FORM,
+        "status_code": "RELATADA",
+        "removed_attachment_ids": ["4"],
+    }
+
+    error = client.post(url, data={**form, "location": ""})
+    assert error.status_code == 400 and "Informe o local" in error.text
+    assert stored == []
+
+    response = client.post(url, data=form, files=[PDF], follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, "7")
+    ((issue, removed),) = stored
+    assert (issue.id, issue.status_code, removed) == (7, "RELATADA", (4,))
+    # Na pasta fica só o arquivo novo; o do anexo excluído é apagado.
+    files = [path for path in attachment_dir.rglob("*") if path.is_file()]
+    assert files == [attachment_dir / issue.attachments[0].file_reference]
+    assert "Incidente atualizado" in client.get(url).text
+
+
+def test_query_attachment_opens_in_the_browser(
+    client: TestClient, stored: list
+) -> None:
+    """O PDF abre com o nome enviado; PDF não tem miniatura."""
+    url = f"{QUERY_URL}/7/anexos/4"
+    response = client.get(url)
+
+    assert response.content == b"%PDF-1.7 laudo"
+    assert response.headers["content-disposition"].startswith("inline")
+    assert client.get(f"{url}/miniatura").status_code == 404
+
+
+def test_query_hides_issues_of_other_events(client: TestClient, stored: list) -> None:
+    """Um incidente de outro evento, ou inexistente, não é aberto nem alterado."""
+    for issue_id in (6, 99):
+        url = f"{QUERY_URL}/{issue_id}"
+        assert client.get(url).status_code == 404
+        assert client.get(f"{url}/anexos/4").status_code == 404
+        assert client.post(url, data=VALID_FORM).status_code == 404
+    assert stored == []
+
+
+@pytest.mark.parametrize(
+    ("route", "path"),
+    [
+        ("query_issue_detail", QUERY_URL),
+        ("query_suspicious_emission_detail", "/consulta/emissao-suspeita"),
+    ],
+)
+def test_changing_event_goes_back_to_the_list(
+    client: TestClient, route: str, path: str
+) -> None:
+    """Ao trocar de evento num registro, o usuário vai à lista do novo evento."""
+    response = client.post(
+        "/contexto", data={"event_id": 5, "next_route": route}, follow_redirects=False
+    )
+
+    assert response.headers["location"] == f"http://testserver{path}"
