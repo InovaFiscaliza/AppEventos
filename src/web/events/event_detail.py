@@ -138,8 +138,9 @@ def event_detail_flags(event: DbRow, permissions: EventPermissions) -> dict[str,
 
     Returns:
         dict[str, bool]: `is_active`, `can_edit`, `can_delete`,
-            `can_reactivate`, `can_manage_batches` e `has_group`, se o evento
-            gravado é de um grupo, qualquer que seja a escolha do formulário.
+            `can_reactivate`, `can_manage_batches`, `has_group` e `has_action`,
+            se o evento gravado é de um grupo e se tem ação de inspeção, quaisquer
+            que sejam as escolhas do formulário.
     """
     event_id, is_active = event["ID_EVENTO"], event["IC_ATIVO"] == 1
     return {
@@ -149,6 +150,7 @@ def event_detail_flags(event: DbRow, permissions: EventPermissions) -> dict[str,
         "can_reactivate": not is_active and permissions.is_elevated,
         "can_manage_batches": is_active and permissions.can_manage_label_batches(),
         "has_group": event["ID_GRUPO_EVENTO"] is not None,
+        "has_action": event["CO_ACAO_INSPECAO"] is not None,
     }
 
 

@@ -169,8 +169,12 @@ class EventRegistration(Registration):
             current (DbRow): Evento gravado.
 
         Returns:
-            bool: True quando o código é o mesmo.
+            bool: True quando o código é o mesmo, ou continua vazio no evento
+                sem ação.
         """
+        if current["CO_ACAO_INSPECAO"] is None:
+            # Um código inválido não é "sem ação": segue para a validação.
+            return not data.inspection_action_code.strip()
         return (
             self.parse_action_code(data.inspection_action_code)
             == current["CO_ACAO_INSPECAO"]
@@ -307,11 +311,13 @@ class EventRegistration(Registration):
                 evento não existir mais ou já tiver sido reativado.
             psycopg.Error: Se a consulta ou a gravação falhar.
         """
-        message, _ = self.describe_registered_action(
-            event["CO_ACAO_INSPECAO"], event["ID_EVENTO"]
-        )
-        if message:
-            raise EventError(f"{message} Desative-o antes de reativar este.")
+        # Vários eventos podem estar sem ação ao mesmo tempo.
+        if event["CO_ACAO_INSPECAO"] is not None:
+            message, _ = self.describe_registered_action(
+                event["CO_ACAO_INSPECAO"], event["ID_EVENTO"]
+            )
+            if message:
+                raise EventError(f"{message} Desative-o antes de reativar este.")
         with self._translate_event_error(None), closing(EventHandler()) as handler:
             found = handler.reactivate_event(event["ID_EVENTO"])
         if not found:
@@ -340,7 +346,7 @@ class EventRegistration(Registration):
                 InspectionAction | None]: Evento (com `id` na edição), IDs da
                 equipe cadastrada, nomes do responsável e dos demais fiscais
                 novos, município para exibição e ação consultada agora no
-                eFiscaliza (None quando a edição conserva a ação gravada).
+                eFiscaliza (None sem ação ou quando a edição conserva a gravada).
 
         Raises:
             EventError: Se os dados forem inválidos ou uma consulta externa
@@ -372,6 +378,9 @@ class EventRegistration(Registration):
                 current["CO_ACAO_INSPECAO"],
                 current["TX_ACAO_INSPECAO"],
             )
+        elif current is None and not data.inspection_action_code.strip():
+            # O evento pode ser preparado antes de existir a ação no eFiscaliza.
+            inspection_action_code, action_text = None, None
         else:
             inspection_action_code, action = self._validate_action(
                 data.inspection_action_code,
@@ -740,7 +749,10 @@ class EventRegistration(Registration):
         municipality: str | None,
         event_id: int | None,
     ) -> tuple[int, InspectionAction]:
-        """Confirma no eFiscaliza a ação de inspeção, obrigatória e exclusiva do evento.
+        """Confirma no eFiscaliza a ação de inspeção, exclusiva do evento.
+
+        Só é chamada com um código a conferir ou quando se tenta tirar a ação de
+        um evento que já tem uma, o que não é permitido.
 
         Args:
             code (str): Código numérico da ação.
@@ -759,7 +771,10 @@ class EventRegistration(Registration):
             psycopg.Error: Se a busca por outro evento com a mesma ação falhar.
         """
         if not code.strip():
-            raise EventError("Informe o código da ação de inspeção.", municipality)
+            raise EventError(
+                "O evento já tem ação de inspeção: ela pode ser trocada, não retirada.",
+                municipality,
+            )
         inspection_action_code = self.parse_action_code(code)
         if inspection_action_code is None:
             raise EventError("Informe um código de ação válido.", municipality)
@@ -799,7 +814,7 @@ class EventRegistration(Registration):
             new_team (tuple[str | None, list[str]]): Responsável e demais fiscais
                 novos.
             action (InspectionAction | None): Ação lida no eFiscaliza, ou None
-                quando a edição conserva a ação gravada sem nova consulta.
+                sem ação ou quando a edição conserva a gravada sem nova consulta.
             municipality (str | None): Município a reapresentar em caso de erro.
 
         Returns:
@@ -815,7 +830,7 @@ class EventRegistration(Registration):
             return
         if action is None:
             raise EventError(
-                "Verifique a ação novamente para incluir fiscais ainda não "
+                "Verifique a ação de inspeção para incluir fiscais ainda não "
                 "cadastrados.",
                 municipality,
             )

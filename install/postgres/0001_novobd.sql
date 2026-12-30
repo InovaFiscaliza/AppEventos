@@ -361,7 +361,7 @@ CREATE TABLE IF NOT EXISTS "TB_EVENTO" (
     "VR_LONGITUDE"           NUMERIC(9, 6),
     "CO_MUNICIPIO_IBGE"      INTEGER,
     "SG_UF"                  CHAR(2),
-    "CO_ACAO_INSPECAO"       INTEGER       NOT NULL,
+    "CO_ACAO_INSPECAO"       INTEGER,
     "TX_ACAO_INSPECAO"       TEXT,
     "ID_FISCAL_RESPONSAVEL"  INTEGER,
     "IC_COORDENACAO_RESPONSAVEL" SMALLINT GENERATED ALWAYS AS
@@ -439,12 +439,12 @@ WHERE NOT EXISTS (
 \gexec
 
 -- Cada ação de inspeção do eFiscaliza pertence a um único evento ativo; eventos
--- excluídos (IC_ATIVO = 0) liberam a ação para um novo cadastro.
--- Em um banco anterior, renomeia as colunas *_ACAO_FISCALIZACAO e exige que os eventos
--- já tenham códigos preenchidos e distintos entre os ativos. Os dados não são corrigidos aqui.
+-- excluídos (IC_ATIVO = 0) liberam a ação para um novo cadastro. O evento pode ser
+-- cadastrado sem ação (NULL), informada depois; o índice único não compara os NULL.
+-- Em um banco anterior, renomeia as colunas *_ACAO_FISCALIZACAO e exige que os códigos
+-- preenchidos sejam distintos entre os ativos. Os dados não são corrigidos aqui.
 DO $acao_inspecao$
 DECLARE
-    sem_codigo TEXT;
     repetidos TEXT;
 BEGIN
     IF EXISTS (
@@ -464,18 +464,12 @@ BEGIN
         ALTER TABLE "TB_EVENTO" RENAME COLUMN "TX_ACAO_FISCALIZACAO" TO "TX_ACAO_INSPECAO";
     END IF;
 
-    SELECT string_agg("ID_EVENTO"::TEXT, ', ' ORDER BY "ID_EVENTO") INTO sem_codigo
-    FROM "TB_EVENTO" WHERE "CO_ACAO_INSPECAO" IS NULL;
-    IF sem_codigo IS NOT NULL THEN
-        RAISE EXCEPTION 'Eventos sem ação de inspeção: %. Informe o código antes de migrar.', sem_codigo;
-    END IF;
-
     SELECT string_agg(format('ação %s nos eventos %s', codigo, eventos), '; ') INTO repetidos
     FROM (
         SELECT "CO_ACAO_INSPECAO" AS codigo,
                string_agg("ID_EVENTO"::TEXT, ', ' ORDER BY "ID_EVENTO") AS eventos
         FROM "TB_EVENTO"
-        WHERE "IC_ATIVO" = 1
+        WHERE "IC_ATIVO" = 1 AND "CO_ACAO_INSPECAO" IS NOT NULL
         GROUP BY "CO_ACAO_INSPECAO"
         HAVING count(*) > 1
     ) AS duplicadas;
@@ -493,7 +487,7 @@ BEGIN
     END IF;
 END
 $acao_inspecao$;
-ALTER TABLE "TB_EVENTO" ALTER COLUMN "CO_ACAO_INSPECAO" SET NOT NULL;
+ALTER TABLE "TB_EVENTO" ALTER COLUMN "CO_ACAO_INSPECAO" DROP NOT NULL;
 
 CREATE INDEX IF NOT EXISTS "IX_TB_EVENTO_01" ON "TB_EVENTO" ("CO_MUNICIPIO_IBGE");
 CREATE INDEX IF NOT EXISTS "IX_TB_EVENTO_02" ON "TB_EVENTO" ("ID_FISCAL_RESPONSAVEL");

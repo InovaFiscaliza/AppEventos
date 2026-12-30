@@ -291,6 +291,19 @@ def test_save_builds_the_event(client: TestClient, insert: Mock) -> None:
     assert batches == []
 
 
+def test_event_can_be_saved_without_action(
+    client: TestClient, insert: Mock, action: Mock
+) -> None:
+    """Sem código, o evento é gravado sem ação e sem consultar o eFiscaliza."""
+    form = {**FORM, "inspection_action_code": " ", "action_receipt": ""}
+    response = client.post(FORM_URL, data=form, follow_redirects=False)
+
+    assert response.status_code == 303
+    columns = insert.call_args.args[0].columns()
+    assert (columns["CO_ACAO_INSPECAO"], columns["TX_ACAO_INSPECAO"]) == (None, None)
+    action.assert_not_called()
+
+
 def test_event_and_team_are_written_together(
     client: TestClient, connection: MagicMock
 ) -> None:
@@ -340,7 +353,7 @@ def test_new_event_becomes_work_event(
         ({"latitude": "", "longitude": ""}, "Informe a latitude e a longitude."),
         ({"longitude": ""}, "Informe a latitude e a longitude."),
         ({"responsible_fiscal_id": ""}, "Selecione o fiscal responsável."),
-        ({"inspection_action_code": " "}, "Informe o código da ação de inspeção."),
+        ({"inspection_action_code": "abc"}, "Informe um código de ação válido."),
         ({"action_receipt": ""}, "O código não corresponde à ação consultada."),
         ({"in_group": "1"}, "Selecione o grupo de eventos."),
         ({"in_group": "1", "event_group_id": "abc"}, "grupo"),
@@ -367,7 +380,7 @@ def test_invalid_event_is_not_saved(
     assert page.fields["fiscal_ids"] == ["8"]
     assert page.fields.get("new_fiscal_names", []) == form.get("new_fiscal_names", [])
     # A ação volta com o texto do comprovante, não com o do navegador.
-    if form["action_receipt"] and form["inspection_action_code"].strip():
+    if form["action_receipt"] and form["inspection_action_code"] == "1":
         assert page.fields["texto-acao-evento"] == ["ACAO_1"]
     insert.assert_not_called()
 

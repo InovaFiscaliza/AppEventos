@@ -47,8 +47,9 @@ class Event:
             até o responsável novo da ação ser gravado em TB_FISCAL.
         has_labeling_test (bool): IC_TESTE_ETIQUETAGEM.
         notes (str | None): TX_OBSERVACAO.
-        inspection_action_code (int): CO_ACAO_INSPECAO.
-        inspection_action (str): TX_ACAO_INSPECAO, o identificador da ação.
+        inspection_action_code (int | None): CO_ACAO_INSPECAO; None enquanto o
+            evento não tem ação.
+        inspection_action (str | None): TX_ACAO_INSPECAO, o identificador da ação.
         event_group_id (int | None): ID_GRUPO_EVENTO; None no evento isolado.
         id (int | None): ID_EVENTO; None antes de gravar.
 
@@ -68,8 +69,8 @@ class Event:
     responsible_fiscal_id: int | None
     has_labeling_test: bool
     notes: str | None
-    inspection_action_code: int
-    inspection_action: str
+    inspection_action_code: int | None
+    inspection_action: str | None
     event_group_id: int | None = None
     id: int | None = None
 
@@ -359,7 +360,8 @@ class EventFormData(LabelFieldsData):
             da ação, ou texto vazio. Exclui responsible_fiscal_id.
         new_fiscal_names (list[str]): Nomes dos demais fiscais da ação ainda não
             cadastrados, gravados em TB_FISCAL junto com o evento.
-        inspection_action_code (str): Código numérico da ação de inspeção.
+        inspection_action_code (str): Código numérico da ação de inspeção; vazio
+            enquanto o evento não tem ação.
         action_receipt (str): Comprovante emitido na consulta da ação.
         linked_batch_ids (list[str]): ID_LOTE_ETIQUETA dos lotes do grupo marcados
             para o evento.

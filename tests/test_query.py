@@ -349,7 +349,7 @@ def test_kept_action_refuses_new_fiscais(login, db, monkeypatch) -> None:
     response = login("admin").post(URL, data=form(new_fiscal_names=["Fiscal Novo"]))
 
     assert response.status_code == 400
-    assert "Verifique a ação novamente para incluir fiscais" in response.text
+    assert "Verifique a ação de inspeção para incluir fiscais" in response.text
     assert (db.events, db.team) == before
     insert.assert_not_called()
 
@@ -377,6 +377,45 @@ def test_changed_action_requires_receipt(login, db) -> None:
     )
     assert db.events[5]["CO_ACAO_INSPECAO"] == 999
     assert db.events[5]["TX_ACAO_INSPECAO"] == "ACAO_NOVA"
+
+
+def test_action_can_be_added_later(login, db, external) -> None:
+    """O evento sem ação é salvo assim e recebe a ação depois, já verificada."""
+    db.events[5].update(CO_ACAO_INSPECAO=None, TX_ACAO_INSPECAO=None)
+    client = login("coordinator")
+    before = deepcopy(db.events)
+
+    kept = client.post(
+        URL, data=form(inspection_action_code=""), follow_redirects=False
+    )
+    assert kept.status_code == 303 and db.events == before
+    external["action"].assert_not_called()
+
+    # Um código inválido não passa por "sem ação".
+    refused = client.post(URL, data=form(inspection_action_code="abc"))
+    assert refused.status_code == 400
+    assert "Informe um código de ação válido." in refused.text
+
+    receipt = ActionReceipt().issue(999, "ACAO_NOVA", FISCAL_ID)
+    added = client.post(
+        URL,
+        data=form(inspection_action_code="999", action_receipt=receipt),
+        follow_redirects=False,
+    )
+    assert added.status_code == 303
+    assert db.events[5]["CO_ACAO_INSPECAO"] == 999
+    assert db.events[5]["TX_ACAO_INSPECAO"] == "ACAO_NOVA"
+
+
+def test_saved_action_cannot_be_removed(login, db) -> None:
+    """A ação gravada pode ser trocada, mas não retirada."""
+    before = deepcopy(db.events)
+
+    response = login("admin").post(URL, data=form(inspection_action_code=" "))
+
+    assert response.status_code == 400
+    assert "ela pode ser trocada, não retirada." in response.text
+    assert db.events == before
 
 
 def test_team_failure_rolls_back_event(
@@ -450,6 +489,16 @@ def test_reactivation_refused_when_action_is_taken(login, db) -> None:
     assert db.events[5]["IC_ATIVO"] == 0
     assert "O evento não foi reativado" in response.text
     assert "Novo" in response.text and "(nº 6)" in response.text
+
+
+def test_event_without_action_is_reactivated(login, db) -> None:
+    """Outro evento ativo também sem ação não impede a reativação."""
+    db.events[5].update(CO_ACAO_INSPECAO=None, TX_ACAO_INSPECAO=None, IC_ATIVO=0)
+    db.events[6] = {**db.events[5], "ID_EVENTO": 6, "IC_ATIVO": 1}
+
+    login("admin").post(f"{URL}/reativar", follow_redirects=False)
+
+    assert db.events[5]["IC_ATIVO"] == 1
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,6 @@
 {# Formulário de evento, compartilhado por events/event_new.html e events/event_detail.html. #}
 {# Quem inclui define mode ("cadastro" ou "consulta"), form_action, failure_title, confirmation_title e confirmation_label. #}
+{# has_action: o evento gravado já tem ação de inspeção, que pode ser trocada, mas não retirada. #}
 {% from "events/partials/label_fields.html" import label_block %}
 {% from "events/partials/label_svg.html" import label_svg %}
 {# As etiquetas são escolhidas no cadastro e, na edição, por quem pode mudá-las. #}
@@ -21,14 +22,17 @@
                     {# data-estado é controlado por evento.js e define a cor e o ícone da verificação. #}
                     <div id="campo-acao-evento" class="form-campo-com-icone">
                         <input id="codigo-acao-evento" name="inspection_action_code" class="form-control" type="text"
-                               inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" required
+                               inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10"{% if has_action %} required{% endif %}
                                value="{{ inspection_action_code or '' }}" data-acao-url="{{ action_lookup_url }}"
-                               aria-describedby="status-acao-evento">
+                               aria-describedby="{% if not (has_action or read_only) %}dica-acao-evento {% endif %}status-acao-evento">
                         <button type="button" id="consultar-acao-evento" class="form-campo-acao form-campo-consultar"
                                 aria-label="Verificar ação de fiscalização" title="Verificar ação de fiscalização">
                             <span aria-hidden="true"></span>
                         </button>
                     </div>
+                    {% if not (has_action or read_only) %}
+                    <small id="dica-acao-evento">Opcional: pode ser informada depois, na edição do evento.</small>
+                    {% endif %}
                     <p id="status-acao-evento" class="equipe-status evento-acao-status" role="status"></p>
                     <input id="comprovante-acao-evento" name="action_receipt" type="hidden"
                            value="{{ action_receipt or '' }}">

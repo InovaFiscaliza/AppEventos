@@ -484,6 +484,56 @@ def test_event_form_sends_event_team_and_label_batches(
     ] == [("UM_LOCAL", "RIO", 1, 500), ("NAO_PERMITIDO", None, 900, 950)]
 
 
+def test_event_is_saved_without_action_and_receives_it_later(
+    page: Page, new_event: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O código é opcional; na edição, a ação só completa o que falta."""
+    page.goto("/eventos/novo")
+    page.get_by_label("Nome do evento").fill("Preparação")
+    page.get_by_label("Data de início").fill("2027-03-01")
+    page.get_by_label("Data de fim").fill("2027-03-05")
+    page.get_by_label("Latitude").fill("-15.7939")
+    page.get_by_label("Longitude").fill("-47.8828")
+    page.get_by_label("Latitude").press("Tab")
+    expect(page.get_by_label("Município")).to_have_value(re.compile("Brasília"))
+    page.get_by_label("Fiscal responsável").select_option(label="Fiscal de teste")
+    page.get_by_role("button", name="Salvar evento").click()
+    expect(page.locator("#resumo-acao-evento")).to_have_text("Não informado")
+    page.locator("#confirmar-cadastro-evento").click()
+    expect(page.get_by_text("Evento cadastrado")).to_be_visible()
+
+    event = new_event.call_args.args[0]
+    assert (event.inspection_action_code, event.inspection_action) == (None, None)
+
+    update = Mock(return_value=True)
+    row = {**event.columns(), "ID_EVENTO": 5, "IC_ATIVO": 1, "EQUIPE": [7]}
+    stub(
+        monkeypatch,
+        EventHandler,
+        get_event={**row, "MUNICIPIO": "Brasília (DF)"},
+        update_event=update,
+    )
+    stub(monkeypatch, LabelBatchHandler, list_batches=[], list_waiting_batches=[])
+    page.goto("/consulta/evento/5?edit=1")
+    page.get_by_label("Código da ação").fill("248368")
+    page.get_by_role("button", name="Verificar ação de fiscalização").click()
+    expect(page.get_by_label("Ação de fiscalização", exact=True)).to_have_value(
+        "ACAO_2026_00162"
+    )
+    page.get_by_role("button", name="Salvar alterações").click()
+    page.locator("#confirmar-cadastro-evento").click()
+    page.wait_for_url(re.compile(r"/consulta/evento/5$"))
+
+    saved, team = update.call_args.args[:2]
+    assert (saved.inspection_action_code, saved.inspection_action) == (
+        248368,
+        "ACAO_2026_00162",
+    )
+    # O que já estava preenchido fica; a equipe da ação se soma à do evento.
+    assert (saved.name, saved.start_date) == ("Preparação", date(2027, 3, 1))
+    assert set(team) == {7, 8}
+
+
 def test_event_of_a_group_uses_its_waiting_labels(
     page: Page, new_event: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
