@@ -98,13 +98,28 @@ class RecordHandler(ResponsibleHandler):
                 columns=(key, "ID_ENTIDADE", "DH_CRIACAO", *self.list_columns),
                 order_by=((self.list_order, "DESC"), (key, "DESC")),
             )
-            # Duas leituras em vez de JOIN: o JOIN do DbHandler é INNER e
-            # deixaria de fora os registros sem entidade.
-            entities = self._select_batch(
-                Entity.TABLE,
-                {"ID_ENTIDADE__in": list({r["ID_ENTIDADE"] for r in records} - {None})},
-                columns=("ID_ENTIDADE", "NO_ENTIDADE"),
-            )
+            return self._add_entity_names(records)
+
+    def _add_entity_names(self, records: list[DbRow]) -> list[DbRow]:
+        """Acrescenta a cada registro o nome da entidade dele.
+
+        Args:
+            records (list[DbRow]): Linhas com `ID_ENTIDADE`.
+
+        Returns:
+            list[DbRow]: As mesmas linhas com `NO_ENTIDADE`, None no registro sem
+                entidade.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        # Duas leituras em vez de JOIN: o JOIN do DbHandler é INNER e deixaria de
+        # fora os registros sem entidade.
+        entities = self._select_batch(
+            Entity.TABLE,
+            {"ID_ENTIDADE__in": list({r["ID_ENTIDADE"] for r in records} - {None})},
+            columns=("ID_ENTIDADE", "NO_ENTIDADE"),
+        )
         names = {row["ID_ENTIDADE"]: row["NO_ENTIDADE"] for row in entities}
         return [
             {**row, "NO_ENTIDADE": names.get(row["ID_ENTIDADE"])} for row in records

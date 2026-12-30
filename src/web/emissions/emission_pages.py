@@ -33,7 +33,9 @@ class EmissionPages(PlacedRecordPages):
     }
     id_name = "emission_id"
     prefix = "emissao"
-    form_template = "emissions/emission_form.html"
+    new_page = "emissions/emission_new.html"
+    list_page = "emissions/emission_list.html"
+    detail_page = "emissions/emission_detail.html"
     kind_column = "CO_IDENTIFICACAO"
     location_column = "DE_LOCAL_REGIAO"
     title = "Emissões suspeitas"

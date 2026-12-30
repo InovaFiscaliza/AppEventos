@@ -30,7 +30,9 @@ class IssuePages(PlacedRecordPages):
     }
     id_name = "issue_id"
     prefix = "incidente"
-    form_template = "issues/issue_form.html"
+    new_page = "issues/issue_new.html"
+    list_page = "issues/issue_list.html"
+    detail_page = "issues/issue_detail.html"
     kind_column = "CO_TIPO_INCIDENTE"
     location_column = "DE_LOCAL"
     title = "Incidentes"

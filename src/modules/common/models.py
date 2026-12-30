@@ -467,9 +467,12 @@ class PlacedRecord(Record):
 # --- Ticket ---
 
 # TB_SITUACAO_TICKET, na ordem do tratamento.
-TICKET_PENDING = "PENDENTE"
-TICKET_DONE_BY_FISCAL = "CONCLUIDA_FISCAL"
-TICKET_CLOSED = "CONCLUIDA_COORD"
+TICKET_CREATED = "CRIADA"
+TICKET_IN_PROGRESS = "EM_ANDAMENTO"
+TICKET_REPORTED = "RELATADO"
+TICKET_CHECKED = "CONFERIDO"
+# Com os fiscais: o ticket ainda pode ser editado e relatado.
+TICKET_EDITABLE = (TICKET_CREATED, TICKET_IN_PROGRESS)
 # Prioridade (TB_PRIORIDADE_TICKET) do ticket aberto pelo sistema.
 DEFAULT_TICKET_PRIORITY = "MEDIA"
 
@@ -614,7 +617,7 @@ class Ticket:
 
     Returns:
         Ticket: Ticket validado. A situação não vem aqui: todo ticket abre
-            pendente e só muda pelo TicketWorkflow.
+            como Criado e só muda pelo TicketWorkflow.
     """
 
     TABLE: ClassVar[str] = "TB_TICKET"

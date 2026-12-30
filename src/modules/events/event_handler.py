@@ -349,10 +349,10 @@ class EventHandler(LabelBatchWriter):
             event_id (int): Identificador do evento.
 
         Returns:
-            DbRow | None: O de get_event com `FISCAIS` (list_team), `GRUPO`
-                (EventGroup ou None) e `EVENTOS_GRUPO`, as linhas de
-                list_summaries dos outros eventos ativos do grupo. None se o
-                evento não existir.
+            DbRow | None: O de get_event com `FISCAIS` (list_team), `REGISTROS`
+                (count_records), `GRUPO` (EventGroup ou None) e `EVENTOS_GRUPO`,
+                as linhas de list_summaries dos outros eventos ativos do grupo.
+                None se o evento não existir.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
@@ -366,6 +366,7 @@ class EventHandler(LabelBatchWriter):
             return {
                 **event,
                 "FISCAIS": self.list_team(event_id),
+                "REGISTROS": self.count_records(event_id, group_id),
                 "GRUPO": None if group_id is None else self.get_event_group(group_id),
                 "EVENTOS_GRUPO": [
                     row
@@ -375,6 +376,92 @@ class EventHandler(LabelBatchWriter):
                     and row["ID_EVENTO"] != event_id
                 ],
             }
+
+    def count_records(
+        self, event_id: int, group_id: int | None
+    ) -> dict[str, dict[str, int]]:
+        """Conta os registros, os tickets e as UTEs que valem num evento.
+
+        Args:
+            event_id (int): Identificador do evento.
+            group_id (int | None): Grupo do evento, ou None.
+
+        Returns:
+            dict[str, dict[str, int]]: Quantidade por CO_SITUACAO em `emissions`,
+                `issues` e `tickets`, sem as situações vazias; em `tagging`,
+                `tests`, `devices` (soma de QT_EQUIPAMENTO) e `approved_devices`
+                (só os homologados); em `utes`, os atos do evento (`event`) e, se
+                houver grupo, os dele (`group`), e as faixas autorizadas por
+                todos (`bands`, uma por frequência de cada estação).
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        where = {"ID_EVENTO": event_id}
+        quantity = {"QUANTIDADE": ("count", None, None)}
+        tables = {
+            "emissions": "TB_EMISSAO_SUSPEITA",
+            "issues": "TB_INCIDENTE",
+            "tickets": "TB_TICKET",
+        }
+        with self._unit_of_work():
+            tagging = self._select_aggregate(
+                "TB_TESTE_ETIQUETAGEM",
+                {
+                    "tests": ("count", None, None),
+                    "devices": ("sum", "QT_EQUIPAMENTO", None),
+                    "approved_devices": (
+                        "sum",
+                        "QT_EQUIPAMENTO",
+                        {"IC_EQUIPAMENTO_HOMOLOGADO": 1},
+                    ),
+                },
+                where=where,
+            )[0]
+            owners = {"event": where}
+            if group_id is not None:
+                owners["group"] = {"ID_GRUPO_EVENTO": group_id}
+            ute_ids = {
+                owner: [
+                    row["ID_UTE"]
+                    for row in self._select_batch(
+                        "TB_UTE", filters, columns=("ID_UTE",)
+                    )
+                ]
+                for owner, filters in owners.items()
+            }
+            stations = self._select_batch(
+                "TB_UTE_ESTACAO",
+                {"ID_UTE__in": [ute_id for ids in ute_ids.values() for ute_id in ids]},
+                columns=("ID_UTE_ESTACAO",),
+            )
+            bands = self._select_aggregate(
+                "TB_UTE_FREQUENCIA",
+                quantity,
+                where={
+                    "ID_UTE_ESTACAO__in": [row["ID_UTE_ESTACAO"] for row in stations]
+                },
+            )
+            counts = {
+                name: {
+                    str(row["CO_SITUACAO"]): cast(int, row["QUANTIDADE"])
+                    for row in self._select_aggregate(
+                        table, quantity, group_by=("CO_SITUACAO",), where=where
+                    )
+                }
+                for name, table in tables.items()
+            }
+        return {
+            # A soma volta como Decimal, ou None sem nenhum teste.
+            "tagging": {
+                name: int(cast(int, value or 0)) for name, value in tagging.items()
+            },
+            "utes": {
+                **{owner: len(ids) for owner, ids in ute_ids.items()},
+                "bands": cast(int, bands[0]["QUANTIDADE"]),
+            },
+            **counts,
+        }
 
     def has_labels(self, event_id: int) -> bool:
         """Indica se o evento já tem lote de etiquetas ou etiquetas afixadas.

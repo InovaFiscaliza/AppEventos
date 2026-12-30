@@ -4,8 +4,9 @@ from collections.abc import Collection, Sequence
 
 from src.infra.db_handler import DbRow
 from src.modules.common.models import (
-    TICKET_CLOSED,
-    TICKET_PENDING,
+    TICKET_CHECKED,
+    TICKET_EDITABLE,
+    TICKET_IN_PROGRESS,
     Ticket,
     TicketEmission,
     TicketFiscal,
@@ -198,7 +199,7 @@ class TicketHandler(TicketOpeningHandler):
     def update_ticket(
         self, ticket_id: int, ticket: Ticket, operations: Sequence[TicketOperation]
     ) -> bool:
-        """Atualiza um ticket pendente, substitui os vínculos e registra as mudanças.
+        """Atualiza um ticket editável, substitui os vínculos e registra as mudanças.
 
         Args:
             ticket_id (int): ID_TICKET.
@@ -206,7 +207,7 @@ class TicketHandler(TicketOpeningHandler):
             operations (Sequence[TicketOperation]): Uma por campo alterado.
 
         Returns:
-            bool: False se o ticket não existir ou não estiver mais pendente.
+            bool: False se o ticket não existir ou já estiver relatado ou conferido.
 
         Raises:
             psycopg.Error: Se o PostgreSQL rejeitar a gravação.
@@ -214,7 +215,7 @@ class TicketHandler(TicketOpeningHandler):
         where = {
             "ID_TICKET": ticket_id,
             "ID_EVENTO": ticket.event_id,
-            "CO_SITUACAO": TICKET_PENDING,
+            "CO_SITUACAO__in": list(TICKET_EDITABLE),
         }
         with self._unit_of_work():
             if not self._update_row(Ticket.TABLE, ticket.columns(), where):
@@ -234,13 +235,13 @@ class TicketHandler(TicketOpeningHandler):
     ) -> bool:
         """Registra uma operação e, se houver, a nova situação do ticket.
 
-        Ao encerrar, as emissões e os incidentes sem outro ticket aberto passam
+        Ao conferir, as emissões e os incidentes sem outro ticket aberto passam
         a RELATADA, na mesma transação.
 
         Args:
             ticket_id (int): ID_TICKET.
             allowed_statuses (Collection[str]): Situações em que a operação vale.
-            new_status (str | None): Nova CO_SITUACAO; None só registra o relato.
+            new_status (str | None): Nova CO_SITUACAO; None só registra a operação.
             operation (TicketOperation): Linha do histórico.
 
         Returns:
@@ -264,7 +265,7 @@ class TicketHandler(TicketOpeningHandler):
                     Ticket.TABLE, {"CO_SITUACAO": new_status}, {"ID_TICKET": ticket_id}
                 )
             self._insert_operations(ticket_id, (operation,))
-            if new_status == TICKET_CLOSED:
+            if new_status == TICKET_CHECKED:
                 self._settle_records(ticket_id)
         return True
 
@@ -302,8 +303,8 @@ class TicketHandler(TicketOpeningHandler):
                 "FISCAIS": sorted(names[i] for i in fiscais.get(row["ID_TICKET"], [])),
                 "EMISSOES": emissions.get(row["ID_TICKET"], []),
                 "INCIDENTES": issues.get(row["ID_TICKET"], []),
-                # A conclusão tira o ticket de pendente; só a devolução o traz de volta.
-                "DEVOLVIDO": row["CO_SITUACAO"] == TICKET_PENDING
+                # O relato tira o ticket de Em andamento; só a devolução o traz de volta.
+                "DEVOLVIDO": row["CO_SITUACAO"] == TICKET_IN_PROGRESS
                 and row["ID_TICKET"] in returned,
             }
             for row in tickets
@@ -349,7 +350,7 @@ class TicketHandler(TicketOpeningHandler):
         """Marca como RELATADA o que o ticket tratou e não está em outro aberto.
 
         Args:
-            ticket_id (int): Ticket recém-encerrado.
+            ticket_id (int): Ticket recém-conferido.
 
         Returns:
             None.
@@ -358,7 +359,7 @@ class TicketHandler(TicketOpeningHandler):
             linked = self._linked_ids(link_table, key, {"ID_TICKET": ticket_id})
             ids = linked.get(ticket_id, [])
             # Bloqueia os registros antes de conferir os outros tickets: se dois
-            # que os dividem encerrarem juntos, o segundo já vê o primeiro encerrado.
+            # que os dividem forem conferidos juntos, o segundo já vê o primeiro.
             self._select_batch(
                 record_table,
                 {f"{key}__in": ids},
@@ -371,7 +372,7 @@ class TicketHandler(TicketOpeningHandler):
                 {f"{key}__in": ids},
                 columns=(key,),
                 join=(Ticket.TABLE, "ID_TICKET", "ID_TICKET"),
-                joined_where={"CO_SITUACAO__ne": TICKET_CLOSED},
+                joined_where={"CO_SITUACAO__ne": TICKET_CHECKED},
             )
             settled = set(ids) - {row[key] for row in still_open}
             self._update_batch(

@@ -83,7 +83,7 @@ def event_detail_context(
             o que foi digitado e recusado.
 
     Returns:
-        dict: Contexto de events/event_query_detail.html.
+        dict: Contexto de events/event_detail.html.
 
     Raises:
         HTTPException: Com status 503 se o banco falhar.
@@ -118,7 +118,7 @@ def event_query_context(request: Request, form: dict | None, values: dict) -> di
         values (dict): Valores dos campos, permissões e, se houver, `error`.
 
     Returns:
-        dict: Contexto de events/event_query_detail.html.
+        dict: Contexto de events/event_detail.html.
     """
     return {
         "query_type": "evento",  # marca a opção ativa no menu

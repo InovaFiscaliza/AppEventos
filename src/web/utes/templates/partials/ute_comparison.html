@@ -1,0 +1,17 @@
+{# Compara as frequências de um registro gravado com as autorizadas nas UTEs do evento. #}
+{# Incluído pela consulta do teste e da emissão suspeita; recebe ute_comparison (ute_views.py). #}
+<section class="wf-panel ute-painel" aria-labelledby="comparacao-ute-titulo">
+    <h2 id="comparacao-ute-titulo" class="wf-panel-title">Frequências autorizadas por UTE</h2>
+    {% if ute_comparison.uncovered %}
+    <p class="ute-divergencia"><strong>{{ ute_comparison.indicated }}</strong>, a UTE indicada, não autoriza:
+        {{ ute_comparison.uncovered | join("; ") }} MHz.</p>
+    {% endif %}
+    {% if ute_comparison.authorizations %}
+    <p>As UTEs abaixo tocam as frequências medidas. Confira a entidade, o local e o período antes de concluir.</p>
+    {% with authorizations = ute_comparison.authorizations, show_searched = true %}
+    {% include "utes/partials/ute_authorized.html" %}
+    {% endwith %}
+    {% else %}
+    <p>Nenhuma UTE cadastrada para o evento toca as frequências deste registro.</p>
+    {% endif %}
+</section>

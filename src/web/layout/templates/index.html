@@ -3,8 +3,8 @@
 {# nomes), group_names e home_groups (cada grupo com os eventos dele) e notice. #}
 {# As permissões e o evento escolhido vêm do cabeçalho (layout/header.py). #}
 {% extends "layout/base.html" %}
-{% from "events/event_card.html" import event_card with context %}
-{% from "events/event_group_card.html" import event_group_card with context %}
+{% from "events/partials/event_card.html" import event_card with context %}
+{% from "events/partials/event_group_card.html" import event_group_card with context %}
 
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('layout_static', path='css/query-5.css') }}">
@@ -99,5 +99,5 @@
     </nav>
     {% endif %}
 </div>
-{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% if notice %}{% include "layout/partials/notice_dialog.html" %}{% endif %}
 {% endblock %}

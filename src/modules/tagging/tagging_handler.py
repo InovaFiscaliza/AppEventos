@@ -178,6 +178,45 @@ class TaggingHandler(RecordHandler, LabelArtReader):
             columns=("ID_LOTE_ETIQUETA", "CO_ETIQUETA", "ID_TESTE_ETIQUETAGEM"),
         )
 
+    def list_labeled_tests(self, test_ids: list[int]) -> list[DbRow]:
+        """Lista o equipamento de cada teste, de qualquer evento.
+
+        Args:
+            test_ids (list[int]): Testes das etiquetas de list_used_labels.
+
+        Returns:
+            list[DbRow]: `ID_TESTE_ETIQUETAGEM`, `ID_EVENTO`, `ID_ENTIDADE`,
+                `CO_TIPO_EQUIPAMENTO`, `DE_LOCAL`, `TX_OBSERVACAO`,
+                `NO_ENTIDADE` e `DE_TIPO_EQUIPAMENTO`.
+
+        Raises:
+            psycopg.Error: Se a consulta ao PostgreSQL falhar.
+        """
+        if not test_ids:
+            return []
+        with self._unit_of_work():
+            tests = self._select_batch(
+                TaggingTest.TABLE,
+                {f"{TaggingTest.ID_COLUMN}__in": test_ids},
+                columns=(
+                    TaggingTest.ID_COLUMN,
+                    "ID_EVENTO",
+                    "ID_ENTIDADE",
+                    "CO_TIPO_EQUIPAMENTO",
+                    "DE_LOCAL",
+                    "TX_OBSERVACAO",
+                ),
+            )
+            tests = self._add_entity_names(tests)
+            types = {
+                row["CO_TIPO_EQUIPAMENTO"]: row["DE_TIPO_EQUIPAMENTO"]
+                for row in self.list_equipment_types()
+            }
+        return [
+            {**test, "DE_TIPO_EQUIPAMENTO": types.get(test["CO_TIPO_EQUIPAMENTO"])}
+            for test in tests
+        ]
+
     def list_event_frequencies(
         self, event_id: int, exclude_test_id: int | None
     ) -> list[DbRow]:

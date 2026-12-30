@@ -86,8 +86,21 @@ class LabelSearch:
             for batch in batches
             if batch.is_valid_in(event_id)
             and batch.initial_number <= number <= batch.final_number
-            and (not acronym or _key(batch.acronym or "") == _key(acronym))
+            and LabelSearch.has_acronym(batch, acronym)
         ]
+
+    @staticmethod
+    def has_acronym(batch: LabelBatch, acronym: str) -> bool:
+        """Indica se o lote tem o prefixo, sem olhar espaços, sinais e caixa.
+
+        Args:
+            batch (LabelBatch): Lote de etiquetas.
+            acronym (str): Prefixo; vazio aceita qualquer um.
+
+        Returns:
+            bool: True se for o mesmo prefixo.
+        """
+        return not acronym or _key(batch.acronym or "") == _key(acronym)
 
     @staticmethod
     def match_tests(

@@ -43,10 +43,6 @@ from src.web.layout.work_event import (
 
 logger = logging.getLogger(__name__)
 
-_FORM_PAGE = "common/record_reg.html"
-_LIST_PAGE = "common/record_query.html"
-_DETAIL_PAGE = "common/record_query_detail.html"
-
 
 class RecordPages:
     """Monta as telas de um tipo de registro do evento de trabalho.
@@ -64,8 +60,9 @@ class RecordPages:
             anexo com o final `_thumbnail`.
         id_name (str): Parâmetro do identificador nas rotas, como `test_id`.
         prefix (str): Início dos ids do formulário, como em `formulario-teste`.
-        form_template (str): Formulário do módulo (estende common/record_form.html).
-        card_template (str): Cartão do registro na lista da consulta.
+        new_page (str): Template do cadastro (estende common/record_new.html).
+        list_page (str): Template da lista (estende common/record_list.html).
+        detail_page (str): Template do detalhe (estende common/record_detail.html).
         title (str): Título da lista.
         singular (str): Nome do registro nas mensagens.
         plural (str): Nome dos registros nas mensagens.
@@ -79,8 +76,9 @@ class RecordPages:
     routes: ClassVar[dict[str, str]]
     id_name: ClassVar[str]
     prefix: ClassVar[str]
-    form_template: ClassVar[str]
-    card_template: ClassVar[str]
+    new_page: ClassVar[str]
+    list_page: ClassVar[str]
+    detail_page: ClassVar[str]
     title: ClassVar[str]
     singular: ClassVar[str]
     plural: ClassVar[str]
@@ -204,7 +202,7 @@ class RecordPages:
         if context["work_event"]:
             fiscal_id = request.session.get("fiscal_id")
             context.update(self.form_context(form, data, fiscal_id))
-        return render_page(request, _FORM_PAGE, context, status_code=status_code)
+        return render_page(request, self.new_page, context, status_code=status_code)
 
     def _next_form_url(self, entity_id: int | None) -> str:
         """Endereço do formulário aberto depois de um cadastro.
@@ -238,7 +236,7 @@ class RecordPages:
             except Error:
                 logger.exception("Falha ao listar registros: %s.", self.slug)
                 context["form_unavailable"] = True
-        return render_page(request, _LIST_PAGE, context)
+        return render_page(request, self.list_page, context)
 
     def show_record(self, request: Request, record_id: int, edit: bool) -> HTMLResponse:
         """Apresentação: um registro, em leitura ou em edição.
@@ -257,7 +255,7 @@ class RecordPages:
         """
         context = self._query_context(request)
         if not context["work_event"]:
-            return render_page(request, _LIST_PAGE, context)
+            return render_page(request, self.list_page, context)
         event_id = context["work_event"]["ID_EVENTO"]
         row = self._load_record(record_id, event_id)
         data = self.form_values(row)
@@ -266,7 +264,7 @@ class RecordPages:
         context.update(self._record_context(request, row, data, form))
         if context["read_only"] and form is not None:
             context.update(self.reading_context(row, form))
-        return render_page(request, _DETAIL_PAGE, context)
+        return render_page(request, self.detail_page, context)
 
     def save_changes(
         self,
@@ -312,7 +310,7 @@ class RecordPages:
                 lost_uploads=len(uploads),
             )
             status = 503 if error.unavailable else 400
-            return render_page(request, _DETAIL_PAGE, context, status_code=status)
+            return render_page(request, self.detail_page, context, status_code=status)
         text = f"As alterações d{self.the_record} foram gravadas."
         self._notify(request, "atualizad", text)
         return RedirectResponse(str(record_id), status_code=303)
@@ -582,7 +580,6 @@ class PlacedRecordPages(RecordPages):
         location_column (str): Coluna do local ou referência.
     """
 
-    card_template = "common/placed_record_card.html"
     kind_column: ClassVar[str]
     location_column: ClassVar[str]
 

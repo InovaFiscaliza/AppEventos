@@ -1,17 +1,17 @@
 {# Página de um grupo de eventos, na mesma forma da página do evento. A edição fica em #}
-{# event_group_query_detail.html. Variáveis: group (EventGroup), summary (group_summary), events e #}
+{# event_group_edit.html. Variáveis: group (EventGroup), summary (group_summary), events e #}
 {# inactive_events (EventSummary), label_models (lotes por modelo, ou None se o banco falhou), #}
 {# can_edit e, se houver, notice. As permissões vêm do cabeçalho. #}
 {% extends "layout/query_layout.html" %}
 {% set section_title = "Grupos de eventos" %}
 {% set has_own_title = true %}
-{% from "events/event_card.html" import event_card with context %}
-{% from "events/label_cards.html" import label_cards with context %}
+{% from "events/partials/event_card.html" import event_card with context %}
+{% from "events/partials/label_cards.html" import label_cards with context %}
 {% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
 
 {% block styles %}
 {{ super() }}
-<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-8.css') }}">
+<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-11.css') }}">
 {% endblock %}
 
 {% block query_content %}
@@ -86,5 +86,5 @@
         {% endif %}
     </section>
 </div>
-{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% if notice %}{% include "layout/partials/notice_dialog.html" %}{% endif %}
 {% endblock %}

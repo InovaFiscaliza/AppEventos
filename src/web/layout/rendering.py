@@ -15,7 +15,8 @@ from jinja2 import Environment, FileSystemLoader, PrefixLoader, select_autoescap
 from src.web.layout.header import header_context_processor
 
 # Cada pasta de src/web guarda seus templates em <pasta>/templates; o nome começa pela
-# pasta ("events/event_form.html" está em src/web/events/templates/event_form.html).
+# pasta ("events/event_list.html" está em src/web/events/templates/event_list.html). As
+# páginas ficam na raiz de templates/ e os pedaços incluídos nelas, em partials/.
 _loader = PrefixLoader(
     {
         templates_dir.parent.name: FileSystemLoader(templates_dir)
@@ -44,7 +45,7 @@ def render_page(
     Args:
         request (Request): Requisição usada para renderizar o template.
         template (str): Nome do template, prefixado pela área
-            (`events/event_query.html`).
+            (`events/event_list.html`).
         context (dict | None): Variáveis da página, além das do cabeçalho.
         status_code (int): Código HTTP da resposta.
 

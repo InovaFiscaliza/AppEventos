@@ -23,9 +23,10 @@ FISCAL_ID = 42
 DOMAINS = {
     "priorities": {"BAIXA": "Baixa", "MEDIA": "Média", "ALTA": "Alta"},
     "statuses": {
-        "PENDENTE": "Pendente",
-        "CONCLUIDA_FISCAL": "Concluída Pelo Fiscal",
-        "CONCLUIDA_COORD": "Concluída Pelo Coordenador",
+        "CRIADA": "Criado",
+        "EM_ANDAMENTO": "Em andamento",
+        "RELATADO": "Relatado",
+        "CONFERIDO": "Conferido",
     },
     "operations": {
         "ABERTURA_AUTOMATICA": "Abertura automática",
@@ -79,7 +80,7 @@ def operation(code: str, **columns: str | None) -> dict:
     }
 
 
-def ticket_row(ticket_id: int = 1, status: str = "PENDENTE", **columns) -> dict:
+def ticket_row(ticket_id: int = 1, status: str = "CRIADA", **columns) -> dict:
     """Ticket do evento 5 com a emissão 7, como o handler o devolve."""
     return {
         "ID_TICKET": ticket_id,
@@ -121,10 +122,10 @@ def db(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
 @pytest.mark.parametrize(
     ("automatic", "code"), [(True, "ABERTURA_AUTOMATICA"), (False, "ABERTURA")]
 )
-def test_open_ticket_is_pending_with_links_and_history(
+def test_open_ticket_is_created_with_links_and_history(
     db: dict[str, Mock], automatic: bool, code: str
 ) -> None:
-    """O ticket abre pendente, com os vínculos do evento e a abertura no histórico."""
+    """O ticket abre como criado, com os vínculos do evento e a abertura no histórico."""
     ticket = Ticket(
         5,
         fiscais=(TicketFiscal(42),),
@@ -134,7 +135,7 @@ def test_open_ticket_is_pending_with_links_and_history(
     assert TicketHandler().open_ticket(ticket, 42, automatic=automatic) == 1
 
     columns = db["_insert_row"].call_args.args[1]
-    assert (columns["CO_SITUACAO"], columns["CO_PRIORIDADE"]) == ("PENDENTE", "MEDIA")
+    assert (columns["CO_SITUACAO"], columns["CO_PRIORIDADE"]) == ("CRIADA", "MEDIA")
     rows = dict(call.args for call in db["_insert_batch"].call_args_list)
     assert rows["TB_TICKET_FISCAL"] == [{"ID_TICKET": 1, "ID_FISCAL": 42}]
     assert rows["TB_TICKET_EMISSAO_SUSPEITA"] == [
@@ -160,10 +161,10 @@ def test_delete_removes_only_untouched_tickets(db: dict[str, Mock]) -> None:
     assert filters and all(item == {"ID_TICKET__in": [1]} for item in filters)
 
 
-def test_closing_settles_records_without_other_open_ticket(
+def test_checking_settles_records_without_other_open_ticket(
     db: dict[str, Mock],
 ) -> None:
-    """No encerramento, o registro que está em outro ticket aberto segue pendente."""
+    """Na conferência, o registro que está em outro ticket aberto segue pendente."""
 
     def select(table: str, *_, join=None, **__) -> list[dict]:
         if table == "TB_TICKET":
@@ -177,8 +178,8 @@ def test_closing_settles_records_without_other_open_ticket(
 
     assert TicketHandler().move_ticket(
         1,
-        {"CONCLUIDA_FISCAL"},
-        "CONCLUIDA_COORD",
+        {"RELATADO"},
+        "CONFERIDO",
         TicketOperation("CONCLUSAO_COORD", 42),
     )
     db["_update_batch"].assert_any_call(
@@ -191,7 +192,7 @@ def test_closing_settles_records_without_other_open_ticket(
 def test_move_refuses_ticket_in_other_status(db: dict[str, Mock]) -> None:
     """Se o ticket já mudou de situação, nada é gravado."""
     moved = TicketHandler().move_ticket(
-        1, {"PENDENTE"}, "CONCLUIDA_FISCAL", TicketOperation("CONCLUSAO_FISCAL", 42)
+        1, {"CRIADA"}, "RELATADO", TicketOperation("CONCLUSAO_FISCAL", 42)
     )
 
     assert not moved
@@ -322,15 +323,16 @@ def test_detail_of_other_event_is_not_found(login, stored: list[dict]) -> None:
 @pytest.mark.parametrize(
     ("status", "coordinates", "expected"),
     [
-        ("PENDENTE", False, {"Registrar relato", "Concluir"}),
-        ("PENDENTE", True, {"Registrar relato", "Concluir"}),
-        ("CONCLUIDA_FISCAL", False, {"Registrar relato"}),
+        ("CRIADA", False, {"Registrar andamento", "Relatar"}),
+        ("EM_ANDAMENTO", False, {"Registrar andamento", "Relatar"}),
+        ("EM_ANDAMENTO", True, {"Registrar andamento", "Relatar"}),
+        ("RELATADO", False, {"Registrar andamento"}),
         (
-            "CONCLUIDA_FISCAL",
+            "RELATADO",
             True,
-            {"Registrar relato", "Devolver ao fiscal", "Encerrar ticket"},
+            {"Registrar andamento", "Devolver ao fiscal", "Conferir"},
         ),
-        ("CONCLUIDA_COORD", True, set()),
+        ("CONFERIDO", True, set()),
     ],
 )
 def test_detail_offers_actions_of_the_status(
@@ -341,12 +343,14 @@ def test_detail_offers_actions_of_the_status(
     page = HtmlPage(login(coordinates).get("/tickets/1").text)
 
     offered = {
-        "Registrar relato",
-        "Concluir",
+        "Registrar andamento",
+        "Relatar",
         "Devolver ao fiscal",
-        "Encerrar ticket",
+        "Conferir",
     } & set(page.buttons)
     assert offered == expected
+    # A edição acompanha o ticket que ainda está com os fiscais.
+    assert ("Editar ticket" in page.link_targets) == ("Relatar" in expected)
 
 
 def test_outsider_reads_but_does_not_treat(login, sign_in, stored: list[dict]) -> None:
@@ -368,10 +372,13 @@ def test_outsider_reads_but_does_not_treat(login, sign_in, stored: list[dict]) -
 @pytest.mark.parametrize(
     ("action", "status", "coordinates", "new_status"),
     [
-        ("relatar", "PENDENTE", False, None),
-        ("concluir", "PENDENTE", False, "CONCLUIDA_FISCAL"),
-        ("encerrar", "CONCLUIDA_FISCAL", True, "CONCLUIDA_COORD"),
-        ("devolver", "CONCLUIDA_FISCAL", True, "PENDENTE"),
+        ("registrar", "CRIADA", False, "EM_ANDAMENTO"),
+        ("registrar", "EM_ANDAMENTO", False, None),
+        ("registrar", "RELATADO", False, None),
+        ("relatar", "CRIADA", False, "RELATADO"),
+        ("relatar", "EM_ANDAMENTO", False, "RELATADO"),
+        ("conferir", "RELATADO", True, "CONFERIDO"),
+        ("devolver", "RELATADO", True, "EM_ANDAMENTO"),
     ],
 )
 def test_action_moves_ticket(
@@ -393,14 +400,16 @@ def test_action_moves_ticket(
     ticket_id, allowed, moved_to, recorded = writes["move_ticket"].call_args.args
     assert (ticket_id, allowed, moved_to) == (1, {status}, new_status)
     assert (recorded.content, recorded.author_id) == ("Medido", FISCAL_ID)
+    # Só a mudança de situação guarda o valor anterior.
+    assert recorded.previous_value == (status if new_status else None)
 
 
 @pytest.mark.parametrize(
     ("action", "status", "message"),
     [
-        ("relatar", "PENDENTE", "Escreva o relato."),
-        ("concluir", "PENDENTE", "Descreva a providência tomada."),
-        ("devolver", "CONCLUIDA_FISCAL", "Informe o motivo da devolução."),
+        ("registrar", "CRIADA", "Escreva o andamento."),
+        ("relatar", "EM_ANDAMENTO", "Descreva a providência tomada."),
+        ("devolver", "RELATADO", "Informe o motivo da devolução."),
     ],
 )
 def test_action_needs_text(
@@ -421,8 +430,8 @@ def test_action_needs_text(
 
 
 def test_action_out_of_order_is_refused(login, writes: dict[str, Mock]) -> None:
-    """Um ticket pendente não é encerrado sem a conclusão do fiscal."""
-    response = login(True).post("/tickets/1/encerrar", data={"content": "Ok"})
+    """Um ticket não é conferido sem o relato do fiscal."""
+    response = login(True).post("/tickets/1/conferir", data={"content": "Ok"})
 
     assert response.status_code == 400
     assert "O ticket mudou de situação." in response.text

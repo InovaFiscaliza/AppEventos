@@ -5,7 +5,7 @@
  * Como no cadastro de evento, o município é só leitura: sai quando latitude ou
  * longitude mudam e volta pela consulta ao Ibama (rota lookup_municipality).
  * Cada ponto da tela é um elemento data-ponto com os campos data-latitude,
- * data-longitude e os de common/municipality_field.html. Os eventos são
+ * data-longitude e os de common/partials/municipality_field.html. Os eventos são
  * delegados ao formulário: valem para as estações incluídas depois.
  *
  * Se a consulta falhar ou o ponto não tiver município, aparece a lista dos

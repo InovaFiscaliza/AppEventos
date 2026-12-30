@@ -55,19 +55,19 @@
 
 {% if actions %}
 {# Um texto e um botão por operação: cada botão envia ao seu endereço (formaction). #}
-<form method="post" action="{{ url_for('apply_ticket_action', ticket_id=ticket.ID_TICKET, action='relatar') }}"
+<form method="post" action="{{ url_for('apply_ticket_action', ticket_id=ticket.ID_TICKET, action='registrar') }}"
       class="wf-panel ticket-painel" aria-labelledby="ticket-tratamento-titulo">
     <h2 id="ticket-tratamento-titulo" class="wf-panel-title">Tratamento</h2>
     {% if error %}
     <p class="form-erro" role="alert">{{ error }}</p>
     {% endif %}
     <div class="form-field">
-        <label for="ticket-conteudo">{{ "Relato, observação do encerramento ou motivo da devolução" if "devolver" in actions else "Relato ou providência tomada" }}</label>
+        <label for="ticket-conteudo">{{ "Andamento, observação da conferência ou motivo da devolução" if "devolver" in actions else "Andamento ou providência tomada" }}</label>
         <textarea id="ticket-conteudo" name="content" class="form-control" rows="4">{{ content or "" }}</textarea>
     </div>
     <div class="acoes-pagina acoes">
-        <button type="submit" class="btn btn-secondary">Registrar relato</button>
-        {% for action, label in [("devolver", "Devolver ao fiscal"), ("concluir", "Concluir"), ("encerrar", "Encerrar ticket")] if action in actions %}
+        <button type="submit" class="btn btn-secondary">Registrar andamento</button>
+        {% for action, label in [("devolver", "Devolver ao fiscal"), ("relatar", "Relatar"), ("conferir", "Conferir")] if action in actions %}
         <button type="submit" class="btn {{ 'btn-secondary' if action == 'devolver' else 'btn-primary' }}"
                 formaction="{{ url_for('apply_ticket_action', ticket_id=ticket.ID_TICKET, action=action) }}">{{ label }}</button>
         {% endfor %}

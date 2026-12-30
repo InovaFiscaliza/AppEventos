@@ -42,7 +42,7 @@ class TicketRegistration(Registration):
         options: Mapping[str, object],
         author_id: int,
     ) -> int:
-        """Valida e abre um ticket pendente.
+        """Valida e abre um ticket.
 
         Args:
             data (TicketFormData): Valores recebidos do formulário.
@@ -70,7 +70,7 @@ class TicketRegistration(Registration):
         options: Mapping[str, object],
         author_id: int,
     ) -> None:
-        """Valida e atualiza um ticket pendente, com uma operação por campo alterado.
+        """Valida e atualiza um ticket, com uma operação por campo alterado.
 
         Sem mudança, nada é gravado nem registrado no histórico.
 
@@ -85,8 +85,8 @@ class TicketRegistration(Registration):
             None.
 
         Raises:
-            TicketError: Se os dados forem inválidos, o ticket não estiver mais
-                pendente ou o banco falhar.
+            TicketError: Se os dados forem inválidos, o ticket já estiver
+                relatado ou conferido ou o banco falhar.
         """
         ticket = self._validate(data, int(str(saved["ID_EVENTO"])), team, options)
         operations = self._changes(saved, ticket, author_id)
@@ -97,7 +97,7 @@ class TicketRegistration(Registration):
                 int(str(saved["ID_TICKET"])), ticket, operations
             )
         if not found:
-            raise TicketError("Só um ticket pendente pode ser editado.")
+            raise TicketError("Só um ticket criado ou em andamento pode ser editado.")
 
     # --- Validação ---
 

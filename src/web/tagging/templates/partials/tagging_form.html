@@ -1,0 +1,224 @@
+{# Formulário de teste e etiquetagem. Contexto: common/partials/record_form.html e o de #}
+{# TaggingPages.form_context (UTEs, lotes, faixas de etiquetas e emissões do evento). #}
+{% extends "common/partials/record_form.html" %}
+{% from "events/partials/label_svg.html" import label_svg %}
+
+{% block fields %}
+<div class="teste-linha">
+    {# Município e coordenadas vêm do evento; o fiscal descreve o ponto. #}
+    <fieldset class="wf-panel teste-local"{{ disabled }}>
+        <legend>Data e local</legend>
+        <div class="form-grade">
+            <div class="form-field form-campo-largo">
+                <label for="teste-data-hora">Data e hora do registro</label>
+                {# DH_CRIACAO: no cadastro, o momento em que a página foi aberta (horário de Brasília). #}
+                <input id="teste-data-hora" class="form-control" type="text" readonly
+                       value="{{ opened_at.strftime('%d/%m/%Y %H:%M') }}">
+                <input type="hidden" name="opened_at" value="{{ opened_at.isoformat() }}">
+            </div>
+            <div class="form-field form-campo-largo">
+                <label for="teste-local">Local do teste <span class="obrigatorio">*</span></label>
+                <input id="teste-local" name="location" class="form-control" type="text"
+                       maxlength="200" placeholder="Ex.: Cabine de apoio 01" required
+                       value="{{ form.location }}">
+            </div>
+        </div>
+    </fieldset>
+    {% include "common/partials/record_fiscais.html" %}
+</div>
+
+<div class="teste-linha">
+    {% include "common/partials/entity_fields.html" %}
+</div>
+
+{# Equipamento, licença e etiquetas afixadas, com a permissão que escolhe os lotes. #}
+{# Grade de duas colunas: tipo e quantidade; "Outros" (linha inteira); licença e #}
+{# homologação; permissão e número de homologação; etiquetas. #}
+<fieldset class="wf-panel teste-equipamento"{{ disabled }}>
+    <legend>Equipamento</legend>
+    <div class="teste-grade">
+        <div class="form-field">
+            <label for="tipo-equipamento">Tipo <span class="obrigatorio">*</span></label>
+            {# Lista fixa de TB_TIPO_EQUIPAMENTO; "Outros" abre o campo abaixo. #}
+            <div class="select-shell">
+            <select id="tipo-equipamento" name="equipment_type_code" class="form-control" required>
+                <option value="">Selecione o tipo</option>
+                {% for item in options.equipment_types %}
+                <option value="{{ item.CO_TIPO_EQUIPAMENTO }}"
+                        {%- if form.equipment_type_code == item.CO_TIPO_EQUIPAMENTO %} selected{% endif %}>
+                    {{- item.DE_TIPO_EQUIPAMENTO -}}
+                </option>
+                {% endfor %}
+            </select>
+            </div>
+        </div>
+        <div class="form-field">
+            <label for="quantidade-equipamento">Quantidade <span class="obrigatorio">*</span></label>
+            <input id="quantidade-equipamento" name="equipment_quantity" class="form-control" type="number"
+                   min="1" step="1" value="{{ form.equipment_quantity }}" required>
+        </div>
+
+        {# Só com "Outros": o tipo digitado vai para as observações (chave tpEquipamento), #}
+        {# como o número de homologação, e aparece fixo no topo delas. #}
+        {% set other_type = form.equipment_type_code == "OUTROS" %}
+        <div id="tipo-equipamento-outro-campo" class="form-field form-campo-largo"{% if not other_type %} hidden{% endif %}>
+            <label for="tipo-equipamento-outro">Qual tipo de equipamento? <span class="obrigatorio">*</span></label>
+            <input id="tipo-equipamento-outro" name="equipment_type_other" class="form-control" type="text"
+                   maxlength="100" autocomplete="off" placeholder="Ex.: Drone"
+                   value="{{ form.equipment_type_other }}"{% if other_type %} required{% endif %}>
+        </div>
+
+        {# Duas colunas independentes: o campo que cada resposta abre (a UTE e o número de #}
+        {# homologação) fica logo abaixo da pergunta dele, também no celular. #}
+        <div class="teste-coluna">
+            <fieldset class="teste-opcoes">
+                <legend>Licença <span class="obrigatorio">*</span></legend>
+                {% for item in options.licenses %}
+                <label class="teste-opcao">
+                    <input type="radio" name="license_code" value="{{ item.CO_LICENCA }}" required
+                           {%- if form.license_code == item.CO_LICENCA %} checked{% endif %}>
+                    {{ item.DE_LICENCA }}
+                </label>
+                {% endfor %}
+            </fieldset>
+
+            {# ID_UTE: só com a licença UTE. Sem o ato cadastrado, o teste é gravado e a UTE #}
+            {# é indicada depois; o JS mostra o campo quando a licença muda. #}
+            <div id="licenca-ute-campo" class="form-field"{% if form.license_code != "UTE" %} hidden{% endif %}>
+                {% with field_id = "licenca-ute", field_label = "Qual UTE?", empty_text = "Não informada", empty_detail = "Se o ato ainda não foi cadastrado, indique a UTE depois." %}
+                {% include "utes/partials/ute_field.html" %}
+                {% endwith %}
+            </div>
+        </div>
+        <div class="teste-coluna">
+            {# IC_EQUIPAMENTO_HOMOLOGADO: 1 = sim, 0 = não (padrão). #}
+            <fieldset class="teste-opcoes">
+                <legend>Equipamento homologado</legend>
+                <label class="teste-opcao">
+                    <input type="radio" name="is_equipment_approved" value="1"
+                           {%- if form.is_equipment_approved == "1" %} checked{% endif %}>
+                    Sim
+                </label>
+                <label class="teste-opcao">
+                    <input type="radio" name="is_equipment_approved" value="0"
+                           {%- if form.is_equipment_approved != "1" %} checked{% endif %}>
+                    Não
+                </label>
+            </fieldset>
+
+            {# Só com "Sim". O número aparece fixo no topo das observações e só é apagado aqui. #}
+            {% set approved = form.is_equipment_approved == "1" %}
+            <div id="homologacao-campo" class="form-field"{% if not approved %} hidden{% endif %}>
+                <label for="homologacao-numero">Número de homologação <span class="obrigatorio">*</span></label>
+                <input id="homologacao-numero" name="approval_number" class="form-control" type="text"
+                       maxlength="30" autocomplete="off" placeholder="Ex.: 01234-20-01234"
+                       value="{{ form.approval_number }}"{% if approved %} required{% endif %}>
+            </div>
+        </div>
+
+        {# A permissão define em quais lotes do evento as etiquetas são procuradas. #}
+        {# data-faixas leva os pares [inicial, final] desses lotes, para o JS mostrar #}
+        {# a faixa aceita e conferir antes de enviar. Sem lote, a opção fica desabilitada. #}
+        <fieldset class="teste-opcoes form-campo-largo">
+            <legend>Permissão <span class="obrigatorio">*</span></legend>
+            {% for item in options.permissions %}
+            {% set ranges = permission_batches.get(item.CO_PERMISSAO, []) %}
+            <label class="teste-opcao">
+                <input type="radio" name="permission_code" value="{{ item.CO_PERMISSAO }}" required
+                       data-faixas='{{ ranges | tojson }}'
+                       {%- if form.permission_code == item.CO_PERMISSAO %} checked{% endif %}
+                       {%- if not ranges %} disabled{% endif %}>
+                {{ item.DE_PERMISSAO }}{% if not ranges %} (sem lote no evento){% endif %}
+            </label>
+            {% endfor %}
+            <p id="etiqueta-faixa" class="equipe-status teste-faixa" aria-live="polite"></p>
+        </fieldset>
+
+        {# Etiquetas por faixa: a primeira e quantas seguem dela (ex.: 00001 + 10 e 00031 + 10). #}
+        {# O total precisa bater com a quantidade de equipamentos; o servidor confere cada #}
+        {# número contra os lotes do evento com a permissão escolhida. Os dois campos #}
+        {# seguem as colunas de Tipo e Quantidade; o "+" fica dentro do campo, como na #}
+        {# busca de fiscais. #}
+        <fieldset class="teste-etiquetas-painel form-campo-largo">
+            <legend>Etiquetas afixadas <span class="obrigatorio">*</span>
+                <span id="etiquetas-contagem" class="teste-contagem" aria-live="polite"></span></legend>
+            <div class="teste-grade teste-entrada">
+                <div class="form-field">
+                    <label for="etiqueta-numero">Primeira etiqueta</label>
+                    <input id="etiqueta-numero" class="form-control" type="text" maxlength="15"
+                           inputmode="numeric" pattern="[0-9]+"
+                           placeholder="Como impressa, ex.: 00001" autocomplete="off">
+                </div>
+                <div class="form-field">
+                    <label for="etiqueta-quantidade">Quantidade</label>
+                    <div class="form-campo-com-icone">
+                        <input id="etiqueta-quantidade" class="form-control" type="number" min="1" step="1">
+                        <button type="button" id="etiqueta-adicionar" class="form-campo-acao teste-acao-adicionar"
+                                aria-label="Adicionar etiquetas" title="Adicionar etiquetas">
+                            <span aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            {# Um desenho por lote, sem número. O JS copia o do lote em que cada etiqueta cai, #}
+            {# na prévia do que é digitado e em cada faixa da lista (a primeira e a última). #}
+            {% for batch in label_batches %}
+            <template class="etiqueta-modelo" data-inicial="{{ batch.NU_INICIAL }}" data-final="{{ batch.NU_FINAL }}">
+                {{- label_svg(batch.SG_LOTE, batch.CO_COR, "", batch.CO_PERMISSAO == "NAO_PERMITIDO", batch.ARTE,
+                              url_for("label_art_image", art_id=batch.ARTE.id) if batch.ARTE else "") -}}
+            </template>
+            {% endfor %}
+            <div id="etiqueta-previa" class="teste-etiqueta-desenhos"></div>
+            <p id="etiqueta-erro" class="teste-erro" role="alert"></p>
+            <p id="etiquetas-repetidas" class="teste-erro" role="alert"></p>
+            {# Cada faixa é um item com um input hidden name="label_codes" por etiqueta. O JS #}
+            {# consulta data-url e marca de vermelho (teste-etiqueta-usada) as faixas com #}
+            {# etiquetas já usadas em outro teste do evento ou do grupo; data-teste é o #}
+            {# teste em edição, cujas etiquetas não contam. #}
+            <ul id="etiquetas-lista" class="teste-etiquetas" aria-live="polite"
+                data-url="{{ url_for('lookup_used_labels') }}" data-evento="{{ event.ID_EVENTO }}"
+                data-teste="{{ record_id | default('', true) }}">
+                {% for codes in label_ranges %}
+                {% set text = codes[0] if codes | length == 1 else codes[0] ~ " a " ~ codes[-1] ~ " (" ~ codes | length ~ ")" %}
+                <li>
+                    <span>{{ text }}</span>
+                    {% for code in codes %}<input type="hidden" name="label_codes" value="{{ code }}">{% endfor %}
+                    <button type="button" class="botao-linha icone-editar teste-editar" aria-label="Editar etiquetas {{ text }}"
+                            title="Editar etiquetas {{ text }}"></button>
+                    <button type="button" class="botao-linha icone-remover teste-remover" aria-label="Remover etiquetas {{ text }}"
+                            title="Remover etiquetas {{ text }}"></button>
+                </li>
+                {% endfor %}
+            </ul>
+        </fieldset>
+    </div>
+</fieldset>
+
+{% set item_name, items_name = "emissão", "emissões" %}
+{% include "common/partials/record_frequencies.html" %}
+
+{% set attachments_title = "Documentos e evidências" %}
+{% include "common/partials/record_attachments.html" %}
+
+<fieldset class="wf-panel"{{ disabled }}>
+    <legend>Observações</legend>
+    {# Uma caixa com aparência de campo: as linhas fixas (homologação e tipo "Outros", #}
+    {# preenchidas pelos seus campos) e, abaixo, o texto livre. #}
+    {% set approval_line = form.approval_number if form.is_equipment_approved == "1" else "" %}
+    {% set other_type_line = form.equipment_type_other if form.equipment_type_code == "OUTROS" else "" %}
+    <div class="teste-observacao-caixa">
+        <p id="observacao-tipo-equipamento" class="teste-observacao-fixa"{% if not other_type_line %} hidden{% endif %}>
+            Tipo de equipamento: <strong id="observacao-tipo-equipamento-texto">{{ other_type_line }}</strong>
+        </p>
+        <p id="observacao-homologacao" class="teste-observacao-fixa"{% if not approval_line %} hidden{% endif %}>
+            Número de homologação: <strong id="observacao-homologacao-numero">{{ approval_line }}</strong>
+        </p>
+        <textarea id="teste-observacao" name="notes" class="form-control" rows="3" aria-label="Observações"
+                  placeholder="Informações adicionais sobre o teste">{{ form.notes }}</textarea>
+    </div>
+</fieldset>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('tagging_static', path='js/tagging-form-17.js') }}" defer></script>
+{% endblock %}

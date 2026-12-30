@@ -1,5 +1,5 @@
 /**
- * Campos de etiquetas (events/label_fields.html): cadastros de evento e de grupo,
+ * Campos de etiquetas (events/partials/label_fields.html): cadastros de evento e de grupo,
  * faixas novas na consulta e página da arte.
  *
  * 1. Faixas: uma lista só, em que cada linha leva a permissão dela. A faixa

@@ -57,7 +57,7 @@ def list_fiscais(
     if not fetch_permissions(request).is_elevated:
         return render_page(
             request,
-            "fiscais/fiscais.html",
+            "fiscais/fiscal_list.html",
             {"fiscais_page": True, "denied": _DENIED},
             status_code=403,
         )
@@ -72,7 +72,7 @@ def list_fiscais(
     notice = request.session.pop("notice", None)
     return render_page(
         request,
-        "fiscais/fiscais.html",
+        "fiscais/fiscal_list.html",
         {
             "fiscais_page": True,
             "fiscais": filters.apply(fiscais),

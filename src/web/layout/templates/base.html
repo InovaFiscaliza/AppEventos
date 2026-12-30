@@ -7,21 +7,21 @@
     <link rel="icon" type="image/svg+xml" href="{{ url_for('layout_static', path='img/anatel_icon.svg') }}">
     <link rel="stylesheet" href="{{ url_for('layout_static', path='css/tema_anatel.css') }}">
     <link rel="stylesheet" href="{{ url_for('layout_static', path='css/tema_desempenho.css') }}">
-    <link rel="stylesheet" href="{{ url_for('layout_static', path='css/layout-20.css') }}">
+    <link rel="stylesheet" href="{{ url_for('layout_static', path='css/layout-21.css') }}">
     {% block styles %}{% endblock %}
     <script data-cfasync="false" src="{{ url_for('layout_static', path='js/app-14.js') }}" defer></script>
 </head>
 <body class="desktop">
     <div class="layout layout-top fixed-header">
         <div class="main">
-            {% include "layout/header.html" %}
-            {% include "layout/side_menu.html" %}
+            {% include "layout/partials/header.html" %}
+            {% include "layout/partials/side_menu.html" %}
 
             <main>
                 {% block content %}{% endblock %}
             </main>
         </div>
     </div>
-    {% include "layout/loading_dialog.html" %}
+    {% include "layout/partials/loading_dialog.html" %}
 </body>
 </html>

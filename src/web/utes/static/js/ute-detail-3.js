@@ -1,5 +1,5 @@
 /**
- * Consulta de uma UTE (utes/ute_query_detail.html): a sanfona das estações.
+ * Consulta de uma UTE (utes/ute_detail.html): a sanfona das estações.
  *
  * O navegador já abre e fecha cada <details>, um por vez (o mesmo name). Aqui, com
  * espaço, a primeira estação vem aberta; no celular, a lista começa fechada, para

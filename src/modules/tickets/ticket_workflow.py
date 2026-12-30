@@ -1,12 +1,14 @@
-"""Conduz o tratamento do ticket: relato, conclusão, encerramento e devolução."""
+"""Conduz o tratamento do ticket: andamento, relato, conferência e devolução."""
 
+from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass
 
 from src.modules.common.models import (
-    TICKET_CLOSED,
-    TICKET_DONE_BY_FISCAL,
-    TICKET_PENDING,
+    TICKET_CHECKED,
+    TICKET_CREATED,
+    TICKET_IN_PROGRESS,
+    TICKET_REPORTED,
     TicketOperation,
 )
 from src.modules.common.registration import Registration
@@ -20,8 +22,8 @@ class TicketAction:
 
     Args:
         operation_code (str): CO_OPERACAO registrada em TL_TICKET.
-        allowed_statuses (tuple[str, ...]): Situações em que a operação vale.
-        new_status (str | None): Nova CO_SITUACAO; None quando não muda.
+        moves (Mapping[str, str | None]): Situações em que a operação vale, cada
+            uma com a nova CO_SITUACAO; None quando não muda.
         needs_coordinator (bool): True quando só o coordenador do evento ou o
             modo elevado a faz.
         required_message (str | None): Mensagem quando falta o texto; None
@@ -33,8 +35,7 @@ class TicketAction:
     """
 
     operation_code: str
-    allowed_statuses: tuple[str, ...]
-    new_status: str | None
+    moves: Mapping[str, str | None]
     needs_coordinator: bool
     required_message: str | None
     success: str
@@ -42,37 +43,37 @@ class TicketAction:
 
 # Pelo nome usado no endereço (/tickets/{id}/{ação}).
 TICKET_ACTIONS = {
-    "relatar": TicketAction(
+    "registrar": TicketAction(
         "RELATO",
-        (TICKET_PENDING, TICKET_DONE_BY_FISCAL),
-        None,
+        {
+            TICKET_CREATED: TICKET_IN_PROGRESS,
+            TICKET_IN_PROGRESS: None,
+            TICKET_REPORTED: None,
+        },
         False,
-        "Escreva o relato.",
-        "O relato foi registrado no histórico.",
+        "Escreva o andamento.",
+        "O andamento foi registrado no histórico.",
     ),
-    "concluir": TicketAction(
+    "relatar": TicketAction(
         "CONCLUSAO_FISCAL",
-        (TICKET_PENDING,),
-        TICKET_DONE_BY_FISCAL,
+        {TICKET_CREATED: TICKET_REPORTED, TICKET_IN_PROGRESS: TICKET_REPORTED},
         False,
         "Descreva a providência tomada.",
-        "O ticket foi concluído e aguarda o coordenador.",
+        "O ticket foi relatado e aguarda a conferência do coordenador.",
     ),
-    "encerrar": TicketAction(
+    "conferir": TicketAction(
         "CONCLUSAO_COORD",
-        (TICKET_DONE_BY_FISCAL,),
-        TICKET_CLOSED,
+        {TICKET_REPORTED: TICKET_CHECKED},
         True,
         None,
-        "O ticket foi encerrado.",
+        "O ticket foi conferido.",
     ),
     "devolver": TicketAction(
         "DEVOLUCAO",
-        (TICKET_DONE_BY_FISCAL,),
-        TICKET_PENDING,
+        {TICKET_REPORTED: TICKET_IN_PROGRESS},
         True,
         "Informe o motivo da devolução.",
-        "O ticket voltou aos fiscais como pendente.",
+        "O ticket voltou aos fiscais, em andamento.",
     ),
 }
 
@@ -105,7 +106,7 @@ class TicketWorkflow(Registration):
         return {
             name
             for name, action in TICKET_ACTIONS.items()
-            if status in action.allowed_statuses
+            if status in action.moves
             and (can_coordinate or not action.needs_coordinator)
         }
 
@@ -123,7 +124,7 @@ class TicketWorkflow(Registration):
             ticket_id (int): ID_TICKET.
             status (str): CO_SITUACAO lida, gravada no histórico como anterior.
             action (TicketAction): Operação já autorizada pela rota.
-            content (str): Relato, providência ou motivo.
+            content (str): Andamento, providência ou motivo.
             author_id (int): Fiscal que faz a operação.
 
         Returns:
@@ -136,20 +137,19 @@ class TicketWorkflow(Registration):
         text = content.strip()
         if action.required_message and not text:
             raise TicketError(action.required_message)
-        moves = action.new_status is not None
+        new_status = action.moves.get(status)
         operation = TicketOperation(
             action.operation_code,
             author_id,
             content=text or None,
-            field_name="CO_SITUACAO" if moves else None,
-            previous_value=status if moves else None,
-            new_value=action.new_status,
+            field_name="CO_SITUACAO" if new_status else None,
+            previous_value=status if new_status else None,
+            new_value=new_status,
         )
-        # Só vale na situação que o usuário viu: evita concluir o que já mudou.
-        allowed = {status} & set(action.allowed_statuses)
+        # Só vale na situação que o usuário viu: evita mudar o que já mudou.
         with self._translate_db_error(), closing(TicketHandler()) as handler:
-            moved = bool(allowed) and handler.move_ticket(
-                ticket_id, allowed, action.new_status, operation
+            moved = status in action.moves and handler.move_ticket(
+                ticket_id, {status}, new_status, operation
             )
         if not moved:
             raise TicketError(

@@ -28,7 +28,7 @@ Só Administradores e Desenvolvedores cadastram eventos e grupos de eventos, com
 
 O teste de etiquetagem segue o grupo: se o grupo não tem teste, os eventos dele também não têm. O grupo não pode passar a "sem teste" enquanto houver evento ativo dele com teste.
 
-Utilizamos o eFiscaliza para validar uma `acaoInspecao` através do módulo `src/utils/efiscaliza_api.py`. Após validado obtemos os campos de interesse para alimentar os dados de um evento da `TB_EVENTO`. A `src/utils/efiscaliza_api.py` valida a existência da `acaoInspecao` e pré-preenche o formulário de cadastro de eventos disponível em `src/web/events/templates/event_form.html`. 
+Utilizamos o eFiscaliza para validar uma `acaoInspecao` através do módulo `src/utils/efiscaliza_api.py`. Após validado obtemos os campos de interesse para alimentar os dados de um evento da `TB_EVENTO`. A `src/utils/efiscaliza_api.py` valida a existência da `acaoInspecao` e pré-preenche o formulário de cadastro de eventos disponível em `src/web/events/templates/partials/event_form.html`. 
 
 Um evento é cadastrado por default com `IC_ATIVO = 1`, ou seja, como ativo. Para cada evento na 
 na `TB_EVENTO` teremos uma `acaoInspecao` endereçada. Existe uma relação única entre `ID_EVENTO` e `CO_ACAO_INSPECAO` (`acaoInspecao`) quando `IC_ATIVO = 1`, somente um evento por `acaoInspecao`. Um evento pode ser recadastado com uma `CO_ACAO_INSPECAO` já utilizada desde que o evento a ele atrelado esteja com `IC_ATIVO=0`, ou seja, o evento está em cooldown. 
@@ -64,7 +64,7 @@ Uma entidade possui um ou mais responsáveis através da tabela `TB_RESPONSAVEL_
 
 Cada equipamento recebe uma etiqueta: o número de etiquetas afixadas deve ser igual à quantidade de equipamentos.
 
-Diante de uma etiqueta em campo, "Etiqueta", no menu Consulta, diz de qual equipamento ela é. A busca é pelo número, com ou sem o prefixo, só nas etiquetas do evento escolhido e nas que valem em todo o grupo, e está aberta a qualquer usuário. O número é comparado pelo valor ("015" e "15" são a mesma etiqueta). A resposta traz o equipamento, a entidade, o local, a homologação, as fotos, a data, os fiscais e o link para o teste, e distingue: etiqueta registrada neste evento, registrada em outro evento do grupo (as que valem em todo ele), válida mas sem teste, de uso não permitido e fora das faixas do evento. A etiqueta de outra sede conta como não encontrada. A página lista as faixas que valem no evento. O teste de outro evento é aberto trocando o evento escolhido.
+Diante de uma etiqueta em campo, "Etiqueta", no menu Consulta, diz de qual equipamento ela é. A busca é pelo número, com ou sem o prefixo, só nas etiquetas do evento escolhido e nas que valem em todo o grupo, e está aberta a qualquer usuário. O número é comparado pelo valor ("015" e "15" são a mesma etiqueta). A resposta traz o equipamento, a entidade, o local, a homologação, as fotos, a data, os fiscais e o link para o teste, e distingue: etiqueta registrada neste evento, registrada em outro evento do grupo (as que valem em todo ele), válida mas sem teste, de uso não permitido e fora das faixas do evento. A etiqueta de outra sede conta como não encontrada. A página lista as faixas que valem no evento. Sem número, a busca lista todas as etiquetas usadas que valem no evento, ou só as do prefixo escolhido, em ordem de número, com o equipamento, a entidade e o local; entram as que outro evento do grupo usou, com o nome dele. O teste de outro evento é aberto trocando o evento escolhido.
 
 Documentos e evidências do teste (fotos, vídeos, laudos, manuais) são anexados no próprio formulário, no cadastro ou na edição. Cada anexo é uma linha de `TB_TESTE_ETIQUETAGEM_ANEXO` com o nome original, o tipo e o tamanho; o arquivo fica na pasta de anexos do servidor, fora do banco, `TX_REFERENCIA_ARQUIVO` aponta para ele (relativa à pasta de anexos) e `NO_PATH` registra o caminho absoluto no servidor da aplicação. São aceitos PDF, JPG, PNG, WEBP, HEIC, HEIF, MP4, MOV, DOCX e XLSX, com o conteúdo conferido contra a extensão; até 20 MB por arquivo, 90 MB por envio e 20 anexos por teste. Se o teste não for gravado, os arquivos do envio também não ficam. Na edição, um anexo marcado em "Excluir" sai do banco e da pasta ao salvar. Abrem os anexos os mesmos usuários que abrem o teste.
 
@@ -116,7 +116,7 @@ O seletor do cabeçalho e a página de cada evento definem o evento em uso. Qual
 Cada página tem um papel só:
 
 - **Início:** é o lugar de escolher o evento ou um grupo de eventos, mesmo com um já escolhido. Mostra primeiro os eventos do usuário, depois os outros e os grupos com algum evento ativo, com os encerrados recolhidos. A pesquisa de eventos (que inclui os desativados), os grupos de eventos e, nos modos Administrador e Desenvolvedor, o cadastro de evento e de grupo partem daqui.
-- **Página do evento:** tem endereço próprio, para que o Voltar do navegador retorne à escolha. Abri-la torna o evento o escolhido. Traz só os dados dele: situação, período, local, equipe, etiquetas e grupo. "Trocar evento" volta à escolha. Editar e Excluir aparecem para quem pode.
+- **Página do evento:** tem endereço próprio, para que o Voltar do navegador retorne à escolha. Abri-la torna o evento o escolhido. Traz só os dados dele: situação, período, local, equipe, etiquetas, grupo e um resumo em números: testes, dispositivos registrados (a soma dos equipamentos dos testes, homologados ou não), emissões suspeitas e incidentes (pendentes e concluídos), tickets (criados, em andamento, relatados e conferidos), atos de UTE, com a quantidade de faixas autorizadas por eles, e etiquetas em uso, como usadas/disponíveis (só do evento, de todo o grupo e proibidas). As usadas de uma faixa do grupo somam os testes de todos os eventos dele. Cada quadro do resumo abre a consulta do seu tipo; a página não tem atalhos de cadastro. "Trocar evento" volta à escolha. Editar e Excluir aparecem para quem pode.
 - **Página do grupo de eventos:** período do primeiro início ao último fim, eventos e etiquetas com o uso de cada faixa, para qualquer usuário. Editar aparece nos modos Administrador e Desenvolvedor. O grupo não fica escolhido na sessão, porque todo registro pertence a um evento: dele se entra em um dos eventos.
 - **Cadastro, Consulta e Tickets:** só os registros do evento escolhido. Sem um, pedem a escolha.
 
@@ -128,15 +128,25 @@ O ticket é o tratamento de um problema do evento. Toda emissão suspeita e todo
 
 As prioridades são Baixa, Média e Alta. As situações (`TB_SITUACAO_TICKET`) seguem este fluxo:
 
-1. `Pendente`: a equipe do evento edita o ticket, registra relatos e o conclui informando a providência.
-2. `Concluída Pelo Fiscal`: só o coordenador do evento ou um perfil elevado decide. Ele encerra o ticket ou o devolve, informando o motivo.
-3. `Concluída Pelo Coordenador`: fim do tratamento. O ticket não aceita mais mudanças.
+1. `Criado`: todo ticket começa aqui, aberto pelo sistema ou por uma pessoa. O primeiro andamento registrado pela equipe do evento o passa a `Em andamento`.
+2. `Em andamento`: a equipe trata o problema e registra os andamentos no histórico.
+3. `Relatado`: o fiscal terminou e informou a providência tomada; pode relatar também direto de `Criado`. Só o coordenador do evento ou um perfil elevado decide: confere o ticket ou o devolve, informando o motivo.
+4. `Conferido`: o coordenador conferiu. É o fim do tratamento, e o ticket não aceita mais mudanças.
 
-O ticket devolvido volta a `Pendente`, vem primeiro na lista, com destaque, e mostra o motivo ao fiscal.
+| De | Operação | Quem faz | Para |
+| --- | --- | --- | --- |
+| `Criado` | Registrar andamento | Equipe do evento | `Em andamento` |
+| `Criado` ou `Em andamento` | Relatar | Equipe do evento | `Relatado` |
+| `Relatado` | Conferir | Coordenador ou perfil elevado | `Conferido` |
+| `Relatado` | Devolver | Coordenador ou perfil elevado | `Em andamento` |
 
-No encerramento pelo coordenador, as emissões e os incidentes vinculados passam a `Relatada`, exceto os que estiverem em outro ticket ainda não encerrado.
+O ticket só muda de situação por essas operações, e o servidor recusa qualquer outra passagem. A equipe edita o ticket enquanto ele está `Criado` ou `Em andamento`; a edição não muda a situação. Um andamento registrado no ticket `Em andamento` ou `Relatado` também não a muda.
 
-Cada operação fica em `TL_TICKET`, com o autor e o horário: abertura, relato, conclusão, devolução, encerramento e cada campo editado, com o valor anterior e o novo. Providências, relatos e motivos ficam só no histórico, não no ticket.
+O ticket devolvido volta a `Em andamento`, vem primeiro na lista, com destaque, e mostra o motivo ao fiscal.
+
+Na conferência pelo coordenador, as emissões e os incidentes vinculados passam a `Relatada`, exceto os que estiverem em outro ticket ainda não conferido.
+
+Cada operação fica em `TL_TICKET`, com o autor e o horário: abertura, andamento, relato, conferência, devolução e cada campo editado, com o valor anterior e o novo. Andamentos, providências e motivos ficam só no histórico, não no ticket.
 
 Uma emissão só pode ser excluída enquanto o ticket aberto com ela não tiver outra operação; nesse caso, o ticket sai junto.
 

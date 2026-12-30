@@ -2,7 +2,7 @@
 
 from src.infra.events_db import EventsDb
 from src.modules.common.models import (
-    TICKET_PENDING,
+    TICKET_CREATED,
     Ticket,
     TicketEmission,
     TicketFiscal,
@@ -30,7 +30,7 @@ class TicketOpeningHandler(EventsDb):
     def open_ticket(
         self, ticket: Ticket, author_id: int | None, *, automatic: bool
     ) -> int:
-        """Grava um ticket pendente, seus vínculos e a abertura no histórico.
+        """Grava um ticket na situação Criado, seus vínculos e a abertura no histórico.
 
         Args:
             ticket (Ticket): Ticket validado.
@@ -51,7 +51,7 @@ class TicketOpeningHandler(EventsDb):
                 {
                     **ticket.columns(),
                     "ID_EVENTO": ticket.event_id,
-                    "CO_SITUACAO": TICKET_PENDING,
+                    "CO_SITUACAO": TICKET_CREATED,
                 },
                 "ID_TICKET",
             )

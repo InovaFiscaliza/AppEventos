@@ -1938,9 +1938,10 @@ INSERT INTO "TB_TIPO_INCIDENTE" ("CO_TIPO_INCIDENTE", "DE_TIPO_INCIDENTE") VALUE
 ON CONFLICT ("CO_TIPO_INCIDENTE") DO NOTHING;
 
 INSERT INTO "TB_SITUACAO_TICKET" ("CO_SITUACAO", "DE_SITUACAO") VALUES
-    ('PENDENTE', 'Pendente'),
-    ('CONCLUIDA_FISCAL', 'Concluída Pelo Fiscal'),
-    ('CONCLUIDA_COORD', 'Concluída Pelo Coordenador')
+    ('CRIADA', 'Criado'),
+    ('EM_ANDAMENTO', 'Em andamento'),
+    ('RELATADO', 'Relatado'),
+    ('CONFERIDO', 'Conferido')
 ON CONFLICT ("CO_SITUACAO") DO NOTHING;
 
 INSERT INTO "TB_PRIORIDADE_TICKET" ("CO_PRIORIDADE", "DE_PRIORIDADE") VALUES
@@ -1953,9 +1954,9 @@ INSERT INTO "TB_OPERACAO_TICKET" ("CO_OPERACAO", "DE_OPERACAO") VALUES
     ('ABERTURA_AUTOMATICA', 'Abertura automática'),
     ('ABERTURA', 'Abertura'),
     ('EDICAO', 'Edição'),
-    ('RELATO', 'Relato'),
-    ('CONCLUSAO_FISCAL', 'Conclusão pelo fiscal'),
-    ('CONCLUSAO_COORD', 'Conclusão pelo coordenador'),
+    ('RELATO', 'Andamento'),
+    ('CONCLUSAO_FISCAL', 'Relato do fiscal'),
+    ('CONCLUSAO_COORD', 'Conferência do coordenador'),
     ('DEVOLUCAO', 'Devolução ao fiscal')
 ON CONFLICT ("CO_OPERACAO") DO NOTHING;
 

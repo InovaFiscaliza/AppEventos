@@ -92,6 +92,10 @@ def client(monkeypatch: pytest.MonkeyPatch, sign_in) -> TestClient:
         ],
         get_record=lambda _, i: TESTS[i],
         list_fiscal_names=["Ana Lima"],
+        list_labeled_tests=lambda _, ids: [
+            {**TESTS[i], "NO_ENTIDADE": TESTS[i]["ENTIDADE"]["NO_ENTIDADE"]}
+            for i in ids
+        ],
     )
     client = sign_in("fiscal", {}, EVENTS)
     client.post("/contexto", data={"event_id": 5})
@@ -179,3 +183,28 @@ def test_opens_test_of_another_event_of_the_group(client: TestClient) -> None:
     )
     assert response.headers["location"].endswith("/consulta/teste-e-etiquetagem/93")
     assert HtmlPage(client.get(URL).text, within="evento").fields["event_id"] == ["6"]
+
+
+@pytest.mark.parametrize(
+    ("acronym", "expected", "summary"),
+    [
+        ("", ["SAL 00015", "ALL 17001", "DO NOT USE 21001"], "3 de 8.500"),
+        ("ALL", ["ALL 17001"], "1 de 4.000"),
+    ],
+)
+def test_empty_number_lists_used_labels(
+    client: TestClient, acronym: str, expected: list, summary: str
+) -> None:
+    """Sem número, vêm as usadas que valem no evento, e nunca as de outra sede."""
+    params = {"number": " ", "acronym": acronym}
+    page = HtmlPage(client.get(URL, params=params).text)
+
+    assert [text for text in page.link_targets if text[-5:].isdigit()] == expected
+    assert summary in page.text
+    # A 17001 vale em todo o grupo e foi usada em Recife.
+    assert "Em Copa - Recife" in page.text
+
+
+def test_opening_the_page_lists_nothing(client: TestClient) -> None:
+    """Quem só abre a consulta vê a busca, sem a lista."""
+    assert "Etiquetas usadas" not in HtmlPage(client.get(URL).text).text

@@ -1,0 +1,95 @@
+{# Formulário de emissão suspeita. Contexto: common/partials/record_form.html e ute_options. #}
+{% extends "common/partials/record_form.html" %}
+
+{% block fields %}
+<div class="teste-linha">
+    {# A descrição cresce até a altura do painel de local (registro-identificacao). #}
+    <fieldset class="wf-panel registro-identificacao"{{ disabled }}>
+        <legend>Identificação</legend>
+        <div class="form-grade">
+            {# DH_EMISSAO: quando a emissão foi observada, não quando foi cadastrada. Num #}
+            {# formulário novo, começa com a abertura da página (horário de Brasília). #}
+            <div class="form-field">
+                <label for="emissao-data-hora">Data e hora da emissão <span class="obrigatorio">*</span></label>
+                <input id="emissao-data-hora" name="emitted_at" class="form-control"
+                       type="datetime-local" required
+                       value="{{ form.emitted_at or opened_at.strftime('%Y-%m-%dT%H:%M') }}">
+            </div>
+            {# DH_CRIACAO: no cadastro, o momento em que a página foi aberta. #}
+            <div class="form-field">
+                <label for="emissao-registro">Registrada em</label>
+                <input id="emissao-registro" class="form-control" type="text" readonly
+                       value="{{ opened_at.strftime('%d/%m/%Y %H:%M') }}">
+                <input type="hidden" name="opened_at" value="{{ opened_at.isoformat() }}">
+            </div>
+            {# TX_OBSERVACAO. #}
+            <div class="form-field form-campo-largo registro-descricao-campo">
+                <label for="emissao-descricao">Descrição</label>
+                <textarea id="emissao-descricao" name="notes" class="form-control" rows="5"
+                          placeholder="O que foi observado">{{ form.notes }}</textarea>
+            </div>
+        </div>
+    </fieldset>
+    {% include "common/partials/record_place.html" %}
+</div>
+
+<div class="teste-linha">
+    {% include "common/partials/record_fiscais.html" %}
+    <fieldset class="wf-panel"{{ disabled }}>
+        <legend>Detalhes</legend>
+        <div class="teste-grade">
+            {# CO_IDENTIFICACAO: TB_EMISSAO_SUSPEITA_IDENTIFICACAO. #}
+            <div class="form-field form-campo-largo">
+                <label for="emissao-identificacao">Identificação <span class="obrigatorio">*</span></label>
+                <div class="select-shell">
+                    <select id="emissao-identificacao" name="identification_code" class="form-control" required>
+                        <option value="">Selecione...</option>
+                        {% for item in options.identifications %}
+                        <option value="{{ item.CO_IDENTIFICACAO }}"
+                                {%- if form.identification_code == item.CO_IDENTIFICACAO %} selected{% endif %}>
+                            {{ item.DE_IDENTIFICACAO }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            {# IC_INTERFERENTE: 1 Sim, 0 Não. Valores fixos, sem tabela de domínio. #}
+            <div class="form-field">
+                <label for="emissao-interferente">Interferente <span class="obrigatorio">*</span></label>
+                <div class="select-shell">
+                    <select id="emissao-interferente" name="is_interferer" class="form-control" required>
+                        <option value="">Selecione...</option>
+                        <option value="1"{% if form.is_interferer == "1" %} selected{% endif %}>Sim</option>
+                        <option value="0"{% if form.is_interferer == "0" %} selected{% endif %}>Não</option>
+                    </select>
+                </div>
+            </div>
+            {% include "common/partials/record_status_field.html" %}
+            {# ID_UTE: autorização apresentada para a emissão, quando houver. #}
+            <div class="form-field form-campo-largo">
+                {% with field_id = "emissao-ute", empty_text = "Nenhuma" %}
+                {% include "utes/partials/ute_field.html" %}
+                {% endwith %}
+            </div>
+        </div>
+    </fieldset>
+</div>
+
+{# A entidade é opcional: só existe quando se sabe quem é. #}
+<div class="teste-linha">
+    {% set entity_required = false %}
+    {% include "common/partials/entity_fields.html" %}
+</div>
+
+{% set item_name, items_name = "frequência", "frequências" %}
+{% set frequency_required = true %}
+{% include "common/partials/record_frequencies.html" %}
+
+{% set attachments_title = "Evidências e anexos" %}
+{% include "common/partials/record_attachments.html" %}
+{% endblock %}
+
+{% block scripts %}
+{% include "layout/partials/map_picker.html" %}
+<script src="{{ url_for('common_static', path='js/municipality-3.js') }}" defer></script>
+{% endblock %}

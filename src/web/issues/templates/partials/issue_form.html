@@ -1,0 +1,70 @@
+{# Formulário de incidente. Contexto: common/partials/record_form.html. #}
+{% extends "common/partials/record_form.html" %}
+
+{% block fields %}
+<div class="teste-linha">
+    {# A descrição cresce até a altura do painel de local (registro-identificacao). #}
+    <fieldset class="wf-panel registro-identificacao"{{ disabled }}>
+        <legend>Identificação</legend>
+        <div class="form-grade">
+            {# DH_CRIACAO: no cadastro, o momento em que a página foi aberta. #}
+            <div class="form-field form-campo-largo">
+                <label for="incidente-registro">Data e hora</label>
+                <input id="incidente-registro" class="form-control" type="text" readonly
+                       value="{{ opened_at.strftime('%d/%m/%Y %H:%M') }}">
+                <input type="hidden" name="opened_at" value="{{ opened_at.isoformat() }}">
+            </div>
+            {# TX_OBSERVACAO. #}
+            <div class="form-field form-campo-largo registro-descricao-campo">
+                <label for="incidente-descricao">Descrição <span class="obrigatorio">*</span></label>
+                <textarea id="incidente-descricao" name="notes" class="form-control" rows="5" required
+                          placeholder="O que aconteceu e em que circunstâncias">{{ form.notes }}</textarea>
+            </div>
+        </div>
+    </fieldset>
+    {% include "common/partials/record_place.html" %}
+</div>
+
+<div class="teste-linha">
+    {% include "common/partials/record_fiscais.html" %}
+    <fieldset class="wf-panel"{{ disabled }}>
+        <legend>Detalhes</legend>
+        <div class="teste-grade">
+            {# CO_TIPO_INCIDENTE: TB_TIPO_INCIDENTE (BSR, ERB Fake). #}
+            <div class="form-field">
+                <label for="incidente-tipo">Tipo de incidente <span class="obrigatorio">*</span></label>
+                <div class="select-shell">
+                    <select id="incidente-tipo" name="type_code" class="form-control" required>
+                        <option value="">Selecione...</option>
+                        {% for item in options.types %}
+                        <option value="{{ item.CO_TIPO_INCIDENTE }}"
+                                {%- if form.type_code == item.CO_TIPO_INCIDENTE %} selected{% endif %}>
+                            {{ item.DE_TIPO_INCIDENTE }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            {% include "common/partials/record_status_field.html" %}
+        </div>
+    </fieldset>
+</div>
+
+{# A entidade é opcional: só existe quando se sabe quem é. #}
+<div class="teste-linha">
+    {% set entity_required = false %}
+    {% include "common/partials/entity_fields.html" %}
+</div>
+
+{% set item_name, items_name = "frequência", "frequências" %}
+{% set frequency_required = false %}
+{% include "common/partials/record_frequencies.html" %}
+
+{% set attachments_title = "Evidências e anexos" %}
+{% include "common/partials/record_attachments.html" %}
+{% endblock %}
+
+{% block scripts %}
+{% include "layout/partials/map_picker.html" %}
+<script src="{{ url_for('common_static', path='js/municipality-3.js') }}" defer></script>
+{% endblock %}

@@ -72,7 +72,7 @@ def choose_event_registration(request: Request) -> HTMLResponse:
     notice = request.session.pop("notice", None)
     return render_page(
         request,
-        "events/event_reg_choice.html",
+        "events/event_new_choice.html",
         {"registration_type": "evento", "notice": notice},
     )
 
@@ -97,7 +97,7 @@ def new_event(request: Request) -> HTMLResponse:
     if form is None:
         raise HTTPException(503, "Não foi possível carregar o formulário.")
     context = _event_registration_context(request, form, {})
-    return render_page(request, "events/event_reg.html", context)
+    return render_page(request, "events/event_new.html", context)
 
 
 @router.get("/eventos/municipio", name="lookup_municipality")
@@ -245,7 +245,7 @@ def save_event(
         )
         return render_page(
             request,
-            "events/event_reg.html",
+            "events/event_new.html",
             context,
             status_code=503 if error.unavailable else 400,
         )
@@ -260,7 +260,7 @@ def save_event(
         context = _event_registration_context(
             request, event_form_data(with_batches=True), values
         )
-        return render_page(request, "events/event_reg.html", context, status_code=503)
+        return render_page(request, "events/event_new.html", context, status_code=503)
 
     _select_new_event(request, fiscal_id, event_id)
     notify(
@@ -371,7 +371,7 @@ def list_events(
     notice = request.session.pop("notice", None)
     return render_page(
         request,
-        "events/event_query.html",
+        "events/event_list.html",
         {
             "query_type": "evento",
             "events": filters.apply(active_events, group_names),
@@ -416,7 +416,7 @@ def show_event(request: Request, event_id: PathId, edit: bool = False) -> HTMLRe
         read_only=not (edit and can_edit),
         notice=request.session.pop("notice", None),
     )
-    return render_page(request, "events/event_query_detail.html", context)
+    return render_page(request, "events/event_detail.html", context)
 
 
 @router.post(
@@ -498,7 +498,7 @@ def save_event_changes(
         context = event_query_context(request, form, values)
         return render_page(
             request,
-            "events/event_query_detail.html",
+            "events/event_detail.html",
             context,
             status_code=503 if unavailable else 400,
         )
@@ -614,7 +614,7 @@ def _event_registration_context(
         values (dict): Valores dos campos e `error`; vazio num formulário novo.
 
     Returns:
-        dict: Contexto de events/event_reg.html.
+        dict: Contexto de events/event_new.html.
     """
     return {
         "registration_type": "evento",  # marca a opção ativa no menu

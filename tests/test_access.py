@@ -54,9 +54,9 @@ WORK_EVENT_ONLY = [
     ("POST", "/consulta/ute/9/excluir"),
     ("POST", "/tickets/novo"),
     ("POST", "/tickets/1"),
+    ("POST", "/tickets/1/registrar"),
     ("POST", "/tickets/1/relatar"),
-    ("POST", "/tickets/1/concluir"),
-    ("POST", "/tickets/1/encerrar"),
+    ("POST", "/tickets/1/conferir"),
     ("POST", "/tickets/1/devolver"),
 ]
 # Rotas de leitura, abertas a qualquer usuário identificado.
@@ -148,9 +148,9 @@ def test_choosing_event_does_not_allow_recording(
     assert request(client, event, method, path).status_code == 403
 
 
-@pytest.mark.parametrize("action", ["encerrar", "devolver"])
+@pytest.mark.parametrize("action", ["conferir", "devolver"])
 def test_only_coordinator_judges_ticket(sign_in, event: dict, action: str) -> None:
-    """Quem é da equipe trata o ticket, mas não o encerra nem o devolve."""
+    """Quem é da equipe trata o ticket, mas não o confere nem o devolve."""
     client = sign_in("fiscal", {5: False}, [event])
     client.post("/contexto", data={"event_id": 5}, follow_redirects=False)
 

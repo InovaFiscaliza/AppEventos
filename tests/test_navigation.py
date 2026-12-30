@@ -50,6 +50,7 @@ def test_registration_menu(sign_in, role: str) -> None:
     """O Cadastro mostra os registros do evento; sem um, pede a escolha dele."""
     page = HtmlPage(client_of(sign_in, role, True).get("/cadastro").text)
     assert page.menus["Tipos de cadastro"] == REGISTRATION
+    assert "Registrando no evento Carnaval" in page.text
 
     page = HtmlPage(client_of(sign_in, role, False).get("/cadastro").text)
     assert "Tipos de cadastro" not in page.menus

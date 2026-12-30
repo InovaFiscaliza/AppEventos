@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
-from src.modules.common.models import TICKET_PENDING
+from src.modules.common.models import TICKET_EDITABLE
 from src.modules.session.user_session import UserSession
 from src.modules.tickets.models import TicketError, TicketFormData
 from src.modules.tickets.ticket_handler import TicketHandler
@@ -144,9 +144,7 @@ def save_ticket(
             context,
             status_code=503 if error.unavailable else 400,
         )
-    notify(
-        request, "Ticket aberto", f"O ticket {ticket_id} foi aberto e está pendente."
-    )
+    notify(request, "Ticket aberto", f"O ticket {ticket_id} foi criado.")
     # Relativo ao endereço do POST: funciona também atrás do proxy.
     return RedirectResponse(str(ticket_id), status_code=303)
 
@@ -164,7 +162,7 @@ def show_ticket(
         request (Request): Requisição com a sessão fiscal já sincronizada.
         ticket_id (int): ID_TICKET.
         edit (bool): Abre o formulário; só vale para a equipe, no ticket
-            pendente.
+            criado ou em andamento.
 
     Returns:
         HTMLResponse: Detalhe do ticket ou escolha do evento.
@@ -180,7 +178,7 @@ def show_ticket(
     ticket = _load_ticket(ticket_id, event_id)
     form = _required_form(event_id)
     can_register = context["can_register"]
-    if edit and can_register and ticket["CO_SITUACAO"] == TICKET_PENDING:
+    if edit and can_register and ticket["CO_SITUACAO"] in TICKET_EDITABLE:
         context.update(ticket_form_context(form, ticket_form_values(ticket)))
         context["ticket_id"] = ticket_id
         return render_page(request, "tickets/ticket_edit.html", context)
@@ -195,7 +193,7 @@ def show_ticket(
 def save_ticket_changes(
     request: Request, ticket_id: PathId, data: Annotated[TicketFormData, Form()]
 ) -> HTMLResponse | RedirectResponse:
-    """Valida e grava as alterações de um ticket pendente.
+    """Valida e grava as alterações de um ticket criado ou em andamento.
 
     Args:
         request (Request): Requisição com a sessão fiscal.
@@ -241,16 +239,16 @@ def save_ticket_changes(
 def apply_ticket_action(
     request: Request,
     ticket_id: PathId,
-    action: Literal["relatar", "concluir", "encerrar", "devolver"],
+    action: Literal["registrar", "relatar", "conferir", "devolver"],
     content: Annotated[str, Form()] = "",
 ) -> HTMLResponse | RedirectResponse:
-    """Registra um relato ou muda a situação do ticket.
+    """Registra um andamento ou muda a situação do ticket.
 
     Args:
         request (Request): Requisição com a sessão fiscal.
         ticket_id (int): ID_TICKET.
         action (str): Chave de TICKET_ACTIONS.
-        content (str): Relato, providência ou motivo da devolução.
+        content (str): Andamento, providência ou motivo da devolução.
 
     Returns:
         HTMLResponse | RedirectResponse: Ticket com o erro e o texto digitado,
@@ -264,7 +262,7 @@ def apply_ticket_action(
     context, event_id = _required_work_event(request)
     chosen = TICKET_ACTIONS[action]
     if chosen.needs_coordinator and not can_coordinate(request, event_id):
-        raise HTTPException(403, "Só o coordenador do evento encerra ou devolve.")
+        raise HTTPException(403, "Só o coordenador do evento confere ou devolve.")
     ticket = _load_ticket(ticket_id, event_id)
     try:
         TicketWorkflow().apply(
@@ -405,5 +403,5 @@ def _detail_context(request: Request, ticket: DbRow, form: dict, event_id: int) 
         "actions": TicketWorkflow.list_available(
             status, can_coordinate(request, event_id)
         ),
-        "can_edit": status == TICKET_PENDING,
+        "can_edit": status in TICKET_EDITABLE,
     }

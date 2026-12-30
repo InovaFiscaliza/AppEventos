@@ -51,9 +51,7 @@
     {% endif %}
 
     {% block registration_form %}
-    {% if needs_work_event %}
-    {% include "layout/work_event_picker.html" %}
-    {% endif %}
+    {% include "layout/partials/work_event_picker.html" %}
     {% if registration_type and (work_event or not needs_work_event) %}
     <p class="modulo-em-preparacao">O formulário deste tipo de cadastro ainda está em preparação.</p>
     {% endif %}

@@ -1,7 +1,7 @@
 /**
  * Seletor de ponto no mapa (Leaflet), compartilhado pelos formulários.
  *
- * O diálogo vem de layout/templates/map_picker.html. Cada botão com
+ * O diálogo vem de layout/templates/partials/map_picker.html. Cada botão com
  * `data-mapa-latitude` e `data-mapa-longitude` (ids dos campos) abre o mapa;
  * `data-mapa-titulo` troca o título do diálogo e `data-mapa-uf` (sigla da UF)
  * enquadra o estado quando os campos ainda não têm ponto.

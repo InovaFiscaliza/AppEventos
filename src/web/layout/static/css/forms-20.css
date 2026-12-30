@@ -870,7 +870,7 @@
     font: var(--icone-tamanho)/1 FontAwesome;
 }
 
-/* Mapa do seletor de ponto (layout/map_picker.html), no diálogo normal e expandido. */
+/* Mapa do seletor de ponto (layout/partials/map_picker.html), no diálogo normal e expandido. */
 #mapa-selecao {
     height: clamp(12rem, 35vh, 22rem);
     margin-bottom: 1rem;
@@ -1617,7 +1617,7 @@
 
 /* ===== 7. Entidade e responsáveis ===== */
 
-/* common/entity_fields.html, uma etapa por vez. Pensado para o celular: uma coluna,
+/* common/partials/entity_fields.html, uma etapa por vez. Pensado para o celular: uma coluna,
    alvos de toque de 44 px e nada flutuando sobre os campos. Com espaço, entidade e
    responsáveis ficam lado a lado; sozinha, a entidade ocupa a largura toda. */
 .entidade-corpo {

@@ -44,8 +44,8 @@ src/
 │   │   ├── rendering.py    # render_page: única saída HTML; templates nomeados pela pasta
 │   │   ├── header.py       # Contexto do cabeçalho de todas as páginas
 │   │   ├── work_event.py   # Evento escolhido: consulta (qualquer um) e registro (equipe); eventos da página inicial
-│   │   ├── templates/      # base, index, header, side_menu, user_menu, event_select, event_options, notice_dialog, work_event_picker, registration_layout e query_layout (menus)
-│   │   └── static/         # Temas, layout-20.css, forms-20.css (formulários), query-5.css (listas da Consulta), app-<n>.js, editable-list-1.js (lápis das listas), fontes e imagens
+│   │   ├── templates/      # base, index (Início) e as molduras registration_layout e query_layout (menus); partials/: header, side_menu, user_menu, event_select, event_options, work_event_picker, map_picker e os diálogos (notice_dialog, loading_dialog)
+│   │   └── static/         # Temas, layout-21.css, forms-20.css (formulários), query-5.css (listas da Consulta), app-<n>.js, editable-list-1.js (lápis das listas), fontes e imagens
 │   ├── common/             # O que o teste, a emissão, o incidente e a UTE compartilham
 │   │   ├── router.py       # Buscas de entidades e responsáveis
 │   │   ├── record_pages.py # Telas de cadastro e de consulta dos três registros; cada módulo preenche o que muda
@@ -55,7 +55,7 @@ src/
 │   │   ├── parameters.py   # Ids recebidos no caminho e na consulta
 │   │   ├── attachment_uploads.py # Arquivos de anexo enviados com o formulário
 │   │   ├── attachment_responses.py # Entrega do arquivo do anexo e da miniatura
-│   │   ├── templates/      # record_form, record_reg, record_query e record_query_detail (telas dos três registros), os painéis delas (fiscais, frequências, local, situação e anexos) e entity_fields
+│   │   ├── templates/      # record_new, record_list e record_detail: bases das páginas dos três registros, estendidas em cada módulo; partials/: record_form, os painéis dele (fiscais, frequências, local, situação e anexos), placed_record_card e entity_fields
 │   │   └── static/         # record-form-11.js: fiscais, entidade, responsáveis, frequências e anexos; municipality-3.js: município pelo ponto (Ibama)
 │   ├── events/             # Evento e grupo de eventos (modules/events), com os lotes e a arte das etiquetas
 │   │   ├── router.py       # Página do evento (/eventos/<id>), cadastro, consulta e buscas (município, ação)
@@ -65,35 +65,35 @@ src/
 │   │   ├── event_overview.py # Dados da página de um evento e resumo do grupo
 │   │   ├── event_form.py   # Monta o formulário de evento e converte o evento gravado em campos
 │   │   ├── label_images.py # Arquivos de etiqueta enviados com os formulários
-│   │   ├── templates/      # event_form, event_reg, event_query, event_group_* (event_group_overview é a página do grupo; event_group_query_detail, a edição), event_card, event_overview (página do evento), event_delete_dialog, label_svg (desenho da etiqueta), label_cards (cartões das etiquetas), label_fields, label_preview, label_art
-│   │   └── static/         # event-form-11.js, label-fields-10.js, event-group-batches-3.js, event-overview-1.js (mapa) e event-overview-8.css
+│   │   ├── templates/      # event_overview (página do evento), event_list, event_detail (ficha e edição), event_new, event_new_choice, event_gate (quem pode cadastrar), event_group_overview (página do grupo), event_group_list, event_group_new, event_group_edit e label_art_edit; partials/: event_form, event_card, event_group_card, event_delete_dialog, event_label_batches, label_svg (desenho da etiqueta), label_cards, label_fields e label_preview
+│   │   └── static/         # event-form-11.js, label-fields-10.js, event-group-batches-3.js, event-overview-3.js (mapa) e event-overview-11.css
 │   ├── tagging/            # Teste e etiquetagem (modules/tagging)
 │   │   ├── router.py       # Cadastro e consulta do teste, buscas e anexos
 │   │   ├── tagging_pages.py # O que as telas do teste têm de próprio
-│   │   ├── label_query.py  # Consulta de etiqueta: de qual equipamento é o número
-│   │   ├── templates/      # tagging_form, tagging_card (cartão da lista), label_query (consulta de etiqueta)
-│   │   └── static/         # tagging-form-17.js: etiquetas, homologação, tipo "Outros" e UTE; label-query-6.css
+│   │   ├── label_query.py  # Consulta de etiqueta: de qual equipamento é o número e quais já foram usadas
+│   │   ├── templates/      # tagging_new, tagging_list, tagging_detail e label_query (consulta de etiqueta); partials/: tagging_form e tagging_card (cartão da lista)
+│   │   └── static/         # tagging-form-17.js: etiquetas, homologação, tipo "Outros" e UTE; label-query-7.css
 │   ├── emissions/          # Emissão suspeita (modules/emissions)
 │   │   ├── router.py       # Cadastro e consulta da emissão e anexos
 │   │   ├── emission_pages.py # O que as telas da emissão têm de próprio
-│   │   └── templates/      # emission_form
+│   │   └── templates/      # emission_new, emission_list e emission_detail; partials/: emission_form
 │   ├── issues/             # Incidente (modules/issues)
 │   │   ├── router.py       # Cadastro e consulta do incidente e anexos
 │   │   ├── issue_pages.py  # O que as telas do incidente têm de próprio
-│   │   └── templates/      # issue_form
+│   │   └── templates/      # issue_new, issue_list e issue_detail; partials/: issue_form
 │   ├── tickets/            # Menu Tickets (modules/tickets)
 │   │   ├── router.py       # Lista, abertura, edição e tratamento
 │   │   ├── ticket_form.py  # Dados do formulário, cartões da lista e histórico
-│   │   ├── templates/      # ticket_layout, ticket_list, ticket_new, ticket_edit, ticket_form, ticket_detail
+│   │   ├── templates/      # ticket_layout (moldura), ticket_list, ticket_new, ticket_edit e ticket_detail; partials/: ticket_form
 │   │   └── static/css/     # tickets-2.css
 │   ├── utes/               # UTE (modules/utes)
 │   │   ├── router.py       # Leitura do ato, cadastro, consulta, edição e exclusão
 │   │   ├── ute_views.py    # Dados do formulário e da consulta; comparação com o teste e a emissão
-│   │   ├── templates/      # ute_reg, ute_form, ute_query, ute_query_detail, ute_authorized, ute_comparison (teste e emissão) e ute_field (campo UTE do teste e da emissão)
+│   │   ├── templates/      # ute_new, ute_list e ute_detail; partials/: ute_form, ute_authorized, ute_comparison (teste e emissão) e ute_field (campo UTE do teste e da emissão)
 │   │   └── static/         # css/utes-13.css, js/ute-form-7.js e js/ute-detail-3.js (consulta)
 │   └── fiscais/            # Menu Fiscais (só nos modos Administrador e Desenvolvedor)
 │       ├── router.py       # Diretório de fiscais e troca dos perfis elevados
-│       ├── templates/      # fiscais.html
+│       ├── templates/      # fiscal_list (diretório de fiscais)
 │       └── static/         # fiscais-3.css, fiscais-2.js
 ├── modules/                # Regras por entidade do domínio; src/web tem uma pasta para cada um com tela
 │   ├── common/                     # Tabelas de mais de um módulo; sem tela própria
@@ -145,7 +145,7 @@ src/
 │   │   ├── models.py               # Formulário e erro; as tabelas do ticket ficam em common/models.py
 │   │   ├── ticket_handler.py       # Leitura, edição, mudança de situação e histórico
 │   │   ├── ticket_registration.py  # Regras da abertura manual e da edição
-│   │   └── ticket_workflow.py      # Regras do tratamento: relato, conclusão, encerramento e devolução
+│   │   └── ticket_workflow.py      # Regras do tratamento: andamento, relato, conferência e devolução
 │   ├── utes/
 │   │   ├── models.py               # Formulário, Ute (TB_UTE), estação, frequência e erro
 │   │   ├── act_reader.py           # Lê o ato do SEI e propõe os valores do formulário
@@ -177,7 +177,7 @@ src/
     └── debugger.py         # Abre o depurador quando a depuração está ligada
 ```
 
-As regras sobre onde colocar código novo estão nas skills [skill-devbackend](.instructions/skills/skill-devbackend/SKILL.md) e [skill-devfrontend](.instructions/skills/skill-devfrontend/SKILL.md). Por exemplo, para alterar os campos do evento, comece por `src/web/events/templates/event_form.html`; para alterar uma regra de cadastro, edite `src/modules/events/event_registration.py`.
+As regras sobre onde colocar código novo estão nas skills [skill-devbackend](.instructions/skills/skill-devbackend/SKILL.md) e [skill-devfrontend](.instructions/skills/skill-devfrontend/SKILL.md). Por exemplo, para alterar os campos do evento, comece por `src/web/events/templates/partials/event_form.html`; para alterar uma regra de cadastro, edite `src/modules/events/event_registration.py`.
 
 A identificação do município parte da latitude e da longitude. `src/utils/municipalities_api.py` obtém do Ibama os códigos IBGE dos polígonos que intersectam o ponto, e `EventRegistration.identify_municipality` confirma, pelo `EventHandler`, se há um único município correspondente em `TB_MUNICIPIO`.
 
@@ -194,7 +194,7 @@ Todo usuário identificado consulta todos os eventos. As demais permissões depe
 | Coordenador do evento (`IC_COORDENACAO = 1`) | sim | sim | sim | não |
 | Modo Administrador ou Desenvolvedor | sim | sim, em qualquer evento | sim, em qualquer evento | sim, em qualquer evento |
 
-Só o coordenador do evento e os modos Administrador e Desenvolvedor encerram ou devolvem um ticket concluído pelo fiscal.
+Só o coordenador do evento e os modos Administrador e Desenvolvedor conferem ou devolvem um ticket relatado pelo fiscal.
 
 Os modos Administrador e Desenvolvedor existem para quem tem o papel ativo em `TB_FISCAL_ROLE` e precisam ser ativados no menu do nome do usuário. Fora deles, o usuário trabalha como Fiscal. No menu Fiscais, quem está em um desses modos altera os perfis de qualquer fiscal, inclusive os próprios; só o último administrador não pode ser retirado.
 

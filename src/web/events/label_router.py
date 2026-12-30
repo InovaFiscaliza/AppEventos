@@ -71,7 +71,7 @@ def preview_label(
     encoded = b64encode(art.content).decode() if art and art.content else ""
     return render_page(
         request,
-        "events/label_preview.html",
+        "events/partials/label_preview.html",
         {
             "code": " ".join(code.split()),
             "number": number,
@@ -181,7 +181,9 @@ def show_label_art(
     _check_event_batches(request, event_id)
     batches = _load_art_batches(batch_id, event_id, None)
     return render_page(
-        request, "events/label_art.html", _label_art_context(batches, event_id=event_id)
+        request,
+        "events/label_art_edit.html",
+        _label_art_context(batches, event_id=event_id),
     )
 
 
@@ -209,7 +211,9 @@ def show_group_label_art(
     _check_group_batches(request)
     batches = _load_art_batches(batch_id, None, group_id)
     return render_page(
-        request, "events/label_art.html", _label_art_context(batches, group_id=group_id)
+        request,
+        "events/label_art_edit.html",
+        _label_art_context(batches, group_id=group_id),
     )
 
 
@@ -465,7 +469,7 @@ def _save_art(
         context = _label_art_context(batches, event_id=event_id, group_id=group_id)
         return render_page(
             request,
-            "events/label_art.html",
+            "events/label_art_edit.html",
             {**context, "identity": identity, "error": str(error)},
             status_code=503 if error.unavailable else 400,
         )
@@ -514,7 +518,7 @@ def _label_art_context(
         group_id (int | None): Grupo, quando a página parte da consulta dele.
 
     Returns:
-        dict: Contexto de events/label_art.html, sem `error`.
+        dict: Contexto de events/label_art_edit.html, sem `error`.
     """
     return {
         "query_type": "evento",

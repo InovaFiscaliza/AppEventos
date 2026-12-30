@@ -33,8 +33,9 @@ class TaggingPages(RecordPages):
     }
     id_name = "test_id"
     prefix = "teste"
-    form_template = "tagging/tagging_form.html"
-    card_template = "tagging/tagging_card.html"
+    new_page = "tagging/tagging_new.html"
+    list_page = "tagging/tagging_list.html"
+    detail_page = "tagging/tagging_detail.html"
     title = "Testes e etiquetagem"
     singular = "teste"
     plural = "testes"

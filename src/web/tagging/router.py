@@ -130,17 +130,18 @@ def lookup_used_labels(
 @router.get("/consulta/etiqueta", response_class=HTMLResponse, name="query_label")
 def show_label_query(
     request: Request,
-    number: Annotated[str, Query(max_length=60)] = "",
+    number: Annotated[str | None, Query(max_length=60)] = None,
     acronym: Annotated[str, Query(max_length=MAX_BATCH_CODE_LENGTH)] = "",
 ) -> HTMLResponse:
-    """Diz de qual equipamento é a etiqueta vista em campo.
+    """Diz de qual equipamento é a etiqueta vista em campo ou lista as usadas.
 
     Procura nos lotes do evento escolhido e do grupo dele. Aberta a qualquer
     usuário, como as outras consultas.
 
     Args:
         request (Request): Requisição com a sessão fiscal já sincronizada.
-        number (str): Número da etiqueta, com ou sem o prefixo.
+        number (str | None): Número da etiqueta, com ou sem o prefixo; vazio
+            lista as usadas e None só mostra a busca.
         acronym (str): Prefixo escolhido na lista.
 
     Returns:
@@ -149,7 +150,7 @@ def show_label_query(
     context = {
         "query_type": "etiqueta",
         "return_route": "query_label",
-        "number": number.strip(),
+        "number": (number or "").strip(),
         "acronym": acronym,
         **query_event_context(request),
     }

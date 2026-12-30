@@ -8,9 +8,10 @@ from psycopg import Error
 from src.infra.db_handler import DbRow
 from src.modules.common.models import (
     DEFAULT_TICKET_PRIORITY,
-    TICKET_CLOSED,
-    TICKET_DONE_BY_FISCAL,
-    TICKET_PENDING,
+    TICKET_CHECKED,
+    TICKET_CREATED,
+    TICKET_IN_PROGRESS,
+    TICKET_REPORTED,
 )
 from src.modules.events.event_handler import EventHandler
 from src.modules.tickets.models import TicketFormData
@@ -19,11 +20,13 @@ from src.web.common.record_form import TIMEZONE
 
 logger = logging.getLogger(__name__)
 
-# Classe CSS do selo de cada situação (as cores de query-<n>.css).
+# Classe CSS do selo de cada situação, na ordem do tratamento (cores de query-<n>.css).
 _STATUS_CLASSES = {
-    TICKET_PENDING: "previsto",
-    TICKET_DONE_BY_FISCAL: "andamento",
-    TICKET_CLOSED: "encerrado",
+    TICKET_CREATED: "previsto",
+    TICKET_IN_PROGRESS: "andamento",
+    # Sem cor própria: o âmbar do selo pede a atenção do coordenador.
+    TICKET_REPORTED: "relatado",
+    TICKET_CHECKED: "encerrado",
 }
 # Campos do histórico (NO_CAMPO) como o usuário os conhece.
 _FIELD_LABELS = {
@@ -173,8 +176,8 @@ def ticket_items(
 ) -> list[dict[str, object]]:
     """Manipulação: prepara os tickets para os cartões, os mais urgentes primeiro.
 
-    Devolvidos vêm antes; depois pendentes, os que aguardam o coordenador e os
-    encerrados, cada grupo por prioridade.
+    Devolvidos vêm antes; depois os criados, em andamento, relatados e
+    conferidos, cada grupo por prioridade.
 
     Args:
         rows (list[DbRow]): Tickets lidos por TicketHandler.list_tickets.

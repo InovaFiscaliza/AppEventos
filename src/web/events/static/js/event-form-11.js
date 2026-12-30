@@ -3,7 +3,7 @@
  *
  * O arquivo é dividido em seções, na ordem em que o usuário costuma preencher:
  *
- * 1. Elementos da página: todas as referências ao HTML de events/templates/event_form.html.
+ * 1. Elementos da página: todas as referências ao HTML de events/templates/partials/event_form.html.
  * 2. Mapa: componente compartilhado (layout/static/js/map-picker-<n>.js), que
  *    preenche latitude e longitude e dispara change nelas.
  * 3. Município: consulta ao backend sempre que as coordenadas mudam.
@@ -44,7 +44,7 @@ const eventGroupSelect = document.getElementById("event_group_id");
 const labelingTestSelect = document.getElementById("has_labeling_test");
 const labelingTestNotice = document.getElementById("aviso-teste-grupo");
 
-// Etiquetas, no cadastro e na edição de quem pode mudá-las (events/label_fields.html, controlado por label-fields-10.js)
+// Etiquetas, no cadastro e na edição de quem pode mudá-las (events/partials/label_fields.html, controlado por label-fields-10.js)
 const labelBlock = eventForm.querySelector(".etiquetas-bloco");
 const labelRangesBox = labelBlock?.querySelector(".etiquetas-faixas");
 const groupBatches = document.getElementById("etiquetas-grupo-evento");
@@ -106,7 +106,7 @@ const formError = document.getElementById("evento-form-erro");
 // 2. Mapa
 // =============================================================================
 
-// O diálogo e o Leaflet são do componente compartilhado (layout/map_picker.html).
+// O diálogo e o Leaflet são do componente compartilhado (layout/partials/map_picker.html).
 // Ao confirmar o ponto, ele dispara change na longitude, e a seção 8 liga esse
 // change à consulta do município.
 

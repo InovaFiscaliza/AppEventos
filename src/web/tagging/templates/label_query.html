@@ -1,12 +1,14 @@
-{# Consulta de uma etiqueta vista em campo: diz de qual equipamento ela é. #}
+{# Consulta de etiquetas: diz de qual equipamento é a vista em campo e, sem número, lista as usadas. #}
 {# Recebe work_event, number e acronym (o que foi buscado), label_models, label_acronyms e, com #}
-{# uma busca, error ou matches (label_query.py) e searched_label; form_unavailable se o banco falhar. #}
+{# uma busca, error, matches e searched_label, ou used_labels e label_total (label_query.py); #}
+{# form_unavailable se o banco falhar. #}
 {% extends "layout/query_layout.html" %}
-{% from "events/label_svg.html" import label_svg %}
+{% from "events/partials/label_svg.html" import label_svg %}
+{% from "events/partials/label_cards.html" import thousands %}
 
 {% block styles %}
 {{ super() }}
-<link rel="stylesheet" href="{{ url_for('tagging_static', path='css/label-query-6.css') }}">
+<link rel="stylesheet" href="{{ url_for('tagging_static', path='css/label-query-7.css') }}">
 {% endblock %}
 
 {% macro number_with_prefix(match) %}{{ match.batch.acronym ~ " " if match.batch.acronym else "" }}{{ match.number }}{% endmacro %}
@@ -75,7 +77,7 @@
 
 {% block query_content %}
 {% set needs_work_event = true %}
-{% include "layout/work_event_picker.html" %}
+{% include "layout/partials/work_event_picker.html" %}
 
 {% if work_event and form_unavailable %}
 <p class="form-erro" role="alert">Não foi possível consultar as etiquetas. Tente novamente.</p>
@@ -89,7 +91,8 @@
         <div class="form-field">
             <label for="numero-etiqueta">Número da etiqueta</label>
             <input id="numero-etiqueta" name="number" class="form-control" type="text" inputmode="numeric" maxlength="60"
-                   required autocomplete="off" placeholder="00123" value="{{ number }}"{% if not number %} autofocus{% endif %}>
+                   autocomplete="off" placeholder="00123" value="{{ number }}" aria-describedby="numero-etiqueta-dica"
+                   {%- if not number and used_labels is not defined %} autofocus{% endif %}>
         </div>
         {% if label_acronyms %}
         <div class="form-field">
@@ -105,6 +108,7 @@
         </div>
         {% endif %}
         <div class="acoes"><button type="submit" class="btn btn-primary icone-pesquisar">Pesquisar</button></div>
+        <p id="numero-etiqueta-dica" class="etiqueta-dica">Deixe o número vazio para listar todas as etiquetas usadas{{ ", ou só as do prefixo escolhido" if label_acronyms else "" }}.</p>
     </form>
     {% if error %}<p class="form-erro" role="alert">{{ error }}</p>{% endif %}
 </section>
@@ -133,6 +137,43 @@
     </section>
     {% endfor %}
 </div>
+{% endif %}
+
+{% if used_labels is defined %}
+<section class="wf-panel etiqueta-resultados etiqueta-usadas" aria-labelledby="usadas-etiqueta-titulo" tabindex="-1" autofocus>
+    <h2 id="usadas-etiqueta-titulo" class="consulta-titulo">Etiquetas usadas{{ ": " ~ acronym if acronym else "" }}</h2>
+    {% if not used_labels %}
+    <p>Nenhuma etiqueta {{ "deste prefixo" if acronym else "deste evento" }} foi usada ainda.</p>
+    {% else %}
+    <p>{{ thousands(used_labels | length) }} de {{ thousands(label_total) }} {{ "disponíveis com este prefixo" if acronym else "disponíveis no evento" }}.</p>
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Etiqueta</th>
+                <th scope="col">Equipamento</th>
+                <th scope="col">Entidade</th>
+                <th scope="col">Local</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in used_labels %}
+            <tr>
+                <td data-rotulo="Etiqueta">
+                    <a href="{{ url_for('query_label').include_query_params(number=item.number, acronym=item.acronym) }}">{{ (item.acronym ~ " " ~ item.number) | trim }}</a>
+                    {% if item.is_forbidden %}<strong class="etiqueta-proibida">Uso proibido</strong>{% endif %}
+                </td>
+                <td data-rotulo="Equipamento">{{ item.type }}</td>
+                <td data-rotulo="Entidade">{{ item.entity or "Não informada" }}</td>
+                <td data-rotulo="Local">
+                    <span>{{ item.location }}</span>
+                    {% if item.other_event %}<small>Em {{ item.other_event }}</small>{% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</section>
 {% endif %}
 
 <section class="wf-panel etiqueta-faixas" aria-labelledby="faixas-etiqueta-titulo">

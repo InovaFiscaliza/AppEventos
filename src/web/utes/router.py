@@ -37,8 +37,8 @@ from src.web.utes.ute_views import (
 # enviada pelo NGINX e atualiza a sessão (fiscal_id, perfil, etc.).
 router = APIRouter(dependencies=[Depends(UserSession().sync)])
 
-_FORM_PAGE = "utes/ute_reg.html"
-_DETAIL_PAGE = "utes/ute_query_detail.html"
+_FORM_PAGE = "utes/ute_new.html"
+_DETAIL_PAGE = "utes/ute_detail.html"
 
 
 # --- Cadastro ---
@@ -174,7 +174,7 @@ def show_ute_query(
                     context["authorizations"] = authorized_items(
                         find_authorized(rows, searched)
                     )
-    return render_page(request, "utes/ute_query.html", context)
+    return render_page(request, "utes/ute_list.html", context)
 
 
 @router.get(
@@ -197,7 +197,7 @@ def show_ute(request: Request, ute_id: PathId, edit: bool = False) -> HTMLRespon
     """
     context = _query_context(request)
     if not context["work_event"]:
-        return render_page(request, "utes/ute_query.html", context)
+        return render_page(request, "utes/ute_list.html", context)
     event_id = context["work_event"]["ID_EVENTO"]
     ute = _load_ute(ute_id, event_id)
     context["ute"] = ute

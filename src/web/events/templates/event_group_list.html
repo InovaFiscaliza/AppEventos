@@ -1,0 +1,29 @@
+{% extends "layout/query_layout.html" %}
+{% set section_title = "Grupos de eventos" %}
+{% from "events/partials/event_group_card.html" import event_group_card with context %}
+
+{# Lista dos grupos de eventos. Variáveis: groups (EventGroup), group_events (eventos #}
+{# ativos de cada grupo, pelo ID) e notice. #}
+{% block query_content %}
+<section aria-labelledby="consulta-grupos-titulo">
+    <div class="consulta-lista-topo">
+        <h2 id="consulta-grupos-titulo" class="consulta-titulo">
+            Grupos de eventos
+            {% if groups %}
+            <span class="consulta-contagem">{{ groups | length }}<span class="sr-only"> {{ "grupo" if groups | length == 1 else "grupos" }}</span></span>
+            {% endif %}
+        </h2>
+    </div>
+
+    {% if groups %}
+    <ul class="consulta-cartoes">
+        {% for group in groups %}
+        <li>{{ event_group_card(group, group_events[group.id]) }}</li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Nenhum grupo cadastrado. Administradores e desenvolvedores os cadastram pela página inicial.</p>
+    {% endif %}
+</section>
+{% if notice %}{% include "layout/partials/notice_dialog.html" %}{% endif %}
+{% endblock %}

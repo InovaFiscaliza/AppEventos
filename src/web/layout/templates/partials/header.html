@@ -1,0 +1,40 @@
+{# As camadas externas são exigidas pelos temas em layout/static/css. #}
+<header class="header">
+    <div class="header-top conteudo-centralizado">
+        <div class="header-content display-flex">
+            <div class="header-navigation">
+                <div class="app-menu-content display-flex align-items-center text-neutral-0">
+                    <button id="botao-menu" class="botao-menu" type="button" aria-label="Abrir menu"
+                            aria-haspopup="dialog" aria-controls="menu-lateral" aria-expanded="false"></button>
+                    <div class="header-logo wf-header-brand">
+                        <a class="application-name display-flex align-items-center full-height wf-header-link" href="{{ url_for('index') }}">
+                            <img class="app-logo wf-header-logo-mark" src="{{ url_for('layout_static', path='img/anatel_icon.svg') }}" alt="Anatel">
+                            <span>
+                                App Eventos
+                                <small class="font-size-xs font-regular">Fiscalização em Grandes Eventos</small>
+                            </span>
+                        </a>
+                    </div>
+
+                    <nav class="app-header-links" aria-label="Menu principal">
+                        {# A página do evento escolhido ou, sem um, a escolha. #}
+                        <a href="{{ url_for('event_page', event_id=active_event_id) if active_event else url_for('index') }}">Evento</a>
+                        {# No evento de outra equipe, só há o que consultar. #}
+                        {% if offers_registration is not defined or offers_registration %}
+                        <a href="{{ url_for('registration') }}">Cadastro</a>
+                        {% endif %}
+                        <a href="{{ url_for('index') }}consulta">Consulta</a>
+                        <a href="{{ url_for('index') }}tickets">Tickets</a>
+                        {# O diretório de fiscais só aparece nos modos Administrador e Desenvolvedor. #}
+                        {% if event_permissions is defined and event_permissions.is_elevated %}
+                        <a href="{{ url_for('fiscais') }}">Fiscais</a>
+                        {% endif %}
+                    </nav>
+
+                    {% include "layout/partials/event_select.html" %}
+                    {% include "layout/partials/user_menu.html" %}
+                </div>
+            </div>
+        </div>
+    </div>
+</header>

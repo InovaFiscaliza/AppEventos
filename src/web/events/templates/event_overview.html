@@ -2,11 +2,11 @@
 {# None se a leitura falhou, notice e, do cabeçalho, active_event e event_permissions. #}
 {% extends "layout/base.html" %}
 {% set is_event_home = true %}{# marca a opção Evento no menu #}
-{% from "events/label_cards.html" import label_cards with context %}
+{% from "events/partials/label_cards.html" import label_cards, thousands with context %}
 
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('layout_static', path='css/query-5.css') }}">
-<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-8.css') }}">
+<link rel="stylesheet" href="{{ url_for('events_static', path='css/event-overview-11.css') }}">
 {% endblock %}
 
 {% block content %}
@@ -15,6 +15,8 @@
 {% set status_labels = {"previsto": "Previsto", "andamento": "Em andamento", "encerrado": "Encerrado"} %}
 {% set can_edit = event_permissions.can_edit(event_id) %}
 {% set can_delete = event_permissions.can_delete(event_id) %}
+{# "1/1.000": usadas das disponíveis. O leitor de tela ouve "1 de 1.000". #}
+{% macro used_of(used, quantity) %}{{ thousands(used) }}<span aria-hidden="true">/</span><span class="sr-only"> de </span>{{ thousands(quantity) }}{% endmacro %}
 {% macro day(value) %}{{ value.strftime("%d/%m/%Y") if value else "Não informado" }}{% endmacro %}
 <div class="modulo evento-pagina">
     <section class="evento-capa" aria-labelledby="evento-titulo">
@@ -66,9 +68,44 @@
     {% else %}
     {% set event = overview.event %}
     {% set has_point = event.VR_LATITUDE is not none and event.VR_LONGITUDE is not none %}
+    {% if overview.numbers %}
+    {# Cada quadro abre a consulta do seu tipo, que mostra os registros deste evento. #}
+    {% set number_routes = {
+        "teste-e-etiquetagem": "query_tagging",
+        "dispositivo": "query_tagging",
+        "emissao-suspeita": "query_suspicious_emission",
+        "incidente": "query_issue",
+        "tickets": "tickets",
+        "ute": "query_ute",
+        "etiqueta": "query_label",
+    } %}
+    <ul class="evento-numeros" aria-label="Resumo do evento em números">
+        {% for box in overview.numbers %}
+        <li>
+            <a class="wf-panel evento-numero" href="{{ url_for(number_routes[box.icon]) }}">
+                <h2><span class="icone icone-{{ box.icon }}" aria-hidden="true"></span>{{ box.title }}</h2>
+                <strong>{% if box.used is defined %}{{ used_of(box.total_used, box.total) }}{% else %}{{ thousands(box.total) }}{% endif %}</strong>
+                {% if box.parts %}
+                <dl>
+                    {% for label, quantity in box.parts %}
+                    <div><dt>{{ label }}</dt><dd>{% if box.used is defined %}{{ used_of(box.used[label], quantity) }}{% else %}{{ thousands(quantity) }}{% endif %}</dd></div>
+                    {% endfor %}
+                </dl>
+                {% endif %}
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
     <div class="evento-blocos">
-        <section class="wf-panel evento-bloco" aria-labelledby="evento-local">
-            <h2 id="evento-local" class="wf-panel-title">Local</h2>
+        {# Com etiquetas e grupo, Local ocupa a altura de Sobre e Etiquetas, e Equipe fica ao lado do grupo. #}
+        <section class="wf-panel evento-bloco evento-local{% if overview.label_models and overview.group %} evento-local-alto{% endif %}" aria-labelledby="evento-local">
+            <div class="evento-local-topo acoes">
+                <h2 id="evento-local" class="wf-panel-title">Local</h2>
+                {% if has_point %}
+                <button type="button" class="btn btn-secondary" id="evento-mapa-expandir" hidden>Expandir mapa</button>
+                {% endif %}
+            </div>
             <p>{{ event.MUNICIPIO or "Local não informado" }}</p>
             {% if has_point %}
             {# Preenchido por event-overview-<n>.js; sem o Leaflet, continua oculto. #}
@@ -79,22 +116,6 @@
                 <a href="https://www.google.com/maps/search/?api=1&amp;query={{ event.VR_LATITUDE }},{{ event.VR_LONGITUDE }}"
                    target="_blank" rel="noopener noreferrer">Como chegar</a>
             </p>
-            {% endif %}
-        </section>
-
-        <section class="wf-panel evento-bloco" aria-labelledby="evento-equipe">
-            <h2 id="evento-equipe" class="wf-panel-title">Equipe <span class="consulta-contagem">{{ overview.team | length }}</span></h2>
-            {% if overview.team %}
-            <ul class="evento-equipe">
-                {% for fiscal in overview.team %}
-                <li{% if fiscal.coordinates %} class="evento-coordenador"{% endif %}>
-                    <span class="evento-iniciais" aria-hidden="true">{{ fiscal.initials }}</span>
-                    <span>{{ fiscal.name }}{% if fiscal.coordinates %}<small>Coordenação</small>{% endif %}</span>
-                </li>
-                {% endfor %}
-            </ul>
-            {% else %}
-            <p>Nenhum fiscal na equipe.</p>
             {% endif %}
         </section>
 
@@ -116,6 +137,22 @@
         </section>
         {% endif %}
 
+        <section class="wf-panel evento-bloco" aria-labelledby="evento-equipe">
+            <h2 id="evento-equipe" class="wf-panel-title">Equipe <span class="consulta-contagem">{{ overview.team | length }}</span></h2>
+            {% if overview.team %}
+            <ul class="evento-equipe">
+                {% for fiscal in overview.team %}
+                <li{% if fiscal.coordinates %} class="evento-coordenador"{% endif %}>
+                    <span class="evento-iniciais" aria-hidden="true">{{ fiscal.initials }}</span>
+                    <span>{{ fiscal.name }}{% if fiscal.coordinates %}<small>Coordenação</small>{% endif %}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p>Nenhum fiscal na equipe.</p>
+            {% endif %}
+        </section>
+
         {% if overview.group %}
         <section class="wf-panel evento-bloco" aria-labelledby="evento-grupo">
             <h2 id="evento-grupo" class="wf-panel-title">Grupo de eventos</h2>
@@ -132,6 +169,12 @@
         {% endif %}
     </div>
     {% if has_point %}
+    <dialog id="evento-mapa-dialogo" class="wf-panel evento-mapa-dialogo" aria-labelledby="evento-mapa-titulo">
+        <div class="evento-local-topo acoes">
+            <h2 id="evento-mapa-titulo" class="wf-panel-title">{{ event.MUNICIPIO or "Local do evento" }}</h2>
+            <button type="button" class="btn btn-secondary" id="evento-mapa-fechar">Fechar mapa</button>
+        </div>
+    </dialog>
     <link rel="stylesheet"
           href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
           integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
@@ -140,10 +183,10 @@
             src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
             integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
             crossorigin="anonymous"></script>
-    <script data-cfasync="false" defer src="{{ url_for('events_static', path='js/event-overview-1.js') }}"></script>
+    <script data-cfasync="false" defer src="{{ url_for('events_static', path='js/event-overview-3.js') }}"></script>
     {% endif %}
     {% endif %}
-    {% if can_delete %}{% include "events/event_delete_dialog.html" %}{% endif %}
+    {% if can_delete %}{% include "events/partials/event_delete_dialog.html" %}{% endif %}
 </div>
-{% if notice %}{% include "layout/notice_dialog.html" %}{% endif %}
+{% if notice %}{% include "layout/partials/notice_dialog.html" %}{% endif %}
 {% endblock %}

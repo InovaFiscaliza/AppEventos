@@ -61,7 +61,7 @@ def new_event_group(request: Request) -> HTMLResponse:
         return denied
     return render_page(
         request,
-        "events/event_group_reg.html",
+        "events/event_group_new.html",
         {
             "registration_type": "evento",
             "form": EventGroupFormData(),
@@ -97,7 +97,7 @@ def save_event_group(
     except EventError as error:
         return render_page(
             request,
-            "events/event_group_reg.html",
+            "events/event_group_new.html",
             {
                 "registration_type": "evento",
                 "form": data,
@@ -144,7 +144,7 @@ def list_event_groups(request: Request) -> HTMLResponse:
             by_group[event.group_id].append(event)
     return render_page(
         request,
-        "events/event_group_query.html",
+        "events/event_group_list.html",
         {
             "query_type": "evento",
             "groups": groups,
@@ -187,7 +187,7 @@ def show_event_group(
     )
     if edit and permissions.is_elevated:
         context["form"] = _event_group_form(group)
-        return render_page(request, "events/event_group_query_detail.html", context)
+        return render_page(request, "events/event_group_edit.html", context)
     context["summary"] = group_summary(context["events"], datetime.now(TIMEZONE).date())
     return render_page(request, "events/event_group_overview.html", context)
 
@@ -224,7 +224,7 @@ def save_event_group_changes(
         current, events, batches = _load_event_group(group_id)
         return render_page(
             request,
-            "events/event_group_query_detail.html",
+            "events/event_group_edit.html",
             _event_group_context(
                 current,
                 events,

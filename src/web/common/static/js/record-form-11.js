@@ -15,7 +15,7 @@
  *
  * O formulário leva data-registro com o artigo e o nome do registro ("o teste",
  * "a emissão"), usados nas mensagens. A entidade é obrigatória quando o painel
- * dela (common/entity_fields.html) traz data-obrigatoria; opcional, os
+ * dela (common/partials/entity_fields.html) traz data-obrigatoria; opcional, os
  * responsáveis só são exigidos se a entidade for informada.
  *
  * Cada item das listas leva inputs hidden com os nomes que o servidor lê
@@ -50,7 +50,7 @@
         serverError.focus();
     }
 
-    // UTE do teste e da emissão (utes/ute_field.html): a opção traz um texto curto;
+    // UTE do teste e da emissão (utes/partials/ute_field.html): a opção traz um texto curto;
     // a empresa por extenso e o período da escolhida aparecem abaixo do campo.
     const uteSelect = form.querySelector('select[name="ute_id"]');
     if (uteSelect) {
@@ -376,7 +376,7 @@
     }
 
     // --- 3. Entidade e responsáveis ---
-    // O painel (common/entity_fields.html) mostra uma etapa por vez, em data-etapa:
+    // O painel (common/partials/entity_fields.html) mostra uma etapa por vez, em data-etapa:
     // fechada (sem entidade), escolher, escolhida (o ID vai em entity_id) e nova (só
     // nela os campos ficam habilitados e são enviados). Os responsáveis têm as suas:
     // lista, busca e dados.

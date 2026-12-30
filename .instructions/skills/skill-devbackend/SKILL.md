@@ -34,7 +34,7 @@ As dependências seguem um único sentido: `web` → `modules` → `utils`/`infr
 | Integração | `src/utils/<serviço>_api.py` | Funções de acesso a um serviço externo, com timeout e credenciais em `src/.secret/`. | Regras do appEventos. |
 | Infraestrutura | `src/infra/` | `DbHandler`, `EventsDb` e depurador. | Conhecimento do domínio. |
 
-`main.py` registra os roteadores e publica cada `src/web/<pasta>/static/` em `/static/<pasta>`. `layout/rendering.py` carrega cada `src/web/<pasta>/templates/` com o prefixo da pasta (`events/event_query.html`). Uma pasta nova é reconhecida pelos próprios `templates/` e `static/`; basta incluir o roteador em `main.py`, na ordem dos menus.
+`main.py` registra os roteadores e publica cada `src/web/<pasta>/static/` em `/static/<pasta>`. `layout/rendering.py` carrega cada `src/web/<pasta>/templates/` com o prefixo da pasta (`events/event_list.html`). Uma pasta nova é reconhecida pelos próprios `templates/` e `static/`; basta incluir o roteador em `main.py`, na ordem dos menus.
 
 ## 2. Criar uma funcionalidade
 
@@ -43,7 +43,7 @@ Para um registro do evento, a referência é o incidente, o mais simples dos tr�
 1. Confira a regra no [REGRAS.md](../../REGRAS.md).
 2. Crie `src/modules/<entidade>/` com `__init__.py` (docstring de uma linha), `models.py`, o handler e a operação. Cada classe tem o nome do arquivo (`tagging_registration.py` → `TaggingRegistration`). Uma operação com ciclo de vida próprio ganha um arquivo próprio (`event_access.py`, `event_filters.py`).
 3. Crie `src/web/<módulo>/` com `__init__.py` e `router.py`, com as seções `# --- Cadastro ---` e `# --- Consulta ---`, e inclua o roteador em `main.py`. Uma funcionalidade nova de um módulo existente ganha uma seção no `router.py` dele, ou um roteador próprio se o arquivo passar de cerca de 500 linhas (`events/group_router.py`).
-4. O formulário usado no Cadastro e na Consulta fica em `src/web/<módulo>/<funcionalidade>_form.py`, com o template e o JS na mesma pasta.
+4. O formulário usado no Cadastro e na Consulta fica em `src/web/<módulo>/<funcionalidade>_form.py`, com o template em `templates/partials/` e o JS em `static/`, na mesma pasta.
 5. Crie templates e estáticos conforme a [skill-devfrontend](../skill-devfrontend/SKILL.md).
 6. Crie os testes conforme a [skill-testing](../skill-testing/SKILL.md).
 7. Atualize o mapa do README.

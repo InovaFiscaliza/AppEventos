@@ -1,4 +1,4 @@
-"""Buscas de entidades e responsáveis, usadas pelo painel de common/entity_fields.html.
+"""Buscas de entidades e responsáveis, usadas pelo painel de common/partials/entity_fields.html.
 
 O painel é o mesmo nos formulários de teste, emissão suspeita, incidente e UTE.
 Os endereços ficam sob o do teste e etiquetagem, o primeiro a usá-lo.

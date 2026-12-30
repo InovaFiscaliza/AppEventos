@@ -338,6 +338,13 @@ def overview_row(**changes: object) -> dict:
             {"ID_FISCAL": 8, "NO_FISCAL": "Bruno da Silva"},
         ],
         "EVENTOS_GRUPO": [SUMMARIES[2]],
+        "REGISTROS": {
+            "tagging": {"tests": 12, "devices": 30, "approved_devices": 26},
+            "utes": {"event": 2, "group": 1, "bands": 77},
+            "emissions": {"PENDENTE": 2, "RELATADA": 5},
+            "issues": {"PENDENTE": 1},
+            "tickets": {"CRIADA": 2, "EM_ANDAMENTO": 1, "RELATADO": 1, "CONFERIDO": 4},
+        },
         **changes,
     }
 
@@ -349,15 +356,17 @@ def overview(monkeypatch: pytest.MonkeyPatch) -> Mock:
     row = Mock(return_value=overview_row())
     stub(monkeypatch, EventHandler, get_event_overview=row)
     batches = [
-        LabelBatch(3, 4, "UM_LOCAL", 1, 500, "SAL", id=1),
+        LabelBatch(3, 4, "UM_LOCAL", 1, 500, "SAL", id=1, used=12),
         LabelBatch(3, 3, "UM_LOCAL", 501, 900, "REC", id=2),
+        LabelBatch(3, None, "TODOS", 1001, 3000, "ALL", id=3, used=3),
+        LabelBatch(3, None, "NAO_PERMITIDO", 3001, 3100, "NÃO USE", id=4),
     ]
     stub(monkeypatch, LabelBatchHandler, list_batches=batches)
     return row
 
 
 def test_chosen_event_shows_its_data(overview: Mock, summaries: Mock, sign_in) -> None:
-    """A página do evento traz os dados dele, sem menu de registros nem consultas."""
+    """A página do evento traz os dados dele e leva às consultas, não aos cadastros."""
     client = sign_in("fiscal", {4: False}, WORK_EVENTS)
 
     page = client.get("/eventos/4")
@@ -377,12 +386,39 @@ def test_chosen_event_shows_its_data(overview: Mock, summaries: Mock, sign_in) -
     # A etiqueta de outra sede do grupo não vale aqui.
     assert "00501" not in shown.text
     assert "/cadastro/incidente" not in shown.links
-    assert "/consulta/incidente" not in shown.links
+    assert shown.links >= {
+        "/consulta/teste-e-etiquetagem",
+        "/consulta/emissao-suspeita",
+        "/consulta/incidente",
+        "/consulta/ute",
+        "/consulta/etiqueta",
+        "/tickets",
+    }
 
     # O Início continua sendo a escolha, com o caminho de volta ao evento.
     page = HtmlPage(client.get("/").text)
     assert "Escolha um evento ou um grupo para começar." in page.text
     assert "Evento atual: Atual" in page.text and "Dia 6 de 11" not in page.text
+
+
+def test_event_page_counts_records_by_status(
+    overview: Mock, summaries: Mock, sign_in
+) -> None:
+    """Os números seguem as situações e só somam etiquetas que valem aqui."""
+    text = HtmlPage(sign_in("fiscal", {}, WORK_EVENTS).get("/eventos/4").text).text
+
+    for snippet in (
+        "Testes de etiquetagem 12",
+        "Dispositivos registrados 30 Homologados 26 Não homologados 4",
+        "Atos de UTE 3 Só deste evento 2 De todo o grupo 1 Faixas autorizadas 77",
+        "Emissões suspeitas 7 Pendentes 2 Concluídas 5",
+        "Incidentes 1 Pendentes 1 Concluídos 0",
+        "Tickets 8 Criados 2 Em andamento 1 Relatados 1 Conferidos 4",
+        # A barra é só visual, e o "de", só do leitor de tela: o texto traz os dois.
+        "Etiquetas em uso 15 / de 2.600 Só deste evento 12 / de 500",
+        "De todo o grupo 3 / de 2.000 Uso proibido 0 / de 100",
+    ):
+        assert snippet in text
 
 
 def test_inactive_event_opens_its_record(sign_in) -> None:
