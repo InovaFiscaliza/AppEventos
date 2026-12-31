@@ -1,12 +1,6 @@
 {% extends "layout/base.html" %}
 
-{# O evento não entra no menu: quem pode cadastrá-lo começa pela página inicial. #}
-{% set registration_types = {
-    "teste-e-etiquetagem": ("Teste e etiquetagem", "registration_tagging"),
-    "emissao-suspeita": ("Emissão suspeita", "registration_suspicious_emission"),
-    "incidente": ("Incidente", "registration_issue"),
-    "ute": ("UTE", "registration_ute"),
-} %}
+{% from "layout/partials/module_types.html" import registration_types %}
 {% set type_label = "Evento" if registration_type == "evento" else registration_types[registration_type][0] if registration_type else "" %}
 {% set has_event = active_event and event_permissions.can_register(active_event_id) %}
 

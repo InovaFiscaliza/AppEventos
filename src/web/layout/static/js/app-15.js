@@ -55,6 +55,51 @@ function setUpLoading() {
     });
 }
 
+/**
+ * Menu suspenso do cabeçalho (submenus e perfil): um <details> que também abre ao
+ * passar o mouse e fecha com Esc, com o clique fora ou quando o foco sai dele.
+ * @param {HTMLDetailsElement} menu Menu com data-menu-cabecalho.
+ */
+function setUpHeaderMenu(menu) {
+    const summary = menu.querySelector("summary");
+    // O clique mantém aberto o menu que o mouse abriu.
+    let openedByMouse = false;
+
+    document.addEventListener("click", (event) => {
+        if (!menu.contains(event.target)) menu.open = false;
+    });
+    // No documento: o menu aberto pelo mouse não tem o foco.
+    document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || !menu.open) return;
+        if (menu.contains(document.activeElement)) summary.focus();
+        menu.open = false;
+    });
+    menu.addEventListener("focusout", (event) => {
+        if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+    });
+
+    menu.addEventListener("pointerenter", (event) => {
+        if (event.pointerType !== "mouse" || menu.open) return;
+        menu.open = true;
+        openedByMouse = true;
+    });
+    menu.addEventListener("pointerleave", () => {
+        if (openedByMouse) menu.open = false;
+    });
+    summary.addEventListener("click", (event) => {
+        if (!openedByMouse) return;
+        event.preventDefault();
+        openedByMouse = false;
+    });
+    menu.addEventListener("toggle", () => {
+        if (!menu.open) openedByMouse = false;
+    });
+    // Ao voltar pelo histórico, a página não reaparece com o menu aberto.
+    window.addEventListener("pagehide", () => {
+        menu.open = false;
+    });
+}
+
 // O seletor de evento grava o evento de trabalho assim que muda.
 // Opções com data-url abrem a tela correspondente.
 document.addEventListener("DOMContentLoaded", () => {
@@ -91,43 +136,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    const profileMenu = document.querySelector(".app-perfil-menu");
-    if (profileMenu) {
-        document.addEventListener("click", (event) => {
-            if (!profileMenu.contains(event.target)) profileMenu.open = false;
-        });
-        profileMenu.addEventListener("keydown", (event) => {
-            if (event.key === "Escape" && profileMenu.open) {
-                profileMenu.open = false;
-                profileMenu.querySelector("summary").focus();
-            }
-        });
-
-        // O clique mantém aberto o menu que o mouse abriu.
-        let openedByMouse = false;
-
-        profileMenu.addEventListener("pointerenter", (event) => {
-            if (event.pointerType !== "mouse" || profileMenu.open) return;
-            profileMenu.open = true;
-            openedByMouse = true;
-        });
-
-        profileMenu.addEventListener("pointerleave", () => {
-            if (!openedByMouse) return;
-            profileMenu.open = false;
-            openedByMouse = false;
-        });
-
-        profileMenu.querySelector("summary").addEventListener("click", (event) => {
-            if (!openedByMouse) return;
-            event.preventDefault();
-            openedByMouse = false;
-        });
-
-        profileMenu.addEventListener("toggle", () => {
-            if (!profileMenu.open) openedByMouse = false;
-        });
-    }
+    document.querySelectorAll("[data-menu-cabecalho]").forEach(setUpHeaderMenu);
 
     // O servidor só inclui o aviso na página quando há um resultado de cadastro a exibir.
     document.querySelector("#aviso")?.showModal();

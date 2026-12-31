@@ -83,7 +83,7 @@ COMMON_LISTS = {
     ],
 }
 PLACED_LISTS = {
-    "list_statuses": domain("SITUACAO", PENDENTE="Pendente", RELATADA="Relatada"),
+    "list_statuses": domain("SITUACAO", PENDENTE="Pendente", RELATADA="Concluída"),
     "list_municipalities": MUNICIPALITIES,
 }
 LISTS: dict[type[RecordHandler], dict[str, list[DbRow]]] = {
@@ -143,7 +143,6 @@ PLACED_FORM = {
     "latitude": "-22.9121674",
     "longitude": "-43.230182",
     "fiscal_ids": ["42"],
-    "status_code": "PENDENTE",
 }
 TAGGING_FORM = {
     **ENTITY_FORM,

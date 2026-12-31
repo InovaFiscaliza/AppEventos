@@ -1,8 +1,13 @@
-"""Abre tickets (TB_TICKET) na mesma transação do registro que os origina."""
+"""Abre tickets (TB_TICKET) e mantém a situação dos registros que eles tratam."""
+
+from collections.abc import Collection
 
 from src.infra.events_db import EventsDb
 from src.modules.common.models import (
-    TICKET_CREATED,
+    RECORD_PENDING,
+    RECORD_SETTLED,
+    TICKET_CLOSED,
+    TICKET_PENDING,
     Ticket,
     TicketEmission,
     TicketFiscal,
@@ -12,6 +17,11 @@ from src.modules.common.models import (
 
 _OPENED = "ABERTURA"
 _OPENED_BY_SYSTEM = "ABERTURA_AUTOMATICA"
+# Tabela do registro e chave dele, por tabela do vínculo com o ticket.
+_RECORDS = {
+    TicketEmission.TABLE: ("TB_EMISSAO_SUSPEITA", "ID_EMISSAO_SUSPEITA"),
+    TicketIssue.TABLE: ("TB_INCIDENTE", "ID_INCIDENTE"),
+}
 
 
 class TicketOpeningHandler(EventsDb):
@@ -30,7 +40,9 @@ class TicketOpeningHandler(EventsDb):
     def open_ticket(
         self, ticket: Ticket, author_id: int | None, *, automatic: bool
     ) -> int:
-        """Grava um ticket na situação Criado, seus vínculos e a abertura no histórico.
+        """Grava um ticket pendente, seus vínculos e a abertura no histórico.
+
+        Um registro já concluído volta a pendente com o novo ticket.
 
         Args:
             ticket (Ticket): Ticket validado.
@@ -51,7 +63,7 @@ class TicketOpeningHandler(EventsDb):
                 {
                     **ticket.columns(),
                     "ID_EVENTO": ticket.event_id,
-                    "CO_SITUACAO": TICKET_CREATED,
+                    "CO_SITUACAO": TICKET_PENDING,
                 },
                 "ID_TICKET",
             )
@@ -60,6 +72,12 @@ class TicketOpeningHandler(EventsDb):
                 _OPENED_BY_SYSTEM if automatic else _OPENED, author_id
             )
             self._insert_batch(TicketOperation.TABLE, [operation.columns(ticket_id)])
+            self._sync_records(
+                TicketEmission.TABLE, [item.emission_id for item in ticket.emissions]
+            )
+            self._sync_records(
+                TicketIssue.TABLE, [item.issue_id for item in ticket.issues]
+            )
         return ticket_id
 
     def delete_untouched_tickets(self, emission_id: int) -> None:
@@ -100,6 +118,49 @@ class TicketOpeningHandler(EventsDb):
                 Ticket.TABLE,
             ):
                 self._delete_batch(table, {"ID_TICKET__in": list(untouched)})
+
+    def _sync_records(self, link_table: str, record_ids: Collection[int]) -> None:
+        """Leva aos registros a situação dos tickets que os tratam.
+
+        Fica pendente o registro com algum ticket aberto e concluído o que tem
+        todos concluídos. O que não está em ticket nenhum não muda.
+
+        Args:
+            link_table (str): Tabela do vínculo, chave de `_RECORDS`.
+            record_ids (Collection[int]): Emissões ou incidentes a conferir.
+
+        Returns:
+            None.
+        """
+        if not record_ids:
+            return
+        record_table, key = _RECORDS[link_table]
+        where = {f"{key}__in": sorted(record_ids)}
+        # Bloqueia os registros antes de ler os tickets: se dois que os dividem
+        # mudarem juntos, o segundo já vê o primeiro.
+        self._select_batch(
+            record_table,
+            where,
+            columns=(key,),
+            order_by=((key, "ASC"),),
+            for_update=True,
+        )
+        links = self._select_batch(
+            link_table,
+            where,
+            columns={
+                key: (link_table, key),
+                "CO_SITUACAO": (Ticket.TABLE, "CO_SITUACAO"),
+            },
+            join=(Ticket.TABLE, "ID_TICKET", "ID_TICKET"),
+        )
+        still_open = {row[key] for row in links if row["CO_SITUACAO"] != TICKET_CLOSED}
+        settled = {row[key] for row in links} - still_open
+        for status, ids in ((RECORD_PENDING, still_open), (RECORD_SETTLED, settled)):
+            if ids:
+                self._update_batch(
+                    record_table, {"CO_SITUACAO": status}, {f"{key}__in": sorted(ids)}
+                )
 
     def _insert_links(self, ticket_id: int, ticket: Ticket) -> None:
         """Grava os fiscais, as emissões e os incidentes do ticket.

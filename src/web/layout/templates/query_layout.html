@@ -6,13 +6,7 @@
 {# já traz o <h1>. #}
 {% set is_event_page = query_type == "evento" %}
 
-{% set query_types = {
-    "teste-e-etiquetagem": ("Teste e etiquetagem", "query_tagging"),
-    "etiqueta": ("Etiqueta", "query_label"),
-    "emissao-suspeita": ("Emissão suspeita", "query_suspicious_emission"),
-    "incidente": ("Incidente", "query_issue"),
-    "ute": ("UTE", "query_ute"),
-} %}
+{% from "layout/partials/module_types.html" import query_types %}
 
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('layout_static', path='css/forms-20.css') }}">

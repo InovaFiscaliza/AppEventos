@@ -54,10 +54,7 @@ WORK_EVENT_ONLY = [
     ("POST", "/consulta/ute/9/excluir"),
     ("POST", "/tickets/novo"),
     ("POST", "/tickets/1"),
-    ("POST", "/tickets/1/registrar"),
-    ("POST", "/tickets/1/relatar"),
-    ("POST", "/tickets/1/conferir"),
-    ("POST", "/tickets/1/devolver"),
+    ("POST", "/tickets/1/tratamento"),
 ]
 # Rotas de leitura, abertas a qualquer usuário identificado.
 READ_ONLY = [
@@ -148,13 +145,15 @@ def test_choosing_event_does_not_allow_recording(
     assert request(client, event, method, path).status_code == 403
 
 
-@pytest.mark.parametrize("action", ["conferir", "devolver"])
+@pytest.mark.parametrize("action", ["concluir", "devolver"])
 def test_only_coordinator_judges_ticket(sign_in, event: dict, action: str) -> None:
-    """Quem é da equipe trata o ticket, mas não o confere nem o devolve."""
+    """Quem é da equipe trata o ticket, mas não o conclui nem o devolve."""
     client = sign_in("fiscal", {5: False}, [event])
     client.post("/contexto", data={"event_id": 5}, follow_redirects=False)
 
-    response = client.post(f"/tickets/1/{action}", data={"content": "Motivo"})
+    response = client.post(
+        "/tickets/1/tratamento", data={"action": action, "content": "Motivo"}
+    )
 
     assert response.status_code == 403
 

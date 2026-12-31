@@ -92,8 +92,16 @@ def test_registration_link_only_for_the_team(
         client.post("/contexto", data={"event_id": 5})
     page = HtmlPage(client.get("/").text)
 
-    for menu in ("Menu principal", "Módulos do sistema"):
-        assert ("Cadastro" in page.menus[menu]) is is_offered
+    assert ("Opções de Cadastro" in page.menus) is is_offered
+    assert ("Cadastro" in page.menus["Módulos do sistema"]) is is_offered
+
+
+def test_header_goes_straight_to_each_type(sign_in) -> None:
+    """Os submenus do cabeçalho trazem, em toda página, as opções dos módulos."""
+    page = HtmlPage(client_of(sign_in, "fiscal", True).get("/cadastro").text)
+
+    assert page.menus["Opções de Cadastro"] == REGISTRATION
+    assert page.menus["Opções de Consulta"] == QUERY
 
 
 def test_event_option_opens_the_chosen_event(sign_in) -> None:

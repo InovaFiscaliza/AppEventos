@@ -69,11 +69,6 @@ class IssueRegistration(RecordRegistration):
             self._values(options["types"], "CO_TIPO_INCIDENTE"),
             "Escolha o tipo de incidente.",
         )
-        status_code = self._choice(
-            data.status_code,
-            self._values(options["statuses"], "CO_SITUACAO"),
-            "Escolha a situação do incidente.",
-        )
         entity, responsibles = EntityRegistration(IssueError).validate_optional(
             data, event_id, options["profiles"], handler
         )
@@ -81,7 +76,6 @@ class IssueRegistration(RecordRegistration):
         return Issue(
             event_id=event_id,
             type_code=type_code,
-            status_code=status_code,
             notes=notes,
             entity=entity,
             created_at=self._parse_opened_at(data.opened_at),

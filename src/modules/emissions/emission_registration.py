@@ -108,11 +108,6 @@ class EmissionRegistration(RecordRegistration):
             data.is_interferer, {"0", "1"}, "Informe se a emissão é interferente."
         )
         ute_id = self._validate_ute(data.ute_id, options["utes"])
-        status = self._choice(
-            data.status_code,
-            self._values(options["statuses"], "CO_SITUACAO"),
-            "Escolha a situação da emissão.",
-        )
         entity, responsibles = EntityRegistration(EmissionError).validate_optional(
             data, event_id, options["profiles"], handler
         )
@@ -124,7 +119,6 @@ class EmissionRegistration(RecordRegistration):
             emitted_at=emitted_at,
             identification_code=identification,
             is_interferer=interferer == "1",
-            status_code=status,
             entity=entity,
             ute_id=ute_id,
             notes=data.notes.strip() or None,

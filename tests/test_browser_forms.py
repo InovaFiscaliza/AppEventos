@@ -270,7 +270,6 @@ def fill_emission(page: Page) -> None:
     page.fill("#emissao-local", "Portão 3")
     page.select_option("#emissao-identificacao", "RUIDO")
     page.select_option("#emissao-interferente", "1")
-    page.select_option("#emissao-situacao", "PENDENTE")
     page.fill("#emissao-frequencia", "433.92")
     page.fill("#emissao-largura", "12,5")
     page.select_option("#emissao-tipo-aplicacao", "1")
@@ -301,11 +300,7 @@ def test_emission_form_sends_clandestine_emission(
         Decimal("-22.912167"),
         Decimal("-43.230182"),
     )
-    assert (saved.identification_code, saved.is_interferer, saved.status_code) == (
-        "RUIDO",
-        True,
-        "PENDENTE",
-    )
+    assert (saved.identification_code, saved.is_interferer) == ("RUIDO", True)
     assert saved.notes == "Portadora sem modulação"
     assert saved.frequencies == (
         EmittedFrequency(Decimal("433.92"), Decimal("12.5"), 1),
@@ -331,7 +326,6 @@ def test_issue_form_sends_issue(
     page.click("#fiscal-nome")
     page.get_by_role("button", name="Adicionar Daniel").click()
     page.get_by_label("Tipo de incidente").select_option("BSR")
-    page.get_by_label("Situação").select_option("PENDENTE")
 
     page.get_by_role("button", name="Identificar entidade").click()
     page.get_by_role("button", name="Usar Globo").click()
@@ -350,7 +344,7 @@ def test_issue_form_sends_issue(
     expect(page.get_by_text("Incidente cadastrado")).to_be_visible()
 
     (issue,) = team.inserted
-    assert (issue.type_code, issue.status_code) == ("BSR", "PENDENTE")
+    assert issue.type_code == "BSR"
     assert (issue.municipality_ibge_code, issue.location) == (3304557, "Portão 3")
     assert issue.fiscais == (IssueFiscal(7), IssueFiscal(FISCAL_ID))
     assert issue.entity.id == 3
@@ -376,6 +370,7 @@ def new_event(monkeypatch: pytest.MonkeyPatch, sign_in) -> Mock:
         ],
     )
     stub(monkeypatch, EventHandler, list_event_groups=[])
+    stub(monkeypatch, LabelBatchHandler, list_waiting_batches=[])
     stub(
         monkeypatch,
         EventRegistration,
@@ -513,7 +508,7 @@ def test_event_is_saved_without_action_and_receives_it_later(
         get_event={**row, "MUNICIPIO": "Brasília (DF)"},
         update_event=update,
     )
-    stub(monkeypatch, LabelBatchHandler, list_batches=[], list_waiting_batches=[])
+    stub(monkeypatch, LabelBatchHandler, list_batches=[])
     page.goto("/consulta/evento/5?edit=1")
     page.get_by_label("Código da ação").fill("248368")
     page.get_by_role("button", name="Verificar ação de fiscalização").click()
@@ -778,6 +773,7 @@ def utes(monkeypatch: pytest.MonkeyPatch, team: FakeRecords) -> list:
         list_profiles=COMMON_LISTS["list_profiles"],
         list_state_municipalities=MUNICIPALITIES,
         list_utes=[],
+        get_entity_by_document=None,
         insert_ute=lambda _, ute, author_id: saved.append(ute) or 9,
     )
     return saved

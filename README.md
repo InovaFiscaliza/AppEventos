@@ -1,6 +1,8 @@
 # AppEventos
 
-Aplicação web em FastAPI e Jinja2 para cadastrar eventos e equipes de fiscalização. Os dados são persistidos no PostgreSQL. A interface também recebe perfis corporativos da Anatel e consulta o município de coordenadas informadas no cadastro.
+Aplicação web em FastAPI e Jinja2 para a fiscalização de grandes eventos pela Anatel. Em cada evento, a equipe registra testes e etiquetagem de equipamentos, emissões suspeitas, incidentes e autorizações de Uso Temporário do Espectro (UTE), e trata os problemas em tickets. Os dados ficam no PostgreSQL, e os anexos, numa pasta do servidor.
+
+O usuário é identificado pelos cabeçalhos `X-User-*` da infraestrutura corporativa. A aplicação também consulta o eFiscaliza (ações de inspeção), o Ibama (município das coordenadas) e o SEI (atos de UTE). As regras de negócio estão em [REGRAS.md](.instructions/REGRAS.md), e a implantação, nos guias do [contêiner FastAPI](install/appEventos-fastAPI/README.md) e do [PostgreSQL](install/appEventos-postgres/README.md).
 
 ## Executar localmente
 
@@ -11,7 +13,16 @@ uv sync
 uv run uvicorn src.main:app --host 127.0.0.1 --port 8001 --reload --reload-dir src
 ```
 
-Abra `http://127.0.0.1:8001`. Para usar o cadastro, configure `DATABASE_URL` com a conexão ao PostgreSQL inicializado com o esquema `SC_EVENTOS`. A instalação e a carga inicial estão no [guia do PostgreSQL](install/appEventos-postgres/README.md). Se `DATABASE_URL` estiver ausente, a aplicação usa os valores de `src/config.py` e as credenciais locais de `src/.secret/.secret_db`, quando disponíveis. Defina `SESSION_SECRET` no ambiente para preservar a assinatura da sessão entre reinicializações.
+Abra `http://127.0.0.1:8001`. O banco precisa ter o esquema `SC_EVENTOS`; a instalação e a carga inicial estão no [guia do PostgreSQL](install/appEventos-postgres/README.md).
+
+Todas as variáveis de ambiente são opcionais:
+
+| Variável | Para que serve | Sem ela |
+| --- | --- | --- |
+| `DATABASE_URL` | Conexão ao PostgreSQL, como `postgresql+psycopg://usuario:senha@host:5432/DB_EVENTOS` | Usa o endereço de `src/config.py` e o `user` e o `password` de `src/.secret/.secret_db`, um arquivo JSON |
+| `SESSION_SECRET` | Assina o cookie de sessão e o comprovante da ação de inspeção | Uma chave nova a cada início: reiniciar o servidor descarta o evento escolhido e o modo em uso |
+| `APPEVENTOS_ATTACHMENTS_PATH` | Pasta dos anexos | `/var/lib/appeventos/anexos` |
+| `EFISCALIZA_CA_FILE` | Arquivo PEM da CA interna usada pelo eFiscaliza | `src/.secret/efiscaliza-ca.pem`, se existir |
 
 ### Depurar no VS Code
 
@@ -45,7 +56,7 @@ src/
 │   │   ├── header.py       # Contexto do cabeçalho de todas as páginas
 │   │   ├── work_event.py   # Evento escolhido: consulta (qualquer um) e registro (equipe); eventos da página inicial
 │   │   ├── templates/      # base, index (Início) e as molduras registration_layout e query_layout (menus); partials/: header, side_menu, user_menu, event_select, event_options, work_event_picker, map_picker e os diálogos (notice_dialog, loading_dialog)
-│   │   └── static/         # Temas, layout-21.css, forms-20.css (formulários), query-5.css (listas da Consulta), app-<n>.js, editable-list-1.js (lápis das listas), fontes e imagens
+│   │   └── static/         # Temas, layout-22.css, forms-20.css (formulários), query-5.css (listas da Consulta), app-15.js, map-picker-4.js (ponto no mapa), editable-list-1.js (lápis das listas), fontes e imagens
 │   ├── common/             # O que o teste, a emissão, o incidente e a UTE compartilham
 │   │   ├── router.py       # Buscas de entidades e responsáveis
 │   │   ├── record_pages.py # Telas de cadastro e de consulta dos três registros; cada módulo preenche o que muda
@@ -55,8 +66,8 @@ src/
 │   │   ├── parameters.py   # Ids recebidos no caminho e na consulta
 │   │   ├── attachment_uploads.py # Arquivos de anexo enviados com o formulário
 │   │   ├── attachment_responses.py # Entrega do arquivo do anexo e da miniatura
-│   │   ├── templates/      # record_new, record_list e record_detail: bases das páginas dos três registros, estendidas em cada módulo; partials/: record_form, os painéis dele (fiscais, frequências, local, situação e anexos), placed_record_card e entity_fields
-│   │   └── static/         # record-form-11.js: fiscais, entidade, responsáveis, frequências e anexos; municipality-3.js: município pelo ponto (Ibama)
+│   │   ├── templates/      # record_new, record_list e record_detail: bases das páginas dos três registros, estendidas em cada módulo; partials/: record_form, os painéis dele (fiscais, frequências, local, situação e anexos), municipality_field, placed_record_card (cartão da emissão e do incidente) e entity_fields
+│   │   └── static/         # record-form-12.js: fiscais, entidade, responsáveis e frequências; attachments-1.js: painel de anexos; municipality-3.js: município pelo ponto (Ibama)
 │   ├── events/             # Evento e grupo de eventos (modules/events), com os lotes e a arte das etiquetas
 │   │   ├── router.py       # Página do evento (/eventos/<id>), cadastro, consulta e buscas (município, ação)
 │   │   ├── group_router.py # Cadastro e consulta de grupo de eventos
@@ -85,7 +96,7 @@ src/
 │   │   ├── router.py       # Lista, abertura, edição e tratamento
 │   │   ├── ticket_form.py  # Dados do formulário, cartões da lista e histórico
 │   │   ├── templates/      # ticket_layout (moldura), ticket_list, ticket_new, ticket_edit e ticket_detail; partials/: ticket_form
-│   │   └── static/css/     # tickets-2.css
+│   │   └── static/css/     # tickets-3.css
 │   ├── utes/               # UTE (modules/utes)
 │   │   ├── router.py       # Leitura do ato, cadastro, consulta, edição e exclusão
 │   │   ├── ute_views.py    # Dados do formulário e da consulta; comparação com o teste e a emissão
@@ -105,9 +116,10 @@ src/
 │   │   ├── attachment_files.py     # Regras dos anexos: tipos, limites, arquivos na pasta e miniaturas
 │   │   ├── entity_handler.py       # Entidades e perfis (TB_ENTIDADE)
 │   │   ├── responsible_handler.py  # Responsáveis e vínculos com a entidade no evento
+│   │   ├── attachment_handler.py   # Leitura dos anexos dos registros e dos tickets
 │   │   ├── record_handler.py       # Base dos handlers dos três registros: filhos, frequências e anexos
 │   │   ├── municipality_handler.py # Municípios para o local da emissão e do incidente
-│   │   └── ticket_opening_handler.py # Abertura do ticket, na transação da emissão ou do incidente
+│   │   └── ticket_opening_handler.py # Abertura do ticket, na transação da emissão ou do incidente, e a situação deles
 │   ├── emissions/                  # Emissão suspeita; a entidade é opcional (emissor não identificado)
 │   │   ├── models.py               # Formulário, Emission (TB_EMISSAO_SUSPEITA), fiscal, anexo e erro
 │   │   ├── emission_handler.py     # Listas do formulário e gravação da emissão; herda os handlers de common
@@ -121,8 +133,8 @@ src/
 │   ├── events/
 │   │   ├── models.py               # Formulário, Event (TB_EVENTO), EventGroup, EventSummary, erro e permissões
 │   │   ├── event_access.py         # Perfis disponíveis e eventos autorizados
-│   │   ├── event_registration.py   # Validação, cadastro e edição do evento
-│   │   ├── event_group_registration.py  # Validação e cadastro do grupo de eventos
+│   │   ├── event_registration.py   # Validação, cadastro, edição, exclusão e reativação do evento
+│   │   ├── event_group_registration.py  # Validação, cadastro e edição do grupo de eventos
 │   │   ├── event_handler.py        # Leituras e transações do evento, do grupo e da equipe
 │   │   ├── event_filters.py        # Filtros da lista de consulta: leitura e aplicação
 │   │   ├── action_receipt.py       # Comprovante assinado da ação consultada
@@ -142,10 +154,11 @@ src/
 │   ├── session/
 │   │   └── user_session.py         # Sessão HTTP, cookies e permissões do fiscal
 │   ├── tickets/
-│   │   ├── models.py               # Formulário e erro; as tabelas do ticket ficam em common/models.py
+│   │   ├── models.py               # Formulários, anexo e erro; as demais tabelas do ticket ficam em common/models.py
+│   │   ├── ticket_attachments.py   # Pasta e regras dos anexos do tratamento
 │   │   ├── ticket_handler.py       # Leitura, edição, mudança de situação e histórico
 │   │   ├── ticket_registration.py  # Regras da abertura manual e da edição
-│   │   └── ticket_workflow.py      # Regras do tratamento: andamento, relato, conferência e devolução
+│   │   └── ticket_workflow.py      # Regras do tratamento: comentário, relato, devolução, conclusão e reabertura
 │   ├── utes/
 │   │   ├── models.py               # Formulário, Ute (TB_UTE), estação, frequência e erro
 │   │   ├── act_reader.py           # Lê o ato do SEI e propõe os valores do formulário
@@ -181,25 +194,25 @@ As regras sobre onde colocar código novo estão nas skills [skill-devbackend](.
 
 A identificação do município parte da latitude e da longitude. `src/utils/municipalities_api.py` obtém do Ibama os códigos IBGE dos polígonos que intersectam o ponto, e `EventRegistration.identify_municipality` confirma, pelo `EventHandler`, se há um único município correspondente em `TB_MUNICIPIO`.
 
-A ação de fiscalização pode ser informada no cadastro do evento ou depois, na edição, e cada ação pertence a um único evento ativo. O código é validado no eFiscaliza ao salvar, e o identificador textual é obtido da resposta da API. O cliente usa HTTP Basic com senha vazia e lê o nome de usuário de `src/.secret/.secret_efiscaliza`, com o nome em uma linha ou uma entrada `user=valor`. O cliente procura a CA interna em `src/.secret/efiscaliza-ca.pem`. Para usar outro arquivo PEM, configure `EFISCALIZA_CA_FILE`.
+A ação de fiscalização pode ser informada no cadastro do evento ou depois, na edição, e cada ação pertence a um único evento ativo. O código é validado no eFiscaliza ao salvar, e o identificador textual é obtido da resposta da API. O cliente usa HTTP Basic com senha vazia e lê o nome de usuário de `src/.secret/.secret_efiscaliza`, com o nome em uma linha ou uma entrada `user=valor`.
 
 ## Eventos, permissões e evento escolhido
 
 Todo usuário identificado consulta todos os eventos. As demais permissões dependem do vínculo com cada evento em `TB_EVENTO_FISCAL` e do modo em uso:
 
-| Quem | Consulta | Registra incidentes, emissões e testes; abre e trata tickets | Edita o evento | Exclui o evento |
+| Quem | Consulta | Registra testes, emissões, incidentes e UTEs do evento; abre e trata tickets | Edita o evento | Cadastra, exclui e reativa eventos |
 | --- | --- | --- | --- | --- |
 | Fiscal fora da equipe | sim | não | não | não |
 | Fiscal da equipe | sim | sim | não | não |
 | Coordenador do evento (`IC_COORDENACAO = 1`) | sim | sim | sim | não |
 | Modo Administrador ou Desenvolvedor | sim | sim, em qualquer evento | sim, em qualquer evento | sim, em qualquer evento |
 
-Só o coordenador do evento e os modos Administrador e Desenvolvedor conferem ou devolvem um ticket relatado pelo fiscal.
+Só o coordenador do evento e os modos Administrador e Desenvolvedor concluem ou devolvem um ticket (reabrir é de toda a equipe), cadastram a UTE de um grupo de eventos e excluem uma UTE. Só esses dois modos cadastram e editam grupos de eventos e mexem nas etiquetas do evento e do grupo.
 
-Os modos Administrador e Desenvolvedor existem para quem tem o papel ativo em `TB_FISCAL_ROLE` e precisam ser ativados no menu do nome do usuário. Fora deles, o usuário trabalha como Fiscal. No menu Fiscais, quem está em um desses modos altera os perfis de qualquer fiscal, inclusive os próprios; só o último administrador não pode ser retirado.
+Os modos Administrador e Desenvolvedor existem para quem tem o papel ativo em `TB_FISCAL_ROLE` e precisam ser ativados no menu do nome do usuário. Fora deles, o usuário trabalha como Fiscal. No menu Fiscais, quem está em um desses modos altera os perfis de qualquer fiscal, inclusive os próprios; só o último administrador não pode ser retirado. Numa instalação nova, o primeiro administrador é [gravado no banco](install/appEventos-postgres/README.md#primeiro-administrador).
 
 O seletor do cabeçalho e a página de cada evento (`/eventos/<id>`) guardam na sessão o **evento escolhido**, que pode ser qualquer evento ativo. A página inicial (`/`) é sempre a escolha, para que o Voltar do navegador retorne a ela; a opção Evento do menu abre a página do escolhido ou, sem um, essa escolha. As consultas e os tickets mostram os registros dele a todos (`query_event_context`). As rotas que gravam só o aceitam como **evento de trabalho** se o usuário puder registrar nele (`work_event_data` e `EventPermissions.can_register`); uma rota nova que grave deve fazer o mesmo e entrar em `WORK_EVENT_ONLY`, em `tests/test_access.py`. No cadastro de um novo evento, o seletor fica travado, e o evento criado passa a ser o escolhido. A seleção é limpa quando o evento é excluído.
 
-A exclusão não apaga nada: grava `IC_ATIVO = 0`. O evento some das consultas e do seletor, deixa de aceitar registros e libera sua ação de inspeção para um novo cadastro; a equipe e os registros vinculados continuam no banco.
+A exclusão não apaga nada: grava `IC_ATIVO = 0`. O evento sai da página inicial e do seletor, deixa de aceitar registros e libera sua ação de inspeção para um novo cadastro; a equipe e os registros vinculados continuam no banco. A pesquisa de eventos ainda encontra os desativados, e quem está no modo Administrador ou Desenvolvedor pode reativá-los, desde que nenhum outro evento ativo use a mesma ação.
 
 Os testes ficam em `tests/`. Execute a suíte com `uv run pytest -q`. Os testes de tela (`tests/test_browser_forms.py`) abrem os formulários num Chromium sem janela, pelo Playwright; o contêiner já traz o navegador (`PLAYWRIGHT_BROWSERS_PATH`). Fora dele, instale-o uma vez com `uv run playwright install chromium`. As convenções para manutenção estão em [AGENTS.md](AGENTS.md).

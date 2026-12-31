@@ -117,7 +117,7 @@ O seletor do cabeçalho e a página de cada evento definem o evento em uso. Qual
 Cada página tem um papel só:
 
 - **Início:** é o lugar de escolher o evento ou um grupo de eventos, mesmo com um já escolhido. Mostra primeiro os eventos do usuário, depois os outros e os grupos com algum evento ativo, com os encerrados recolhidos. A pesquisa de eventos (que inclui os desativados), os grupos de eventos e, nos modos Administrador e Desenvolvedor, o cadastro de evento e de grupo partem daqui.
-- **Página do evento:** tem endereço próprio, para que o Voltar do navegador retorne à escolha. Abri-la torna o evento o escolhido. Traz só os dados dele: situação, período, local, equipe, etiquetas, grupo e um resumo em números: testes, dispositivos registrados (a soma dos equipamentos dos testes, homologados ou não), emissões suspeitas e incidentes (pendentes e concluídos), tickets (criados, em andamento, relatados e conferidos), atos de UTE, com a quantidade de faixas autorizadas por eles, e etiquetas em uso, como usadas/disponíveis (só do evento, de todo o grupo e proibidas). As usadas de uma faixa do grupo somam os testes de todos os eventos dele. Cada quadro do resumo abre a consulta do seu tipo; a página não tem atalhos de cadastro. "Trocar evento" volta à escolha. Editar e Excluir aparecem para quem pode.
+- **Página do evento:** tem endereço próprio, para que o Voltar do navegador retorne à escolha. Abri-la torna o evento o escolhido. Traz só os dados dele: situação, período, local, equipe, etiquetas, grupo e um resumo em números: testes, dispositivos registrados (a soma dos equipamentos dos testes, homologados ou não), emissões suspeitas e incidentes (pendentes e concluídos), tickets (pendentes, em andamento, relatados e concluídos), atos de UTE, com a quantidade de faixas autorizadas por eles, e etiquetas em uso, como usadas/disponíveis (só do evento, de todo o grupo e proibidas). As usadas de uma faixa do grupo somam os testes de todos os eventos dele. Cada quadro do resumo abre a consulta do seu tipo; a página não tem atalhos de cadastro. "Trocar evento" volta à escolha. Editar e Excluir aparecem para quem pode.
 - **Página do grupo de eventos:** período do primeiro início ao último fim, eventos e etiquetas com o uso de cada faixa, para qualquer usuário. Editar aparece nos modos Administrador e Desenvolvedor. O grupo não fica escolhido na sessão, porque todo registro pertence a um evento: dele se entra em um dos eventos.
 - **Cadastro, Consulta e Tickets:** só os registros do evento escolhido. Sem um, pedem a escolha.
 
@@ -129,30 +129,35 @@ O ticket é o tratamento de um problema do evento. Toda emissão suspeita e todo
 
 As prioridades são Baixa, Média e Alta. As situações (`TB_SITUACAO_TICKET`) seguem este fluxo:
 
-1. `Criado`: todo ticket começa aqui, aberto pelo sistema ou por uma pessoa. O primeiro andamento registrado pela equipe do evento o passa a `Em andamento`.
-2. `Em andamento`: a equipe trata o problema e registra os andamentos no histórico.
-3. `Relatado`: o fiscal terminou e informou a providência tomada; pode relatar também direto de `Criado`. Só o coordenador do evento ou um perfil elevado decide: confere o ticket ou o devolve, informando o motivo.
-4. `Conferido`: o coordenador conferiu. É o fim do tratamento, e o ticket não aceita mais mudanças.
+1. `Pendente`: todo ticket começa aqui, aberto pelo sistema ou por uma pessoa. O primeiro comentário da equipe do evento o passa a `Em andamento`.
+2. `Em andamento`: a equipe trata o problema e registra no histórico o que foi feito, com texto ou arquivos.
+3. `Relatado`: o fiscal terminou e descreveu a providência tomada; pode relatar também direto de `Pendente`. Só o coordenador do evento ou um perfil elevado decide: conclui o ticket ou o devolve, informando o motivo.
+4. `Concluído`: o problema está resolvido. O ticket não aceita mais comentários nem anexos, mas pode ser reaberto.
 
 | De | Operação | Quem faz | Para |
 | --- | --- | --- | --- |
-| `Criado` | Registrar andamento | Equipe do evento | `Em andamento` |
-| `Criado` ou `Em andamento` | Relatar | Equipe do evento | `Relatado` |
-| `Relatado` | Conferir | Coordenador ou perfil elevado | `Conferido` |
-| `Relatado` | Devolver | Coordenador ou perfil elevado | `Em andamento` |
+| `Pendente` | Comentar | Equipe do evento | `Em andamento` |
+| `Pendente` ou `Em andamento` | Relatar ao coordenador | Equipe do evento | `Relatado` |
+| `Relatado` | Devolver aos fiscais | Coordenador ou perfil elevado | `Em andamento` |
+| `Pendente`, `Em andamento` ou `Relatado` | Concluir | Coordenador ou perfil elevado | `Concluído` |
+| `Concluído` | Reabrir | Equipe do evento | `Em andamento` |
 
-O ticket só muda de situação por essas operações, e o servidor recusa qualquer outra passagem. A equipe edita o ticket enquanto ele está `Criado` ou `Em andamento`; a edição não muda a situação. Um andamento registrado no ticket `Em andamento` ou `Relatado` também não a muda.
+A tela oferece só as operações que valem para a situação e para quem está usando, cada uma com a explicação do que acontece. Quem coordena conclui direto, sem relatar a si mesmo. O texto é obrigatório, com duas exceções: o comentário que só traz arquivos e a conclusão de um ticket já relatado.
 
-O ticket devolvido volta a `Em andamento`, vem primeiro na lista, com destaque, e mostra o motivo ao fiscal.
+O ticket só muda de situação por essas operações, e o servidor recusa qualquer outra passagem. A equipe edita o ticket enquanto ele está `Pendente` ou `Em andamento`; a edição não muda a situação. Um comentário no ticket `Em andamento` ou `Relatado` também não a muda.
 
-Na conferência pelo coordenador, as emissões e os incidentes vinculados passam a `Relatada`, exceto os que estiverem em outro ticket ainda não conferido.
+O ticket devolvido ou reaberto volta a `Em andamento`, vem primeiro na lista, com destaque, e mostra o motivo.
 
-Cada operação fica em `TL_TICKET`, com o autor e o horário: abertura, andamento, relato, conferência, devolução e cada campo editado, com o valor anterior e o novo. Andamentos, providências e motivos ficam só no histórico, não no ticket.
+**Situação das emissões e dos incidentes:** ninguém a escolhe; ela acompanha os tickets. O registro nasce `Pendente` e passa a `Concluída` quando todos os tickets dele estão concluídos. Volta a `Pendente` se um deles for reaberto ou se um novo ticket o incluir. Quando a edição retira o registro de um ticket, a situação é refeita com os que sobraram; sem nenhum, ela não muda.
+
+**Anexos:** fotos, vídeos e documentos são enviados junto com qualquer operação do ticket aberto, com os mesmos tipos e limites dos outros registros (20 anexos por ticket). Cada um é uma linha de `TB_TICKET_ANEXO`, ligada à operação de `TL_TICKET` com que foi enviado, e aparece nela no histórico. A equipe pode excluir um anexo enquanto o ticket não estiver concluído; o nome do arquivo excluído fica no histórico. Quem consulta o evento abre os anexos.
+
+Cada operação fica em `TL_TICKET`, com o autor e o horário: abertura, comentário, relato, devolução, conclusão, reabertura e cada campo editado, com o valor anterior e o novo. Comentários, providências e motivos ficam só no histórico, não no ticket.
 
 Uma emissão só pode ser excluída enquanto o ticket aberto com ela não tiver outra operação; nesse caso, o ticket sai junto.
 
 # LOCAL DOS REGISTROS
-Na emissão suspeita, no incidente e nas estações da UTE, o município não é digitado: vem das coordenadas, digitadas ou marcadas no mapa, como no cadastro de evento, e sai quando o ponto muda. Na emissão e no incidente ele é obrigatório: se a consulta ao Ibama falhar ou o ponto não tiver município, e só nesses casos, o formulário oferece a lista dos municípios da UF do evento.
+Na emissão suspeita, no incidente e nas estações da UTE, o município não é digitado: vem das coordenadas, digitadas ou marcadas no mapa, como no cadastro de evento, e sai quando o ponto muda. Na emissão e no incidente, o mapa sem ponto abre centralizado no local do evento. Neles o município é obrigatório: se a consulta ao Ibama falhar ou o ponto não tiver município, e só nesses casos, o formulário oferece a lista dos municípios da UF do evento.
 
 # UTE
 A UTE (Uso Temporário do Espectro) é a autorização que a Anatel publica num ato do SEI para uma entidade transmitir por um período. Ela vale para um evento ou, no máximo, para um grupo de eventos, e o mesmo ato não é cadastrado duas vezes.

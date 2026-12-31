@@ -20,7 +20,7 @@
     {% elif not event_permissions %}
     {{ user_identity(header_profile.name) }}
     {% else %}
-    <details class="app-perfil-menu">
+    <details class="app-perfil-menu" data-menu-cabecalho>
         <summary>{{ user_identity(header_profile.name) }}</summary>
         <div class="app-perfil-opcoes">
             <form method="post" data-carregando="Carregando" action="{{ url_for('select_context') }}" aria-label="Selecionar perfil">

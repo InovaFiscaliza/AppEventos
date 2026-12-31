@@ -1,11 +1,13 @@
 """Base dos handlers dos registros do evento: teste, emissão suspeita e incidente."""
 
 from abc import abstractmethod
+from collections.abc import Mapping
 from typing import ClassVar, cast
 
 from src.infra.db_handler import DbRow
+from src.modules.common.attachment_handler import AttachmentHandler
 from src.modules.common.models import (
-    Attachment,
+    RECORD_PENDING,
     EmittedFrequency,
     Entity,
     FiscalLink,
@@ -17,16 +19,8 @@ from src.modules.common.municipality_handler import MunicipalityHandler
 from src.modules.common.responsible_handler import ResponsibleHandler
 from src.modules.common.ticket_opening_handler import TicketOpeningHandler
 
-_ATTACHMENT_COLUMNS = (
-    "NO_ARQUIVO",
-    "DE_TIPO_CONTEUDO",
-    "QT_TAMANHO_BYTES",
-    "TX_REFERENCIA_ARQUIVO",
-    "DH_CRIACAO",
-)
 
-
-class RecordHandler(ResponsibleHandler):
+class RecordHandler(ResponsibleHandler, AttachmentHandler):
     """Lê e grava um registro com a entidade, as frequências, os fiscais e os anexos.
 
     Tudo é gravado na mesma conexão e transação: uma falha não deixa nada
@@ -38,6 +32,8 @@ class RecordHandler(ResponsibleHandler):
         attachment (type[Attachment]): Anexo.
         child_tables (tuple[str, ...]): Tabelas filhas próprias do módulo,
             substituídas na edição como as frequências e os fiscais.
+        initial_columns (Mapping[str, object]): Colunas gravadas só na inclusão,
+            que a edição do registro não muda.
         list_columns (tuple[str, ...]): Colunas lidas em `list_records`, além da
             chave, da entidade e do DH_CRIACAO.
         list_order (str): Coluna de data que ordena `list_records`.
@@ -45,8 +41,8 @@ class RecordHandler(ResponsibleHandler):
 
     record: ClassVar[type[Record]]
     fiscal: ClassVar[type[FiscalLink]]
-    attachment: ClassVar[type[Attachment]]
     child_tables: ClassVar[tuple[str, ...]] = ()
+    initial_columns: ClassVar[Mapping[str, object]] = {}
     list_columns: ClassVar[tuple[str, ...]] = ()
     list_order: ClassVar[str] = "DH_CRIACAO"
 
@@ -176,52 +172,6 @@ class RecordHandler(ResponsibleHandler):
             "ANEXOS": self.list_attachments(record_id),
         }
 
-    def list_attachments(self, record_id: int) -> list[DbRow]:
-        """Lista os anexos de um registro na ordem de inclusão.
-
-        Args:
-            record_id (int): Identificador do registro.
-
-        Returns:
-            list[DbRow]: Chave do anexo, `NO_ARQUIVO`, `DE_TIPO_CONTEUDO`,
-                `QT_TAMANHO_BYTES`, `TX_REFERENCIA_ARQUIVO` e `DH_CRIACAO`.
-
-        Raises:
-            psycopg.Error: Se a consulta ao PostgreSQL falhar.
-        """
-        key = self.attachment.ID_COLUMN
-        return self._select_batch(
-            self.attachment.TABLE,
-            {self.record.ID_COLUMN: record_id},
-            columns=(key, *_ATTACHMENT_COLUMNS),
-            order_by=(("DH_CRIACAO", "ASC"), (key, "ASC")),
-        )
-
-    def get_attachment(self, record_id: int, attachment_id: int) -> DbRow | None:
-        """Lê um anexo com o evento do registro, para conferir o acesso.
-
-        Args:
-            record_id (int): Identificador do registro, do endereço.
-            attachment_id (int): Identificador do anexo.
-
-        Returns:
-            DbRow | None: Colunas do anexo e `ID_EVENTO`; None se o anexo não
-                existir ou for de outro registro.
-
-        Raises:
-            psycopg.Error: Se a consulta ao PostgreSQL falhar.
-        """
-        table, key = self.attachment.TABLE, self.record.ID_COLUMN
-        columns = {name: (table, name) for name in _ATTACHMENT_COLUMNS}
-        rows = self._select_batch(
-            table,
-            {self.attachment.ID_COLUMN: attachment_id, key: record_id},
-            columns={**columns, "ID_EVENTO": (self.record.TABLE, "ID_EVENTO")},
-            join=(self.record.TABLE, key, key),
-            limit=1,
-        )
-        return rows[0] if rows else None
-
     # --- Gravação ---
 
     def insert_record(self, record: Record, author_id: int) -> tuple[int, int | None]:
@@ -242,7 +192,11 @@ class RecordHandler(ResponsibleHandler):
         """
         with self._unit_of_work():
             entity_id = self._save_entity_and_responsibles(record)
-            columns = {**record.columns(entity_id), "ID_EVENTO": record.event_id}
+            columns = {
+                **record.columns(entity_id),
+                **self.initial_columns,
+                "ID_EVENTO": record.event_id,
+            }
             if record.created_at is not None:
                 columns["DH_CRIACAO"] = record.created_at
             record_id = self._insert_returning(record.TABLE, columns, record.ID_COLUMN)
@@ -340,9 +294,14 @@ class RecordHandler(ResponsibleHandler):
 class TicketedRecordHandler(RecordHandler, MunicipalityHandler, TicketOpeningHandler):
     """Registro que abre um ticket ao ser gravado: emissão suspeita ou incidente.
 
+    O registro nasce pendente; daí em diante, a situação dele acompanha a dos
+    tickets que o tratam (TicketOpeningHandler).
+
     Attributes:
         Os mesmos de RecordHandler.
     """
+
+    initial_columns: ClassVar[Mapping[str, object]] = {"CO_SITUACAO": RECORD_PENDING}
 
     def list_statuses(self) -> list[DbRow]:
         """Lista as situações possíveis do registro.

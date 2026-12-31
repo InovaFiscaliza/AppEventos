@@ -6,9 +6,10 @@
 {# Importe com "with context", por causa do url_for. Argumentos: #}
 {# - key: final dos ids do ponto (<prefix>-latitude<key>), vazio se houver um só na tela. #}
 {# - text: município como "Niterói/RJ"; state: UF que o mapa enquadra sem ponto. #}
+{# - center: "latitude,longitude" em que o mapa abre sem ponto, no lugar da UF. #}
 {# - code: código IBGE, enviado em municipality_ibge_code. Sem ele (none), vai o texto, em text_name. #}
 {# - options: municípios (TB_MUNICIPIO) oferecidos numa lista só se a consulta não achar o do ponto. #}
-{% macro municipality_field(prefix, map_title, text, state, key="", code=none, text_name="", required=false, options=[]) %}
+{% macro municipality_field(prefix, map_title, text, state, key="", code=none, text_name="", required=false, options=[], center="") %}
 <div class="form-field form-campo-largo">
     <label for="{{ prefix }}-municipio{{ key }}">Município{% if required %} <span class="obrigatorio">*</span>{% endif %}</label>
     <div class="form-campo-com-icone">
@@ -19,6 +20,7 @@
         <button type="button" class="form-campo-acao mapa-acao" aria-haspopup="dialog"
                 data-mapa-latitude="{{ prefix }}-latitude{{ key }}" data-mapa-longitude="{{ prefix }}-longitude{{ key }}"
                 data-mapa-titulo="{{ map_title }}" data-mapa-uf="{{ state or '' }}"
+                {%- if center %} data-mapa-centro="{{ center }}"{% endif %}
                 aria-label="Selecionar no mapa" title="Selecionar no mapa">
             <span aria-hidden="true"></span>
         </button>

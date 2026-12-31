@@ -1,0 +1,16 @@
+{# Tipos de registro do Cadastro e da Consulta, com o nome e a rota de cada um. São as opções da #}
+{# página de cada menu e do submenu dele no cabeçalho. As chaves dão nome aos ícones (icone-*). #}
+{# O evento não entra: quem pode cadastrá-lo começa pela página inicial. #}
+{% set registration_types = {
+    "teste-e-etiquetagem": ("Teste e etiquetagem", "registration_tagging"),
+    "emissao-suspeita": ("Emissão suspeita", "registration_suspicious_emission"),
+    "incidente": ("Incidente", "registration_issue"),
+    "ute": ("UTE", "registration_ute"),
+} %}
+{% set query_types = {
+    "teste-e-etiquetagem": ("Teste e etiquetagem", "query_tagging"),
+    "etiqueta": ("Etiqueta", "query_label"),
+    "emissao-suspeita": ("Emissão suspeita", "query_suspicious_emission"),
+    "incidente": ("Incidente", "query_issue"),
+    "ute": ("UTE", "query_ute"),
+} %}

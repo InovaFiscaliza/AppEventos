@@ -3,8 +3,9 @@
  *
  * O diálogo vem de layout/templates/partials/map_picker.html. Cada botão com
  * `data-mapa-latitude` e `data-mapa-longitude` (ids dos campos) abre o mapa;
- * `data-mapa-titulo` troca o título do diálogo e `data-mapa-uf` (sigla da UF)
- * enquadra o estado quando os campos ainda não têm ponto.
+ * `data-mapa-titulo` troca o título do diálogo. Quando os campos ainda não têm
+ * ponto, `data-mapa-centro` ("latitude,longitude", como a do evento) centraliza
+ * o mapa e, sem ele, `data-mapa-uf` (sigla da UF) enquadra o estado.
  *
  * 1. Elementos da página.
  * 2. Mapa: criação, abertura, tamanho e zoom pela roda do mouse.
@@ -38,6 +39,8 @@
     const INITIAL_MAP_VIEW = { center: [-14.2, -51.9], zoom: 4 };
     /** Zoom ao abrir sobre um ponto já informado nos campos. */
     const POINT_ZOOM = 15;
+    /** Zoom ao abrir no centro do botão: o local do evento e os bairros em volta. */
+    const CENTER_ZOOM = 14;
     /**
      * Retângulo aproximado de cada UF: [[sul, oeste], [norte, leste]], em graus.
      * Só enquadra o mapa; não valida o ponto.
@@ -114,8 +117,24 @@
     }
 
     /**
-     * Abre o mapa para os campos do botão clicado: no ponto já informado; sem
-     * ponto, na UF do botão (data-mapa-uf) ou no Brasil inteiro.
+     * Enquadra o mapa quando ainda não há ponto: no centro do botão
+     * (data-mapa-centro), na UF dele (data-mapa-uf) ou no Brasil inteiro.
+     * @param {HTMLButtonElement} button
+     */
+    function showStartingView(button) {
+        const { mapaCentro: center, mapaUf: state } = button.dataset;
+        if (center) {
+            pickerMap.setView(center.split(",").map(Number), CENTER_ZOOM);
+        } else if (STATE_BOUNDS[state]) {
+            pickerMap.fitBounds(STATE_BOUNDS[state]);
+        } else {
+            pickerMap.setView(INITIAL_MAP_VIEW.center, INITIAL_MAP_VIEW.zoom);
+        }
+    }
+
+    /**
+     * Abre o mapa para os campos do botão clicado, no ponto já informado ou,
+     * sem ele, no enquadramento inicial do botão.
      * @param {HTMLButtonElement} button
      */
     function openMapSelection(button) {
@@ -136,12 +155,9 @@
         if (point) {
             pickerMarker.setLatLng(point).addTo(pickerMap);
             pickerMap.setView(point, POINT_ZOOM);
-        } else if (STATE_BOUNDS[button.dataset.mapaUf]) {
-            pickerMarker.remove();
-            pickerMap.fitBounds(STATE_BOUNDS[button.dataset.mapaUf]);
         } else {
             pickerMarker.remove();
-            pickerMap.setView(INITIAL_MAP_VIEW.center, INITIAL_MAP_VIEW.zoom);
+            showStartingView(button);
         }
     }
 

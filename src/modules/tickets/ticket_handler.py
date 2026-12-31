@@ -3,8 +3,8 @@
 from collections.abc import Collection, Sequence
 
 from src.infra.db_handler import DbRow
+from src.modules.common.attachment_handler import AttachmentHandler
 from src.modules.common.models import (
-    TICKET_CHECKED,
     TICKET_EDITABLE,
     TICKET_IN_PROGRESS,
     Ticket,
@@ -14,17 +14,18 @@ from src.modules.common.models import (
     TicketOperation,
 )
 from src.modules.common.ticket_opening_handler import TicketOpeningHandler
+from src.modules.tickets.models import TicketAttachment
 
-# TB_SITUACAO: a emissão ou o incidente cujo tratamento terminou.
-_RECORD_SETTLED = "RELATADA"
-# Tabela do vínculo, tabela do registro e chave do registro.
-_RECORDS = (
-    (TicketEmission.TABLE, "TB_EMISSAO_SUSPEITA", "ID_EMISSAO_SUSPEITA"),
-    (TicketIssue.TABLE, "TB_INCIDENTE", "ID_INCIDENTE"),
-)
+# Chave do registro em cada tabela de vínculo com o ticket.
+_LINKS = {
+    TicketEmission.TABLE: "ID_EMISSAO_SUSPEITA",
+    TicketIssue.TABLE: "ID_INCIDENTE",
+}
+# Operações que trazem de volta a Em andamento um ticket relatado ou concluído.
+_SENT_BACK = ("DEVOLUCAO", "REABERTURA")
 
 
-class TicketHandler(TicketOpeningHandler):
+class TicketHandler(TicketOpeningHandler, AttachmentHandler):
     """Lê os tickets de um evento e grava as mudanças com o histórico.
 
     A abertura vem de TicketOpeningHandler, comum à emissão e ao incidente.
@@ -35,6 +36,9 @@ class TicketHandler(TicketOpeningHandler):
     Returns:
         TicketHandler: Handler configurado para abrir a sessão sob demanda.
     """
+
+    attachment = TicketAttachment
+    attachment_columns = ("ID_MOVIMENTACAO_TICKET",)
 
     # --- Listas do formulário ---
 
@@ -120,7 +124,8 @@ class TicketHandler(TicketOpeningHandler):
 
         Returns:
             list[DbRow]: Colunas de TB_TICKET com `FISCAIS` (nomes), `EMISSOES`
-                e `INCIDENTES` (IDs) e `DEVOLVIDO` (bool).
+                e `INCIDENTES` (IDs) e `RETORNO` (a operação que trouxe o
+                ticket de volta a Em andamento, DEVOLUCAO ou REABERTURA, ou None).
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
@@ -140,9 +145,10 @@ class TicketHandler(TicketOpeningHandler):
             ticket_id (int): ID_TICKET.
 
         Returns:
-            DbRow | None: As chaves de list_tickets, `ID_FISCAIS` e `HISTORICO`
-                (linhas de TL_TICKET com `NO_FISCAL` do autor, None quando foi
-                o sistema, da mais recente à mais antiga); None se o ticket não existir.
+            DbRow | None: As chaves de list_tickets, `ID_FISCAIS`, `ANEXOS`
+                (list_attachments) e `HISTORICO` (linhas de TL_TICKET com
+                `NO_FISCAL` do autor, None quando foi o sistema, da mais recente
+                à mais antiga); None se o ticket não existir.
 
         Raises:
             psycopg.Error: Se a consulta ao PostgreSQL falhar.
@@ -157,6 +163,7 @@ class TicketHandler(TicketOpeningHandler):
                 {"ID_TICKET": ticket_id},
                 order_by=(("ID_MOVIMENTACAO_TICKET", "DESC"),),
             )
+            attachments = self.list_attachments(ticket_id)
             names = self.list_fiscal_names(
                 {
                     int(str(item["CO_RESPONSAVEL"]))
@@ -166,6 +173,7 @@ class TicketHandler(TicketOpeningHandler):
             )
         return {
             **ticket,
+            "ANEXOS": attachments,
             "HISTORICO": [
                 {
                     **item,
@@ -201,13 +209,15 @@ class TicketHandler(TicketOpeningHandler):
     ) -> bool:
         """Atualiza um ticket editável, substitui os vínculos e registra as mudanças.
 
+        Os registros que entraram ou saíram do ticket têm a situação refeita.
+
         Args:
             ticket_id (int): ID_TICKET.
             ticket (Ticket): Novos dados validados.
             operations (Sequence[TicketOperation]): Uma por campo alterado.
 
         Returns:
-            bool: False se o ticket não existir ou já estiver relatado ou conferido.
+            bool: False se o ticket não existir ou já estiver relatado ou concluído.
 
         Raises:
             psycopg.Error: Se o PostgreSQL rejeitar a gravação.
@@ -220,66 +230,108 @@ class TicketHandler(TicketOpeningHandler):
         with self._unit_of_work():
             if not self._update_row(Ticket.TABLE, ticket.columns(), where):
                 return False
-            for table in (TicketFiscal.TABLE, TicketEmission.TABLE, TicketIssue.TABLE):
-                self._delete_batch(table, {"ID_TICKET": ticket_id})
+            link = {"ID_TICKET": ticket_id}
+            previous = {
+                table: self._linked_ids(table, key, link).get(ticket_id, [])
+                for table, key in _LINKS.items()
+            }
+            for table in (TicketFiscal.TABLE, *_LINKS):
+                self._delete_batch(table, link)
             self._insert_links(ticket_id, ticket)
             self._insert_operations(ticket_id, operations)
+            current = {
+                TicketEmission.TABLE: [item.emission_id for item in ticket.emissions],
+                TicketIssue.TABLE: [item.issue_id for item in ticket.issues],
+            }
+            for table, ids in current.items():
+                self._sync_records(table, {*previous[table], *ids})
         return True
 
     def move_ticket(
         self,
         ticket_id: int,
-        allowed_statuses: Collection[str],
+        status: str,
         new_status: str | None,
-        operation: TicketOperation,
+        operations: Sequence[TicketOperation],
+        attachments: Sequence[TicketAttachment] = (),
+        removed_attachment_ids: Collection[int] = (),
     ) -> bool:
-        """Registra uma operação e, se houver, a nova situação do ticket.
+        """Registra uma operação do tratamento, com os anexos e a nova situação.
 
-        Ao conferir, as emissões e os incidentes sem outro ticket aberto passam
-        a RELATADA, na mesma transação.
+        Quando a situação muda, a das emissões e dos incidentes do ticket é
+        refeita na mesma transação.
 
         Args:
             ticket_id (int): ID_TICKET.
-            allowed_statuses (Collection[str]): Situações em que a operação vale.
+            status (str): CO_SITUACAO em que a operação vale, a que o usuário viu.
             new_status (str | None): Nova CO_SITUACAO; None só registra a operação.
-            operation (TicketOperation): Linha do histórico.
+            operations (Sequence[TicketOperation]): Linhas do histórico; os
+                anexos ficam na primeira.
+            attachments (Sequence[TicketAttachment]): Anexos já gravados em disco.
+            removed_attachment_ids (Collection[int]): Anexos gravados a apagar.
 
         Returns:
             bool: False se o ticket não existir ou estiver em outra situação.
 
         Raises:
             psycopg.Error: Se o PostgreSQL rejeitar a gravação.
+            RuntimeError: Se o insert não devolver o identificador da operação.
         """
+        where: dict[str, object] = {"ID_TICKET": ticket_id}
         with self._unit_of_work():
             # O bloqueio impede que duas pessoas mudem a mesma situação.
             locked = self._select_batch(
                 Ticket.TABLE,
-                {"ID_TICKET": ticket_id, "CO_SITUACAO__in": list(allowed_statuses)},
+                {**where, "CO_SITUACAO": status},
                 columns=("ID_TICKET",),
                 for_update=True,
             )
             if not locked:
                 return False
-            if new_status is not None:
-                self._update_row(
-                    Ticket.TABLE, {"CO_SITUACAO": new_status}, {"ID_TICKET": ticket_id}
+            operation_id = self._insert_returning(
+                TicketOperation.TABLE,
+                operations[0].columns(ticket_id),
+                "ID_MOVIMENTACAO_TICKET",
+            )
+            self._insert_operations(ticket_id, operations[1:])
+            if removed_attachment_ids:
+                self._delete_batch(
+                    TicketAttachment.TABLE,
+                    {
+                        **where,
+                        f"{TicketAttachment.ID_COLUMN}__in": list(
+                            removed_attachment_ids
+                        ),
+                    },
                 )
-            self._insert_operations(ticket_id, (operation,))
-            if new_status == TICKET_CHECKED:
-                self._settle_records(ticket_id)
+            self._insert_batch(
+                TicketAttachment.TABLE,
+                [
+                    {
+                        **item.columns(ticket_id),
+                        "ID_MOVIMENTACAO_TICKET": operation_id,
+                    }
+                    for item in attachments
+                ],
+            )
+            if new_status is not None:
+                self._update_row(Ticket.TABLE, {"CO_SITUACAO": new_status}, where)
+                for table, key in _LINKS.items():
+                    linked = self._linked_ids(table, key, where)
+                    self._sync_records(table, linked.get(ticket_id, []))
         return True
 
     # --- Auxiliares ---
 
     def _with_links(self, tickets: list[DbRow]) -> list[DbRow]:
-        """Acrescenta aos tickets os fiscais, os registros e o indicador de devolução.
+        """Acrescenta aos tickets os fiscais, os registros e o motivo do retorno.
 
         Args:
             tickets (list[DbRow]): Linhas de TB_TICKET.
 
         Returns:
             list[DbRow]: As linhas com `ID_FISCAIS`, `FISCAIS`, `EMISSOES`,
-                `INCIDENTES` e `DEVOLVIDO`.
+                `INCIDENTES` e `RETORNO`.
         """
         where = {"ID_TICKET__in": [row["ID_TICKET"] for row in tickets]}
         fiscais = self._linked_ids(TicketFiscal.TABLE, "ID_FISCAL", where)
@@ -288,12 +340,14 @@ class TicketHandler(TicketOpeningHandler):
         names = self.list_fiscal_names(
             {item for ids in fiscais.values() for item in ids}
         )
-        returned = {
-            row["ID_TICKET"]
+        # Em ordem de gravação: vale a última de cada ticket.
+        sent_back = {
+            row["ID_TICKET"]: row["CO_OPERACAO"]
             for row in self._select_batch(
                 TicketOperation.TABLE,
-                {**where, "CO_OPERACAO": "DEVOLUCAO"},
-                columns=("ID_TICKET",),
+                {**where, "CO_OPERACAO__in": list(_SENT_BACK)},
+                columns=("ID_TICKET", "CO_OPERACAO"),
+                order_by=(("ID_MOVIMENTACAO_TICKET", "ASC"),),
             )
         }
         return [
@@ -303,9 +357,10 @@ class TicketHandler(TicketOpeningHandler):
                 "FISCAIS": sorted(names[i] for i in fiscais.get(row["ID_TICKET"], [])),
                 "EMISSOES": emissions.get(row["ID_TICKET"], []),
                 "INCIDENTES": issues.get(row["ID_TICKET"], []),
-                # O relato tira o ticket de Em andamento; só a devolução o traz de volta.
-                "DEVOLVIDO": row["CO_SITUACAO"] == TICKET_IN_PROGRESS
-                and row["ID_TICKET"] in returned,
+                # Relatado ou concluído, só estas operações o trazem de volta.
+                "RETORNO": sent_back.get(row["ID_TICKET"])
+                if row["CO_SITUACAO"] == TICKET_IN_PROGRESS
+                else None,
             }
             for row in tickets
         ]
@@ -345,38 +400,3 @@ class TicketHandler(TicketOpeningHandler):
         self._insert_batch(
             TicketOperation.TABLE, [item.columns(ticket_id) for item in operations]
         )
-
-    def _settle_records(self, ticket_id: int) -> None:
-        """Marca como RELATADA o que o ticket tratou e não está em outro aberto.
-
-        Args:
-            ticket_id (int): Ticket recém-conferido.
-
-        Returns:
-            None.
-        """
-        for link_table, record_table, key in _RECORDS:
-            linked = self._linked_ids(link_table, key, {"ID_TICKET": ticket_id})
-            ids = linked.get(ticket_id, [])
-            # Bloqueia os registros antes de conferir os outros tickets: se dois
-            # que os dividem forem conferidos juntos, o segundo já vê o primeiro.
-            self._select_batch(
-                record_table,
-                {f"{key}__in": ids},
-                columns=(key,),
-                order_by=((key, "ASC"),),
-                for_update=True,
-            )
-            still_open = self._select_batch(
-                link_table,
-                {f"{key}__in": ids},
-                columns=(key,),
-                join=(Ticket.TABLE, "ID_TICKET", "ID_TICKET"),
-                joined_where={"CO_SITUACAO__ne": TICKET_CHECKED},
-            )
-            settled = set(ids) - {row[key] for row in still_open}
-            self._update_batch(
-                record_table,
-                {"CO_SITUACAO": _RECORD_SETTLED},
-                {f"{key}__in": sorted(settled)},
-            )

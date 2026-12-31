@@ -641,6 +641,23 @@ class PlacedRecordPages(RecordPages):
             for row in handler.list_records(event_id)
         ]
 
+    def _record_context(
+        self, request: Request, row: DbRow, data: RecordFormData, form: dict | None
+    ) -> dict:
+        """Manipulação: soma ao detalhe a situação, que só o ticket muda.
+
+        Args:
+            request (Request): Requisição atual.
+            row (DbRow): Registro gravado.
+            data (RecordFormData): Valores a exibir: os gravados ou os enviados.
+            form (dict | None): Resultado de load_form.
+
+        Returns:
+            dict: O de RecordPages com `status_code` (CO_SITUACAO).
+        """
+        context = super()._record_context(request, row, data, form)
+        return {**context, "status_code": row["CO_SITUACAO"]}
+
     @abstractmethod
     def list_kinds(self, handler: TicketedRecordHandler) -> dict[str, str]:
         """Coleta: descrição de cada valor de `kind_column`.
@@ -656,7 +673,7 @@ class PlacedRecordPages(RecordPages):
         """
 
     def _place_values(self, row: DbRow) -> dict[str, str]:
-        """Manipulação: valores do ponto e da situação de um registro gravado.
+        """Manipulação: valores do ponto de um registro gravado.
 
         Args:
             row (DbRow): Registro lido por RecordHandler.get_record.
@@ -669,7 +686,6 @@ class PlacedRecordPages(RecordPages):
             "location": row[self.location_column],
             "latitude": as_number(row["VR_LATITUDE"]),
             "longitude": as_number(row["VR_LONGITUDE"]),
-            "status_code": row["CO_SITUACAO"],
         }
 
 

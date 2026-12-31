@@ -84,6 +84,7 @@ class EmissionAttachment(Attachment):
 
     TABLE: ClassVar[str] = "TB_EMISSAO_SUSPEITA_ANEXO"
     ID_COLUMN: ClassVar[str] = "ID_EMISSAO_SUSPEITA_ANEXO"
+    PARENT_TABLE: ClassVar[str] = "TB_EMISSAO_SUSPEITA"
     PARENT_COLUMN: ClassVar[str] = "ID_EMISSAO_SUSPEITA"
 
 
@@ -134,6 +135,5 @@ class Emission(PlacedRecord):
             "CO_IDENTIFICACAO": self.identification_code,
             "IC_INTERFERENTE": int(self.is_interferer),
             "ID_UTE": self.ute_id,
-            "CO_SITUACAO": self.status_code,
             "TX_OBSERVACAO": self.notes,
         }

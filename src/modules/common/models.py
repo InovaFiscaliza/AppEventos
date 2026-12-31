@@ -120,13 +120,12 @@ class RecordFormData(EntityFormData):
 
 
 class PlacedRecordFormData(RecordFormData):
-    """Campos iguais em emissão suspeita e incidente: o ponto e a situação.
+    """Campos iguais em emissão suspeita e incidente: o ponto do registro.
 
     Args:
         municipality_ibge_code (str): Município (CO_MUNICIPIO_IBGE).
         latitude (str): Latitude em graus decimais.
         longitude (str): Longitude em graus decimais.
-        status_code (str): Situação (CO_SITUACAO): PENDENTE ou RELATADA.
 
     Returns:
         PlacedRecordFormData: Valores ainda sujeitos às regras de validação.
@@ -135,7 +134,6 @@ class PlacedRecordFormData(RecordFormData):
     municipality_ibge_code: str = ""
     latitude: str = ""
     longitude: str = ""
-    status_code: str = ""
 
 
 @dataclass(frozen=True)
@@ -313,8 +311,8 @@ class Attachment:
     """Um documento ou evidência já gravado em disco (TB_<TABELA>_ANEXO).
 
     As tabelas de anexo têm as mesmas colunas e mudam só no pai: cada módulo
-    define uma subclasse com `TABLE`, `ID_COLUMN` e `PARENT_COLUMN`. A tabela guarda o nome
-    original e a referência do arquivo gravado na pasta de anexos.
+    define uma subclasse com `TABLE`, `ID_COLUMN`, `PARENT_TABLE` e `PARENT_COLUMN`. A
+    tabela guarda o nome original e a referência do arquivo gravado na pasta de anexos.
 
     Args:
         file_name (str): NO_ARQUIVO, o nome exibido e usado no download.
@@ -329,6 +327,7 @@ class Attachment:
 
     TABLE: ClassVar[str]
     ID_COLUMN: ClassVar[str]
+    PARENT_TABLE: ClassVar[str]
     PARENT_COLUMN: ClassVar[str]
 
     file_name: str
@@ -446,13 +445,14 @@ class Record:
 
 @dataclass(frozen=True, kw_only=True)
 class PlacedRecord(Record):
-    """Registro com ponto e situação próprios: emissão suspeita ou incidente.
+    """Registro com ponto próprio, tratado por ticket: emissão suspeita ou incidente.
+
+    A situação não vem aqui: o registro nasce pendente e acompanha os tickets.
 
     Args:
         municipality_ibge_code (int): CO_MUNICIPIO_IBGE.
         latitude (Decimal): VR_LATITUDE.
         longitude (Decimal): VR_LONGITUDE.
-        status_code (str): CO_SITUACAO (TB_SITUACAO).
 
     Returns:
         PlacedRecord: Registro validado.
@@ -461,18 +461,22 @@ class PlacedRecord(Record):
     municipality_ibge_code: int
     latitude: Decimal
     longitude: Decimal
-    status_code: str
 
 
 # --- Ticket ---
 
-# TB_SITUACAO_TICKET, na ordem do tratamento.
-TICKET_CREATED = "CRIADA"
+# TB_SITUACAO: a emissão ou o incidente com ticket aberto e com todos concluídos.
+RECORD_PENDING = "PENDENTE"
+RECORD_SETTLED = "RELATADA"
+
+# TB_SITUACAO_TICKET, na ordem do tratamento. Os códigos são os da criação da
+# tabela; a descrição exibida (Pendente, Concluído) vem do banco.
+TICKET_PENDING = "CRIADA"
 TICKET_IN_PROGRESS = "EM_ANDAMENTO"
 TICKET_REPORTED = "RELATADO"
-TICKET_CHECKED = "CONFERIDO"
+TICKET_CLOSED = "CONFERIDO"
 # Com os fiscais: o ticket ainda pode ser editado e relatado.
-TICKET_EDITABLE = (TICKET_CREATED, TICKET_IN_PROGRESS)
+TICKET_EDITABLE = (TICKET_PENDING, TICKET_IN_PROGRESS)
 # Prioridade (TB_PRIORIDADE_TICKET) do ticket aberto pelo sistema.
 DEFAULT_TICKET_PRIORITY = "MEDIA"
 
@@ -565,7 +569,7 @@ class TicketOperation:
         code (str): CO_OPERACAO (TB_OPERACAO_TICKET).
         author_id (int | None): ID_FISCAL de quem fez a operação
             (CO_RESPONSAVEL); None quando foi o sistema.
-        content (str | None): TX_CONTEUDO: relato, providência ou motivo.
+        content (str | None): TX_CONTEUDO: comentário, providência ou motivo.
         field_name (str | None): NO_CAMPO, a coluna alterada.
         previous_value (str | None): TX_VALOR_ANTERIOR.
         new_value (str | None): TX_VALOR_NOVO.
@@ -617,7 +621,7 @@ class Ticket:
 
     Returns:
         Ticket: Ticket validado. A situação não vem aqui: todo ticket abre
-            como Criado e só muda pelo TicketWorkflow.
+            pendente e só muda pelo TicketWorkflow.
     """
 
     TABLE: ClassVar[str] = "TB_TICKET"

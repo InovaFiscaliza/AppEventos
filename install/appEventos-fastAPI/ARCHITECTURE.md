@@ -1,8 +1,8 @@
 # Contrato do container appEventos FastAPI
 
-Esta pasta pertence ao appEventos e fica temporariamente neste repositório.
-Deve continuar autocontida para transferência ao repositório próprio, sem
-dependências de configuração, serviços ou entrypoints do RF.Fusion.
+Esta pasta faz parte do repositório do appEventos. O deploy lê do projeto as
+versões do Python (`.python-version`) e do Playwright (`uv.lock`). Não deve
+depender de configuração, serviços ou entrypoints do RF.Fusion.
 
 O container `appeventos-fastapi` usa Debian 13, Python do projeto instalado
 pelo `uv` (versão de `.python-version`), FastAPI com Uvicorn, NGINX e SSH. O fluxo HTTP é
@@ -30,5 +30,7 @@ processo. Uma saída inesperada de qualquer serviço encerra o container com
 falha. Os logs HTTP e da
 aplicação vão para stdout/stderr. As chaves de host SSH ficam em volume próprio.
 A credencial inicial SSH é `root/changeme`; `SSH_PASSWORD` permite sobrescrever
-a senha no deploy. O deploy recusa
+a senha no deploy. A chave de sessão (`SESSION_SECRET`) fica no host, em
+`$HOME/appeventos-dados/session-secret`, e o deploy a repassa ao container.
+O deploy recusa
 substituir um container existente e não remove dados.

@@ -385,8 +385,10 @@ def test_chosen_event_shows_its_data(overview: Mock, summaries: Mock, sign_in) -
         assert snippet in shown.text
     # A etiqueta de outra sede do grupo não vale aqui.
     assert "00501" not in shown.text
-    assert "/cadastro/incidente" not in shown.links
-    assert shown.links >= {
+    # Só o conteúdo: o cabeçalho tem os submenus de Cadastro e Consulta.
+    content = HtmlPage(page.text.split("<main>")[1])
+    assert "/cadastro/incidente" not in content.links
+    assert content.links >= {
         "/consulta/teste-e-etiquetagem",
         "/consulta/emissao-suspeita",
         "/consulta/incidente",
@@ -413,7 +415,7 @@ def test_event_page_counts_records_by_status(
         "Atos de UTE 3 Só deste evento 2 De todo o grupo 1 Faixas autorizadas 77",
         "Emissões suspeitas 7 Pendentes 2 Concluídas 5",
         "Incidentes 1 Pendentes 1 Concluídos 0",
-        "Tickets 8 Criados 2 Em andamento 1 Relatados 1 Conferidos 4",
+        "Tickets 8 Pendentes 2 Em andamento 1 Relatados 1 Concluídos 4",
         # A barra é só visual, e o "de", só do leitor de tela: o texto traz os dois.
         "Etiquetas em uso 15 / de 2.600 Só deste evento 12 / de 500",
         "De todo o grupo 3 / de 2.000 Uso proibido 0 / de 100",

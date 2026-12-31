@@ -1,27 +1,39 @@
 """Rotas do menu Tickets: lista, abertura, edição e tratamento."""
 
 from contextlib import closing
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from psycopg import Error
 
 from src.infra.db_handler import DbRow
 from src.modules.common.models import TICKET_EDITABLE
 from src.modules.session.user_session import UserSession
-from src.modules.tickets.models import TicketError, TicketFormData
+from src.modules.tickets.models import (
+    TicketError,
+    TicketFormData,
+    TicketTreatmentData,
+)
+from src.modules.tickets.ticket_attachments import TicketAttachments
 from src.modules.tickets.ticket_handler import TicketHandler
 from src.modules.tickets.ticket_registration import TicketRegistration
 from src.modules.tickets.ticket_workflow import TICKET_ACTIONS, TicketWorkflow
+from src.web.common.attachment_responses import (
+    attachment_response,
+    thumbnail_response,
+)
+from src.web.common.attachment_uploads import AttachmentUploads
 from src.web.common.notices import notify
 from src.web.common.parameters import PathId
+from src.web.common.record_form import attachment_items, attachment_rules
 from src.web.layout.rendering import render_page
 from src.web.layout.work_event import (
     can_coordinate,
     query_event_context,
 )
 from src.web.tickets.ticket_form import (
+    ATTACHMENTS_PAGE,
     new_ticket_values,
     ticket_form_context,
     ticket_form_data,
@@ -42,7 +54,7 @@ router = APIRouter(dependencies=[Depends(UserSession().sync)])
 
 @router.get("/tickets", response_class=HTMLResponse, name="tickets")
 def show_tickets(request: Request) -> HTMLResponse:
-    """Lista os tickets do evento de trabalho, os devolvidos primeiro.
+    """Lista os tickets do evento de trabalho, os devolvidos e reabertos primeiro.
 
     Sem evento de trabalho, a página pede que o usuário escolha um.
 
@@ -144,7 +156,9 @@ def save_ticket(
             context,
             status_code=503 if error.unavailable else 400,
         )
-    notify(request, "Ticket aberto", f"O ticket {ticket_id} foi criado.")
+    notify(
+        request, "Ticket aberto", f"O ticket {ticket_id} foi aberto e está pendente."
+    )
     # Relativo ao endereço do POST: funciona também atrás do proxy.
     return RedirectResponse(str(ticket_id), status_code=303)
 
@@ -162,7 +176,7 @@ def show_ticket(
         request (Request): Requisição com a sessão fiscal já sincronizada.
         ticket_id (int): ID_TICKET.
         edit (bool): Abre o formulário; só vale para a equipe, no ticket
-            criado ou em andamento.
+            pendente ou em andamento.
 
     Returns:
         HTMLResponse: Detalhe do ticket ou escolha do evento.
@@ -185,7 +199,7 @@ def show_ticket(
     context.update(_detail_context(request, ticket, form, event_id))
     if not can_register:
         # Fora da equipe, o ticket e o histórico são só para leitura.
-        context.update(actions=set(), can_edit=False)
+        context.update(actions={}, can_edit=False)
     return render_page(request, "tickets/ticket_detail.html", context)
 
 
@@ -193,7 +207,7 @@ def show_ticket(
 def save_ticket_changes(
     request: Request, ticket_id: PathId, data: Annotated[TicketFormData, Form()]
 ) -> HTMLResponse | RedirectResponse:
-    """Valida e grava as alterações de um ticket criado ou em andamento.
+    """Valida e grava as alterações de um ticket pendente ou em andamento.
 
     Args:
         request (Request): Requisição com a sessão fiscal.
@@ -234,21 +248,21 @@ def save_ticket_changes(
 
 
 @router.post(
-    "/tickets/{ticket_id}/{action}", response_model=None, name="apply_ticket_action"
+    "/tickets/{ticket_id}/tratamento", response_model=None, name="treat_ticket"
 )
-def apply_ticket_action(
+def treat_ticket(
     request: Request,
     ticket_id: PathId,
-    action: Literal["registrar", "relatar", "conferir", "devolver"],
-    content: Annotated[str, Form()] = "",
+    data: Annotated[TicketTreatmentData, Form()],
+    uploads: AttachmentUploads,
 ) -> HTMLResponse | RedirectResponse:
-    """Registra um andamento ou muda a situação do ticket.
+    """Grava um comentário, com os anexos, ou muda a situação do ticket.
 
     Args:
         request (Request): Requisição com a sessão fiscal.
         ticket_id (int): ID_TICKET.
-        action (str): Chave de TICKET_ACTIONS.
-        content (str): Andamento, providência ou motivo da devolução.
+        data (TicketTreatmentData): Operação escolhida, texto e anexos retirados.
+        uploads (list[AttachmentUpload]): Arquivos novos.
 
     Returns:
         HTMLResponse | RedirectResponse: Ticket com o erro e o texto digitado,
@@ -260,24 +274,25 @@ def apply_ticket_action(
             se o banco falhar.
     """
     context, event_id = _required_work_event(request)
-    chosen = TICKET_ACTIONS[action]
-    if chosen.needs_coordinator and not can_coordinate(request, event_id):
-        raise HTTPException(403, "Só o coordenador do evento confere ou devolve.")
+    action = TICKET_ACTIONS.get(data.action)
+    if action and action.needs_coordinator and not can_coordinate(request, event_id):
+        raise HTTPException(
+            403, "Só o coordenador do evento conclui ou devolve um ticket."
+        )
     ticket = _load_ticket(ticket_id, event_id)
     try:
+        if action is None:
+            raise TicketError("Escolha o que você quer fazer.")
         TicketWorkflow().apply(
-            ticket_id,
-            str(ticket["CO_SITUACAO"]),
-            chosen,
-            content,
-            request.session["fiscal_id"],
+            ticket, action, data, uploads, request.session["fiscal_id"]
         )
     except TicketError as error:
         form = _required_form(event_id)
         context.update(
             _detail_context(request, ticket, form, event_id),
             error=str(error),
-            content=content,
+            form=data,
+            lost_uploads=len(uploads),
         )
         return render_page(
             request,
@@ -285,8 +300,83 @@ def apply_ticket_action(
             context,
             status_code=503 if error.unavailable else 400,
         )
-    notify(request, f"Ticket {ticket_id}", chosen.success)
+    notify(request, f"Ticket {ticket_id}", action.success)
     return RedirectResponse(f"../{ticket_id}", status_code=303)
+
+
+# --- Anexos ---
+
+
+@router.get(
+    "/tickets/{ticket_id}/anexos/{attachment_id}",
+    response_class=FileResponse,
+    name="ticket_attachment",
+)
+def show_ticket_attachment(
+    request: Request, ticket_id: PathId, attachment_id: PathId
+) -> FileResponse:
+    """Abre ou baixa um anexo do ticket.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal.
+        ticket_id (int): Ticket do evento de trabalho.
+        attachment_id (int): Anexo do ticket.
+
+    Returns:
+        FileResponse: Arquivo do anexo.
+    """
+    row = _load_attachment(request, ticket_id, attachment_id)
+    return attachment_response(row, TicketAttachments())
+
+
+@router.get(
+    "/tickets/{ticket_id}/anexos/{attachment_id}/miniatura",
+    response_class=FileResponse,
+    name="ticket_attachment_thumbnail",
+)
+def show_ticket_attachment_thumbnail(
+    request: Request, ticket_id: PathId, attachment_id: PathId
+) -> FileResponse:
+    """Mostra a miniatura de uma imagem anexada.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal.
+        ticket_id (int): Ticket do evento de trabalho.
+        attachment_id (int): Anexo do ticket.
+
+    Returns:
+        FileResponse: Imagem reduzida.
+    """
+    row = _load_attachment(request, ticket_id, attachment_id)
+    return thumbnail_response(row, TicketAttachments())
+
+
+def _load_attachment(request: Request, ticket_id: int, attachment_id: int) -> DbRow:
+    """Coleta: lê um anexo, desde que o ticket seja do evento de trabalho.
+
+    Args:
+        request (Request): Requisição com a sessão fiscal.
+        ticket_id (int): Ticket do endereço.
+        attachment_id (int): Anexo do endereço.
+
+    Returns:
+        DbRow: Anexo lido por TicketHandler.get_attachment.
+
+    Raises:
+        HTTPException: Com status 403 sem evento de trabalho, 404 se o anexo não
+            for de um ticket dele e 503 se o banco falhar.
+    """
+    work_event = query_event_context(request)["work_event"]
+    if not work_event:
+        raise HTTPException(403, "Escolha o evento de trabalho para abrir o anexo.")
+    try:
+        with closing(TicketHandler()) as handler:
+            row = handler.get_attachment(ticket_id, attachment_id)
+    except Error as error:
+        raise HTTPException(503, "Não foi possível consultar o anexo.") from error
+    if row is None or row["ID_EVENTO"] != work_event["ID_EVENTO"]:
+        raise HTTPException(404, "Anexo não encontrado no evento de trabalho.")
+    return row
 
 
 # --- Partes comuns ---
@@ -380,14 +470,18 @@ def _detail_context(request: Request, ticket: DbRow, form: dict, event_id: int) 
 
     Returns:
         dict: `ticket` (como em ticket_items), `linked` (registros vinculados),
-            `history`, `return_reason` (motivo da última devolução, se o ticket
-            estiver devolvido), `actions` e `can_edit`.
+            `history`, `return_reason` (motivo da última devolução ou reabertura,
+            se o ticket voltou por ela), `actions`, `can_edit`, `form` (o
+            tratamento em branco) e os anexos, com as regras e as rotas deles.
     """
     (item,) = ticket_items([ticket], form, request.session.get("fiscal_id"))
     history = ticket_history(ticket, form)
-    reasons = [entry["content"] for entry in history if entry["code"] == "DEVOLUCAO"]
+    reasons = [
+        entry["content"] for entry in history if entry["code"] == ticket["RETORNO"]
+    ]
     records = ticket_records(form)
     status = str(ticket["CO_SITUACAO"])
+    actions = TicketWorkflow.list_available(status, can_coordinate(request, event_id))
     return {
         "ticket": item,
         "linked": {
@@ -399,9 +493,13 @@ def _detail_context(request: Request, ticket: DbRow, form: dict, event_id: int) 
             ],
         },
         "history": history,
-        "return_reason": reasons[0] if ticket["DEVOLVIDO"] else None,
-        "actions": TicketWorkflow.list_available(
-            status, can_coordinate(request, event_id)
-        ),
+        "return_reason": reasons[0] if reasons else None,
+        "actions": actions,
         "can_edit": status in TICKET_EDITABLE,
+        # O comentário, primeiro da lista, já vem marcado: não muda o andamento.
+        "form": TicketTreatmentData(action=next(iter(actions), "")),
+        "record_id": ticket["ID_TICKET"],
+        "page": ATTACHMENTS_PAGE,
+        "attachments": attachment_items(ticket["ANEXOS"], "ID_TICKET_ANEXO"),
+        "attachment_rules": attachment_rules(),
     }

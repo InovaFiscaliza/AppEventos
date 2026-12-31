@@ -153,6 +153,7 @@ class TaggingAttachment(Attachment):
 
     TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM_ANEXO"
     ID_COLUMN: ClassVar[str] = "ID_TESTE_ETIQUETAGEM_ANEXO"
+    PARENT_TABLE: ClassVar[str] = "TB_TESTE_ETIQUETAGEM"
     PARENT_COLUMN: ClassVar[str] = "ID_TESTE_ETIQUETAGEM"
 
 

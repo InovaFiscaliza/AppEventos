@@ -76,6 +76,7 @@ class IssueAttachment(Attachment):
 
     TABLE: ClassVar[str] = "TB_INCIDENTE_ANEXO"
     ID_COLUMN: ClassVar[str] = "ID_INCIDENTE_ANEXO"
+    PARENT_TABLE: ClassVar[str] = "TB_INCIDENTE"
     PARENT_COLUMN: ClassVar[str] = "ID_INCIDENTE"
 
 
@@ -113,7 +114,6 @@ class Issue(PlacedRecord):
         """
         return {
             "CO_TIPO_INCIDENTE": self.type_code,
-            "CO_SITUACAO": self.status_code,
             "CO_MUNICIPIO_IBGE": self.municipality_ibge_code,
             "DE_LOCAL": self.location,
             "VR_LATITUDE": self.latitude,

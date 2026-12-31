@@ -86,7 +86,7 @@ class TicketRegistration(Registration):
 
         Raises:
             TicketError: Se os dados forem inválidos, o ticket já estiver
-                relatado ou conferido ou o banco falhar.
+                relatado ou concluído ou o banco falhar.
         """
         ticket = self._validate(data, int(str(saved["ID_EVENTO"])), team, options)
         operations = self._changes(saved, ticket, author_id)
@@ -97,7 +97,7 @@ class TicketRegistration(Registration):
                 int(str(saved["ID_TICKET"])), ticket, operations
             )
         if not found:
-            raise TicketError("Só um ticket criado ou em andamento pode ser editado.")
+            raise TicketError("Só um ticket pendente ou em andamento pode ser editado.")
 
     # --- Validação ---
 

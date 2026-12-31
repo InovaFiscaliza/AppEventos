@@ -2,6 +2,7 @@
 
 from contextlib import nullcontext
 from dataclasses import dataclass
+from decimal import Decimal
 from unittest.mock import Mock
 
 import pytest
@@ -30,6 +31,7 @@ from src.modules.common.models import (
 )
 from src.modules.common.record_handler import RecordHandler
 from src.modules.emissions.emission_handler import EmissionHandler
+from src.modules.events.event_handler import EventHandler
 from src.modules.issues.issue_handler import IssueHandler
 from src.modules.tagging.tagging_handler import TaggingHandler
 
@@ -138,6 +140,8 @@ def test_save_writes_children_entity_and_ticket(
     parents = {item.handler.record.ID_COLUMN for item in CASES} & set(frequency)
     assert (parents, frequency[parent], frequency["ID_EVENTO"]) == ({parent}, 7, 5)
     tables["link_responsibles"].assert_called_once()
+    # A situação não é escolhida: o registro tratado por ticket nasce pendente.
+    assert columns.get("CO_SITUACAO") == ("PENDENTE" if case.ticket else None)
     if case.ticket:
         ticket = Ticket(5, fiscais=(TicketFiscal(FISCAL_ID),), **case.ticket)
         tables["open_ticket"].assert_called_once_with(ticket, FISCAL_ID, automatic=True)
@@ -226,7 +230,6 @@ def test_database_failure_discards_files(
         ({"longitude": "abc"}, "Informe coordenadas válidas."),
         ({"municipality_ibge_code": "1100015"}, "Escolha o município da emissão."),
         ({"municipality_ibge_code": ""}, "Escolha o município da emissão."),
-        ({"status_code": ""}, "Escolha a situação da emissão."),
         ({"bandwidths_khz": []}, "chegaram incompletas"),
         ({"bandwidths_khz": ["0"]}, "largura de banda em kHz, maior que zero"),
         ({"bandwidths_khz": ["abc"]}, "largura de banda em kHz, maior que zero"),
@@ -250,6 +253,38 @@ def test_save_rejects_invalid_common_fields(
     assert message in page.text
     assert page.fields["location"] == [form["location"]]
     assert records.inserted == []
+
+
+@pytest.mark.parametrize("path", ["emissao-suspeita", "incidente"])
+@pytest.mark.parametrize(
+    ("latitude", "longitude", "centers"),
+    [
+        (Decimal("-22.912167"), Decimal("-43.230182"), ["-22.912167,-43.230182"]),
+        (None, None, []),
+    ],
+    ids=["com-local", "sem-local"],
+)
+def test_map_opens_at_event_place(
+    monkeypatch: pytest.MonkeyPatch,
+    team_client: TestClient,
+    path: str,
+    latitude: Decimal | None,
+    longitude: Decimal | None,
+    centers: list[str],
+) -> None:
+    """O mapa recebe o local do evento; sem ele, só a UF."""
+    event = {
+        **EVENT,
+        "SG_UF": "RJ",
+        "VR_LATITUDE": latitude,
+        "VR_LONGITUDE": longitude,
+    }
+    stub(monkeypatch, EventHandler, get_event=event)
+
+    page = HtmlPage(team_client.get(f"/cadastro/{path}").text)
+
+    assert page.data_values("data-mapa-centro") == centers
+    assert page.data_values("data-mapa-uf") == ["RJ"]
 
 
 # --- Consulta ---

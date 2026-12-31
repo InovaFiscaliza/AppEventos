@@ -1,5 +1,6 @@
 {# Um ticket com o tratamento e o histórico. Recebe ticket, linked, history, return_reason, #}
-{# actions (operações liberadas), can_edit e, depois de uma recusa, error e content. #}
+{# actions (operações liberadas, de TICKET_ACTIONS), can_edit, form (TicketTreatmentData), o #}
+{# contexto de common/partials/record_attachments.html e, depois de uma recusa, error e lost_uploads. #}
 {% extends "tickets/ticket_layout.html" %}
 {% set page_title = "Ticket " ~ ticket.ID_TICKET %}
 
@@ -16,7 +17,7 @@
 
 {% if return_reason %}
 <section class="wf-panel ticket-painel ticket-devolvido" aria-labelledby="ticket-devolucao-titulo">
-    <h2 id="ticket-devolucao-titulo" class="wf-panel-title ticket-devolucao-titulo">Devolvido pelo coordenador</h2>
+    <h2 id="ticket-devolucao-titulo" class="wf-panel-title ticket-devolucao-titulo">{{ ticket.sent_back }}{{ " pelo coordenador" if ticket.RETORNO == "DEVOLUCAO" }}</h2>
     <p class="ticket-texto">{{ return_reason }}</p>
 </section>
 {% endif %}
@@ -53,24 +54,55 @@
     </dl>
 </section>
 
+{% set attachments_title = "Evidências e anexos" %}
+{# Concluído, ou para quem só consulta: os anexos ficam só para leitura. #}
+{% set is_closed = "reabrir" in actions %}
+{% if attachments and (is_closed or not actions) %}
+<form class="form-registro teste-form form-somente-leitura ticket-anexos" data-registro="o ticket">
+    {% set disabled = " disabled" %}
+    {% include "common/partials/record_attachments.html" %}
+</form>
+{% endif %}
+
 {% if actions %}
-{# Um texto e um botão por operação: cada botão envia ao seu endereço (formaction). #}
-<form method="post" action="{{ url_for('apply_ticket_action', ticket_id=ticket.ID_TICKET, action='registrar') }}"
-      class="wf-panel ticket-painel" aria-labelledby="ticket-tratamento-titulo">
-    <h2 id="ticket-tratamento-titulo" class="wf-panel-title">Tratamento</h2>
+<form method="post" enctype="multipart/form-data" class="form-registro teste-form" data-registro="o ticket"
+      action="{{ url_for('treat_ticket', ticket_id=ticket.ID_TICKET) }}">
     {% if error %}
-    <p class="form-erro" role="alert">{{ error }}</p>
+    <p class="form-erro" role="alert" tabindex="-1" autofocus>{{ error }}</p>
     {% endif %}
-    <div class="form-field">
-        <label for="ticket-conteudo">{{ "Andamento, observação da conferência ou motivo da devolução" if "devolver" in actions else "Andamento ou providência tomada" }}</label>
-        <textarea id="ticket-conteudo" name="content" class="form-control" rows="4">{{ content or "" }}</textarea>
-    </div>
+    <fieldset class="wf-panel ticket-tratamento">
+        {% if is_closed %}
+        <legend>Reabrir ticket</legend>
+        <input type="hidden" name="action" value="reabrir">
+        <p class="teste-ajuda">{{ actions.reabrir.help_text }}</p>
+        {% else %}
+        <legend>O que você quer fazer?</legend>
+        <ul class="ticket-opcoes ticket-acoes">
+            {% for name, action in actions.items() %}
+            <li>
+                <label>
+                    <input type="radio" name="action" value="{{ name }}" aria-describedby="ticket-acao-{{ name }}"
+                           {%- if form.action == name %} checked{% endif %}>
+                    <span>
+                        <strong>{{ action.label }}</strong>
+                        <small id="ticket-acao-{{ name }}">{{ action.help_text }}</small>
+                    </span>
+                </label>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        <div class="form-field">
+            <label for="ticket-conteudo">{{ "Motivo" if is_closed else "Descrição" }}</label>
+            <textarea id="ticket-conteudo" name="content" class="form-control" rows="4">{{ form.content }}</textarea>
+        </div>
+    </fieldset>
+    {% if not is_closed %}
+    {% set disabled = "" %}
+    {% include "common/partials/record_attachments.html" %}
+    {% endif %}
     <div class="acoes-pagina acoes">
-        <button type="submit" class="btn btn-secondary">Registrar andamento</button>
-        {% for action, label in [("devolver", "Devolver ao fiscal"), ("relatar", "Relatar"), ("conferir", "Conferir")] if action in actions %}
-        <button type="submit" class="btn {{ 'btn-secondary' if action == 'devolver' else 'btn-primary' }}"
-                formaction="{{ url_for('apply_ticket_action', ticket_id=ticket.ID_TICKET, action=action) }}">{{ label }}</button>
-        {% endfor %}
+        <button type="submit" class="btn btn-primary">{{ "Reabrir ticket" if is_closed else "Salvar" }}</button>
     </div>
 </form>
 {% endif %}
@@ -83,9 +115,17 @@
             <strong>{{ entry.operation }}</strong>
             <span class="ticket-autoria">{{ entry.author }} · {{ entry.at.strftime('%d/%m/%Y %H:%M') }}</span>
             {% if entry.field %}
-            <span>{{ entry.field }}: {{ entry.previous }} → {{ entry.new }}</span>
+            <span>{{ entry.field }}: {{ entry.previous }}{% if entry.new is not none %} → {{ entry.new }}{% endif %}</span>
             {% endif %}
             {% if entry.content %}<p class="ticket-texto">{{ entry.content }}</p>{% endif %}
+            {% if entry.attachments %}
+            <ul class="ticket-evidencias" aria-label="Anexos desta operação">
+                {% for item in entry.attachments %}
+                <li><a href="{{ url_for('ticket_attachment', ticket_id=ticket.ID_TICKET, attachment_id=item.id) }}"
+                       {% if item.inline %}target="_blank" rel="noopener"{% else %}download{% endif %}>{{ item.name }}</a></li>
+                {% endfor %}
+            </ul>
+            {% endif %}
         </li>
         {% endfor %}
     </ol>

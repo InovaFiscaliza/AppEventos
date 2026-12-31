@@ -26,9 +26,11 @@
         </div>
         {# CO_MUNICIPIO_IBGE: vem do ponto, digitado ou marcado no mapa, como no evento. #}
         {% set municipality = options.municipalities | selectattr("CO_MUNICIPIO_IBGE", "equalto", form.municipality_ibge_code | int(0)) | first %}
+        {# Sem ponto, o mapa abre no local do evento, perto de onde o registro costuma ser. #}
+        {% set event_point = event.VR_LATITUDE ~ "," ~ event.VR_LONGITUDE if event.VR_LATITUDE is number and event.VR_LONGITUDE is number else "" %}
         {{ municipality_field(page.prefix, "Local d" ~ page.the_record,
                               municipality.NO_MUNICIPIO ~ "/" ~ municipality.SG_UF if municipality else "",
                               event.SG_UF, code=form.municipality_ibge_code if municipality else "", required=true,
-                              options=options.municipalities) }}
+                              options=options.municipalities, center=event_point) }}
     </div>
 </fieldset>

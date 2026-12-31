@@ -69,7 +69,7 @@ _EVENT_RECORDS = {
     "delete_query_ute": "query_ute",
     "ticket_detail": "tickets",
     "save_ticket_changes": "tickets",
-    "apply_ticket_action": "tickets",
+    "treat_ticket": "tickets",
 }
 
 

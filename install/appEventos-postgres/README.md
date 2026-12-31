@@ -13,9 +13,12 @@ Cria PostgreSQL 17 Alpine com SSH e pgAdmin em containers separados no pod
 
 O pod usa `--network podman --ip 10.88.0.36`. O SSH do pgAdmin não é publicado.
 No primeiro startup com um volume vazio, o PostgreSQL cria `DB_EVENTOS`,
-inicializa `SC_EVENTOS` e carrega `TB_MUNICIPIO` do CSV incluído na imagem.
-A carga usa os 5.571 registros das 27 UFs da API de Localidades do IBGE,
-consultada em 26/11/2026, e roda sem acesso à internet.
+inicializa `SC_EVENTOS` e carrega as tabelas de domínio (situações, licenças,
+tipos de equipamento, unidades executantes e outras), os tipos de aplicação e os
+municípios. Os dois últimos vêm de `tipos_aplicacao.csv` e `municipios_ibge.csv`,
+incluídos na imagem. A carga de `TB_MUNICIPIO` usa os 5.571 registros das 27 UFs
+da API de Localidades do IBGE, consultada em 26/11/2026, e roda sem acesso à
+internet.
 
 ## Executar
 
@@ -68,10 +71,40 @@ podman exec -u postgres appeventos-postgres psql -X -U postgres -d template1 -c 
 
 O PostgreSQL executa a inicialização automática apenas em volumes vazios.
 Para aplicar o SQL consolidado em um volume que já existe, use os arquivos
-do repositório montado no container. A carga preserva registros com códigos
-IBGE já cadastrados.
+do repositório montado no container. O mesmo arquivo cria o que falta e migra os
+esquemas anteriores, numa só transação: se algo falhar, nada é alterado. A carga
+preserva os domínios e os municípios já cadastrados. Faça antes uma cópia do
+banco, com `pg_dump`.
 
 ```bash
 podman exec -u postgres -w /appEventos/AppEventos/install/postgres \
   appeventos-postgres psql -X -U postgres -d postgres -f 0001_novobd.sql
+```
+
+## Primeiro administrador
+
+Só administradores e desenvolvedores cadastram eventos, e a carga inicial não cria
+nenhum. A pessoa abre a aplicação uma vez, para ser gravada em `TB_FISCAL`, e
+depois recebe o papel no banco `DB_EVENTOS`, pelo `psql` ou pelo pgAdmin:
+
+```sql
+INSERT INTO "SC_EVENTOS"."TB_FISCAL_ROLE" ("ID_FISCAL", "FK_ROLE", "IS_ACTIVE")
+SELECT "ID_FISCAL", 1, TRUE  -- 1: administrador; 2: desenvolvedor
+FROM "SC_EVENTOS"."TB_FISCAL"
+WHERE lower("NA_FISCAL_EMAIL") = lower('email@da.pessoa')
+ON CONFLICT ("ID_FISCAL", "FK_ROLE") DO UPDATE SET "IS_ACTIVE" = TRUE;
+```
+
+Os demais perfis são dados na aplicação, no menu Fiscais.
+
+## Etiquetas da Copa do Mundo Feminina 2027
+
+`carga_lotes_copa_2027.sql` cadastra os 12 lotes de etiquetas da Copa. O grupo
+"Copa do Mundo Feminina 2027" precisa existir antes, cadastrado pela aplicação. A
+carga pode ser repetida sem duplicar lotes.
+
+```bash
+podman exec -u postgres -w /appEventos/AppEventos/install/postgres \
+  appeventos-postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d DB_EVENTOS \
+  -f carga_lotes_copa_2027.sql
 ```

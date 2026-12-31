@@ -15,7 +15,8 @@ container; não instale suas dependências nos containers do RF.Fusion.
 
 A primeira subida precisa de acesso à internet para o `uv sync` baixar os
 pacotes. Os anexos ficam em `$HOME/appeventos-dados/anexos` do usuário dono do
-Podman, criado pelo deploy.
+Podman, criado pelo deploy. Ao lado dela, `session-secret` guarda a chave que
+assina as sessões, também criada pelo deploy.
 
 A validação estática dos scripts Bash pode ser feita no checkout com `bash -n`.
 O build e os testes de integração de NGINX, SSH e FastAPI exigem o host Podman.

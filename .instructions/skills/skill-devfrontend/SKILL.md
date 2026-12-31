@@ -22,7 +22,7 @@ No código, o nome começa pela pasta do módulo: `events/event_list.html`, `eve
 
 | Pasta | Páginas e molduras | `partials/` | Estáticos (`url_for`) |
 |---|---|---|---|
-| `layout/` | `base.html`, `index.html` (Início), `registration_layout.html` (moldura do Cadastro) e `query_layout.html` (moldura da Consulta) | `header`, `side_menu`, `user_menu`, `event_select`, `event_options`, `work_event_picker`, `map_picker`, `notice_dialog`, `loading_dialog` | `layout_static`: temas, `layout-<n>.css`, `forms-<n>.css`, `query-<n>.css`, `app-<n>.js`, fontes e imagens |
+| `layout/` | `base.html`, `index.html` (Início), `registration_layout.html` (moldura do Cadastro) e `query_layout.html` (moldura da Consulta) | `header`, `side_menu`, `user_menu`, `event_select`, `event_options`, `work_event_picker`, `module_types` (tipos do Cadastro e da Consulta, usados nas páginas deles e nos submenus do cabeçalho), `map_picker`, `notice_dialog`, `loading_dialog` | `layout_static`: temas, `layout-<n>.css`, `forms-<n>.css`, `query-<n>.css`, `app-<n>.js`, fontes e imagens |
 | `events/` | `event_overview` (página do evento), `event_list`, `event_detail`, `event_new`, `event_new_choice`, `event_gate` (base do cadastro), `event_group_overview`, `event_group_list`, `event_group_new`, `event_group_edit`, `label_art_edit` | `event_form`, `event_card`, `event_group_card`, `event_delete_dialog`, `event_label_batches` e as etiquetas (`label_svg`, `label_cards`, `label_fields`, `label_preview`) | `events_static`: `event-form-<n>.js`, `label-fields-<n>.js`, `event-group-batches-<n>.js` |
 | `tagging/` | `tagging_new`, `tagging_list`, `tagging_detail`, `label_query` | `tagging_form`, `tagging_card` | `tagging_static`: `tagging-form-<n>.js`, depois do `record-form-<n>.js` |
 | `common/` | `record_new`, `record_list` e `record_detail`: bases das páginas do teste, da emissão e do incidente | `record_form`, que o formulário de cada módulo estende preenchendo o bloco `fields` com os painéis `record_fiscais`, `record_frequencies`, `record_place`, `record_status_field` e `record_attachments`; `placed_record_card`, o cartão da emissão e do incidente; `municipality_field`; e `entity_fields`, o painel de entidade e responsáveis, uma etapa por vez (`entity_required` false a deixa opcional; `has_responsibles` false tira os responsáveis, como na UTE) | `common_static`: `record-form-<n>.js`, partes comuns dos formulários de registro no evento (fiscais, entidade, responsáveis, frequências e anexos; ignora as que o formulário não tiver), carregado antes do JS do módulo, e `municipality-<n>.js`, município pelo ponto (emissão e incidente) |
@@ -30,7 +30,7 @@ No código, o nome começa pela pasta do módulo: `events/event_list.html`, `eve
 | `issues/` | `issue_new`, `issue_list`, `issue_detail` | `issue_form` | sem JS próprio: usa os de `common/` |
 | `fiscais/` | `fiscal_list` (diretório de fiscais) | — | `fiscais_static`: `fiscais-<n>.css` e `fiscais-<n>.js` |
 | `utes/` | `ute_new`, `ute_list`, `ute_detail` | `ute_form`; `ute_field`, o campo UTE do teste e da emissão; `ute_comparison`, a comparação mostrada na consulta dos dois; `ute_authorized`, a tabela de frequências autorizadas | `utes_static`: `utes-<n>.css` e `ute-form-<n>.js` (estações) |
-| `tickets/` | `ticket_layout` (moldura do menu), `ticket_list`, `ticket_detail`, `ticket_new`, `ticket_edit` | `ticket_form` | `tickets_static`: `tickets-<n>.css`; sem JS próprio |
+| `tickets/` | `ticket_layout` (moldura do menu), `ticket_list`, `ticket_detail`, `ticket_new`, `ticket_edit` | `ticket_form` | `tickets_static`: `tickets-<n>.css`; sem JS próprio: o painel de anexos é o de `common/` (`record_attachments`, com `attachments-<n>.js`) |
 
 O teste, a emissão e o incidente têm as mesmas três telas. Elas são escritas uma vez, nas bases de `common/`, e a página de cada módulo só a estende e inclui o próprio formulário (bloco `record_form`) ou cartão (bloco `record_card`). Um componente usado por vários módulos vai para `layout/partials/` se pertencer à moldura (diálogos, seletores, avisos); senão, fica nos `partials/` do módulo dono do dado e os demais o incluem pelo nome (`events/partials/label_svg.html`).
 
@@ -61,7 +61,7 @@ Ordem de carga: os temas e `layout-<n>.css` vêm de `layout/base.html`. Depois, 
 
 ## 4. JavaScript
 
-- `layout/static/js/app-<n>.js` reúne os comportamentos globais acionados por `data-*`: seletor de evento (`data-url`), `data-fecha-fora` e `data-abre-dialogo`, além do menu do usuário, do menu lateral, do aviso e do carregamento.
+- `layout/static/js/app-<n>.js` reúne os comportamentos globais acionados por `data-*`: seletor de evento (`data-url`), `data-fecha-fora` e `data-abre-dialogo`, `data-menu-cabecalho` (submenus do cabeçalho e menu do usuário), além do menu lateral, do aviso e do carregamento.
 - Todo envio de formulário já abre o diálogo de carregamento (`layout/partials/loading_dialog.html`): GET mostra "Pesquisando" e POST, "Salvando". O formulário que faz outra coisa troca o título com `data-carregando` ("Excluindo", "Carregando"). Não crie outro diálogo.
 - Lista montada por campos e um botão de adicionar leva, em cada item, o lápis (`teste-editar`) e o X (`teste-remover`). O lápis vem de `layout/static/js/editable-list-<n>.js` (`window.EditableList`), carregado antes do script do formulário.
 - Cada formulário tem um arquivo `<modulo>/static/js/<funcionalidade>-<n>.js`, carregado no fim do próprio template.
@@ -71,7 +71,7 @@ Ordem de carga: os temas e `layout-<n>.css` vêm de `layout/base.html`. Depois, 
 
 ## 5. Cache
 
-Ao alterar um CSS ou JS, o navegador precisa recebê-lo com outro endereço. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos que mudam levam a versão no nome (`layout-21.css`, `forms-20.css`, `tagging-form-14.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
+Ao alterar um CSS ou JS, o navegador precisa recebê-lo com outro endereço. O gateway público (`fiscalizacao.anatel.gov.br/rffusion`) guarda os estáticos ignorando o `?v=`; por isso os arquivos que mudam levam a versão no nome (`layout-22.css`, `forms-20.css`, `tagging-form-14.js`). Ao alterar um deles, renomeie-o com o número seguinte e atualize o template que o carrega e as menções no README.
 
 ## 6. Identidade visual
 

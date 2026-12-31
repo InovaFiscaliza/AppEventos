@@ -19,10 +19,10 @@
     <ul class="consulta-cartoes">
         {% for ticket in tickets %}
         <li>
-            <a class="wf-panel consulta-cartao{% if ticket.DEVOLVIDO %} ticket-devolvido{% endif %}"
+            <a class="wf-panel consulta-cartao{% if ticket.sent_back %} ticket-devolvido{% endif %}"
                href="{{ url_for('ticket_detail', ticket_id=ticket.ID_TICKET) }}">
                 <span class="ticket-selos">
-                    {% if ticket.DEVOLVIDO %}<span class="consulta-situacao ticket-selo-devolvido">Devolvido</span>{% endif %}
+                    {% if ticket.sent_back %}<span class="consulta-situacao ticket-selo-devolvido">{{ ticket.sent_back }}</span>{% endif %}
                     <span class="consulta-situacao consulta-{{ ticket.status_class }}">{{ ticket.status }}</span>
                 </span>
                 <strong>Ticket {{ ticket.ID_TICKET }} · Prioridade {{ ticket.priority | lower }}</strong>

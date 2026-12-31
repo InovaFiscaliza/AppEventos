@@ -1,7 +1,8 @@
 # Container appEventos FastAPI
 
-Pasta autocontida para transferência ao repositório do appEventos. Segue o
-[contrato local](ARCHITECTURE.md) e o [ambiente de execução](ENVIRONMENT.md).
+Imagem, deploy e supervisão do container da aplicação. Segue o
+[contrato local](ARCHITECTURE.md) e o [ambiente de execução](ENVIRONMENT.md). O
+banco tem [guia próprio](../appEventos-postgres/README.md).
 
 O deploy constrói uma imagem Debian 13 atualizada (`apt-get upgrade` no build)
 com NGINX, SSH, git, cliente do PostgreSQL 17 (`psql`, `pg_dump`), `uv` e o
@@ -45,7 +46,22 @@ podman stop appeventos-fastapi && podman rm appeventos-fastapi
 ./deploy-appeventos.sh
 ```
 
-Sem `SSH_PASSWORD`, a senha do SSH é `changeme` (veja Acessos).
+O deploy lê estas variáveis do ambiente de quem o executa, todas opcionais:
+
+| Variável | Sem ela |
+|---|---|
+| `SSH_PASSWORD` | A senha do SSH é `changeme` (veja Acessos) |
+| `APPEVENTOS_ATTACHMENTS_DIR` | Anexos em `$HOME/appeventos-dados/anexos` |
+| `EFISCALIZA_CA_FILE` (caminho dentro do container) | CA em `src/.secret/efiscaliza-ca.pem` |
+| `SESSION_SECRET` | Chave criada pelo deploy em `$HOME/appeventos-dados/session-secret` |
+| `APP_MODULE` | `bootstrap:app` |
+
+As demais [variáveis da aplicação](../../README.md#executar-localmente) não são
+repassadas ao container. A chave de sessão é criada no primeiro deploy e
+reaproveitada nos seguintes, para que o evento e o modo escolhidos sobrevivam aos
+reinícios. Não a versione nem a compartilhe: quem a tem pode forjar o cookie de
+sessão. Um container criado antes desse recurso precisa ser recriado para
+recebê-la.
 
 O instalador recusa substituir um container existente. O build instala as
 dependências da imagem e não instala pacotes no host. No volume compartilhado,
@@ -53,7 +69,7 @@ o container só altera o `.venv` do projeto. O diretório é montado com `:z` pa
 SELinux com o container PostgreSQL do appEventos. Os arquivos da aplicação
 permanecem no host; não são servidos diretamente pelo NGINX.
 
-Os anexos (testes de etiquetagem, emissões e incidentes) ficam fora do código,
+Os anexos (testes de etiquetagem, emissões, incidentes e tickets) ficam fora do código,
 em `$HOME/appeventos-dados/anexos` do usuário dono do Podman (partição `/home`),
 criado pelo deploy se não existir. `APPEVENTOS_ATTACHMENTS_DIR` troca esse
 caminho. No container, a pasta aparece em `/var/lib/appeventos/anexos`, montada
@@ -94,10 +110,13 @@ O container reinicia com `unless-stopped`. A saída inesperada de Uvicorn, NGINX
 ou SSH encerra o runtime e seus demais processos. Com o entrypoint atualizado,
 execute `/appEventos/AppEventos/shell/reiniciar-fastapi.sh` dentro do contêiner
 para carregar alterações em Python. O script reinicia o Uvicorn e verifica
-`/health` pelo NGINX, sem interromper o SSH. Em um container que ainda usa o
-entrypoint anterior, instale o novo entrypoint e reinicie o container uma vez
-para ativar o supervisor. Alterações na imagem exigem reconstruí-la e recriar
-o container. O deploy preserva recursos em caso de falha para diagnóstico.
+`/health` pelo NGINX, sem interromper o SSH. Para depurar o serviço em execução,
+veja [Depurar no VS Code](../../README.md#depurar-no-vs-code).
+
+Em um container que ainda usa o entrypoint anterior, instale o novo entrypoint e
+reinicie o container uma vez para ativar o supervisor. Alterações na imagem
+exigem reconstruí-la e recriar o container. O deploy preserva recursos em caso de
+falha para diagnóstico.
 
 A credencial SSH inicial é `root/changeme`. Para outra senha, forneça
 `SSH_PASSWORD` pelo ambiente antes do deploy.

@@ -50,8 +50,9 @@ A infraestrutura do appEventos é composta por dois ambientes principais:
 |---|---:|---:|
 | SSH | 9087 | 22 |
 | HTTP / NGINX | 9088 | 80 |
-| PostgreSQL | 9089 | 5432 |
-| pgAdmin | 9090 | 80 |
+| SSH do PostgreSQL | 2228 | 22 |
+| PostgreSQL | 9085 | 5432 |
+| pgAdmin | 9086 | 8080 |
 
 Não alterar os mapeamentos de portas sem autorização explícita.
 

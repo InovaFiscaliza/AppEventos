@@ -1,15 +1,12 @@
-{# Situação da emissão suspeita ou do incidente (CO_SITUACAO, TB_SITUACAO). #}
+{# Situação da emissão suspeita ou do incidente (CO_SITUACAO, TB_SITUACAO), só para leitura: #}
+{# acompanha o ticket do registro. No cadastro não aparece, porque todo registro começa pendente. #}
+{% if status_code is defined %}
 <div class="form-field">
-    <label for="{{ page.prefix }}-situacao">Situação <span class="obrigatorio">*</span></label>
-    <div class="select-shell">
-        <select id="{{ page.prefix }}-situacao" name="status_code" class="form-control" required>
-            <option value="">Selecione...</option>
-            {% for item in options.statuses %}
-            <option value="{{ item.CO_SITUACAO }}"
-                    {%- if form.status_code == item.CO_SITUACAO %} selected{% endif %}>
-                {{ item.DE_SITUACAO }}
-            </option>
-            {% endfor %}
-        </select>
-    </div>
+    <label for="{{ page.prefix }}-situacao">Situação</label>
+    {% for item in options.statuses if item.CO_SITUACAO == status_code %}
+    <input id="{{ page.prefix }}-situacao" class="form-control" type="text" value="{{ item.DE_SITUACAO }}"
+           aria-describedby="{{ page.prefix }}-situacao-ajuda" disabled>
+    {% endfor %}
+    <p id="{{ page.prefix }}-situacao-ajuda" class="teste-ajuda">Muda quando o ticket é concluído ou reaberto.</p>
 </div>
+{% endif %}

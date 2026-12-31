@@ -28,7 +28,7 @@ def test_save_builds_the_issue(
     team_client.post(FORM_URL, data={**ISSUE_FORM, **changes})
 
     (issue,) = records.inserted
-    assert (issue.type_code, issue.status_code) == ("BSR", "PENDENTE")
+    assert issue.type_code == "BSR"
     assert (issue.entity, issue.responsibles) == (None, ())
     assert issue.frequencies == frequencies
     assert issue.municipality_ibge_code == 3304557
@@ -45,7 +45,6 @@ def test_save_builds_the_issue(
         ({"type_code": "OUTRO"}, "Escolha o tipo de incidente."),
         ({"location": " "}, "Informe o local ou a referência do incidente."),
         ({"municipality_ibge_code": ""}, "Escolha o município do incidente."),
-        ({"status_code": ""}, "Escolha a situação do incidente."),
     ],
 )
 def test_save_rejects_invalid_data(

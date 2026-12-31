@@ -34,6 +34,16 @@ if podman container exists "$container_name"; then
     echo "ERROR: $container_name already exists; no resources were replaced." >&2
     exit 1
 fi
+# Chave que assina as sessões: criada uma vez e reaproveitada nas recriações.
+if [[ -z "${SESSION_SECRET:-}" ]]; then
+    session_secret_file="$HOME/appeventos-dados/session-secret"
+    if [[ ! -s "$session_secret_file" ]]; then
+        mkdir -p "$(dirname "$session_secret_file")"
+        (umask 077; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$session_secret_file")
+    fi
+    SESSION_SECRET="$(<"$session_secret_file")"
+fi
+export SESSION_SECRET
 podman network inspect podman >/dev/null
 podman build --pull=always --build-arg "PYTHON_VERSION=$python_version" \
     --build-arg "PLAYWRIGHT_VERSION=$playwright_version" \
@@ -44,6 +54,7 @@ podman run -d \
     --restart unless-stopped --network podman \
     -p 9087:22 -p 9088:80 \
     -e EFISCALIZA_CA_FILE \
+    -e SESSION_SECRET \
     -e SSH_PASSWORD -e "APP_MODULE=${APP_MODULE:-bootstrap:app}" \
     -v /appEventos:/appEventos:z \
     -v "$attachments_dir":/var/lib/appeventos/anexos:Z \

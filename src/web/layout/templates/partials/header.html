@@ -1,3 +1,17 @@
+{% from "layout/partials/module_types.html" import registration_types, query_types %}
+
+{# Submenu de um módulo: abre com o mouse, o toque ou o teclado (app-<n>.js). name: um por vez. #}
+{% macro submenu(title, types, current) %}
+<details class="app-submenu" name="submenu-cabecalho" data-menu-cabecalho>
+    <summary>{{ title }}</summary>
+    <nav class="app-submenu-opcoes" aria-label="Opções de {{ title }}">
+        {% for key, (label, route) in types.items() %}
+        <a href="{{ url_for(route) }}"{% if key == current %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+    </nav>
+</details>
+{% endmacro %}
+
 {# As camadas externas são exigidas pelos temas em layout/static/css. #}
 <header class="header">
     <div class="header-top conteudo-centralizado">
@@ -21,9 +35,9 @@
                         <a href="{{ url_for('event_page', event_id=active_event_id) if active_event else url_for('index') }}">Evento</a>
                         {# No evento de outra equipe, só há o que consultar. #}
                         {% if offers_registration is not defined or offers_registration %}
-                        <a href="{{ url_for('registration') }}">Cadastro</a>
+                        {{ submenu("Cadastro", registration_types, registration_type) }}
                         {% endif %}
-                        <a href="{{ url_for('index') }}consulta">Consulta</a>
+                        {{ submenu("Consulta", query_types, query_type) }}
                         <a href="{{ url_for('index') }}tickets">Tickets</a>
                         {# O diretório de fiscais só aparece nos modos Administrador e Desenvolvedor. #}
                         {% if event_permissions is defined and event_permissions.is_elevated %}

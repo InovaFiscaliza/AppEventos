@@ -8,9 +8,11 @@ from psycopg import Error
 
 from src.infra.db_handler import DbRow
 from src.modules.common.models import (
-    TICKET_CHECKED,
-    TICKET_CREATED,
+    RECORD_PENDING,
+    RECORD_SETTLED,
+    TICKET_CLOSED,
     TICKET_IN_PROGRESS,
+    TICKET_PENDING,
     TICKET_REPORTED,
 )
 from src.modules.events.event_handler import EventHandler
@@ -104,10 +106,10 @@ def event_numbers(
     """
     tickets = records["tickets"]
     ticket_parts = [
-        ("Criados", tickets.get(TICKET_CREATED, 0)),
+        ("Pendentes", tickets.get(TICKET_PENDING, 0)),
         ("Em andamento", tickets.get(TICKET_IN_PROGRESS, 0)),
         ("Relatados", tickets.get(TICKET_REPORTED, 0)),
-        ("Conferidos", tickets.get(TICKET_CHECKED, 0)),
+        ("Concluídos", tickets.get(TICKET_CLOSED, 0)),
     ]
     tagging = records["tagging"]
     tests = _number_box("Testes de etiquetagem", "teste-e-etiquetagem", [])
@@ -213,14 +215,14 @@ def _record_parts(counts: dict[str, int], settled_label: str) -> list[tuple[str,
 
     Args:
         counts (dict[str, int]): Quantidade por CO_SITUACAO (TB_SITUACAO).
-        settled_label (str): Rótulo dos já relatados, no gênero do registro.
+        settled_label (str): Rótulo dos já concluídos, no gênero do registro.
 
     Returns:
         list[tuple[str, int]]: Pendentes e concluídos.
     """
     return [
-        ("Pendentes", counts.get("PENDENTE", 0)),
-        (settled_label, counts.get("RELATADA", 0)),
+        ("Pendentes", counts.get(RECORD_PENDING, 0)),
+        (settled_label, counts.get(RECORD_SETTLED, 0)),
     ]
 
 

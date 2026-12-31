@@ -1,4 +1,4 @@
-{# Painel de anexos de um registro (TB_<TABELA>_ANEXO). Os arquivos novos vão no campo #}
+{# Painel de anexos de um registro ou ticket (TB_<TABELA>_ANEXO). Os arquivos novos vão no campo #}
 {# attachments; o JS soma as escolhas e confere tipo e tamanho antes do envio. Os já #}
 {# gravados (consulta) abrem pelo link e, na edição, a caixa Excluir os marca em #}
 {# removed_attachment_ids. Recebe page, record_id, form, attachments, attachment_rules, #}
@@ -63,3 +63,4 @@
     <ul id="anexos-novos" class="teste-anexos-lista" aria-live="polite" aria-label="Arquivos a enviar"></ul>
     <p id="anexos-vazio" class="teste-anexos-vazio"{% if saved_attachments %} hidden{% endif %}>Nenhum anexo adicionado.</p>
 </fieldset>
+<script src="{{ url_for('common_static', path='js/attachments-1.js') }}" defer></script>

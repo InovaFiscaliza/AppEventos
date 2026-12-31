@@ -22,9 +22,9 @@
     overflow-wrap: anywhere;
 }
 
-/* ===== Devolução ===== */
+/* ===== Devolução e reabertura ===== */
 
-/* Cor, ícone e texto juntos: o ticket devolvido pede ação do fiscal. */
+/* Cor, ícone e texto juntos: o ticket que voltou pede ação do fiscal. */
 .wf-panel.ticket-devolvido {
     border-color: var(--color-warning);
     border-inline-start-width: 4px;
@@ -88,6 +88,7 @@
 
 .ticket-registros,
 .ticket-historico,
+.ticket-evidencias,
 .ticket-opcoes {
     display: grid;
     gap: 0.5rem;
@@ -131,8 +132,8 @@
     cursor: pointer;
 }
 
-/* O tema tira a aparência nativa das caixas de seleção, e elas somem. */
-.desktop .ticket-opcoes input[type="checkbox"] {
+/* O tema tira a aparência nativa das caixas e dos botões de opção, e eles somem. */
+.desktop .ticket-opcoes input:is([type="checkbox"], [type="radio"]) {
     appearance: auto;
     flex: none;
     width: 18px;
@@ -141,8 +142,30 @@
     accent-color: var(--color-primary);
 }
 
+/* ===== Tratamento ===== */
+
+.ticket-acoes {
+    max-height: none;
+    margin-bottom: 1rem;
+}
+
+/* Alinha o botão de opção à primeira linha do rótulo. */
+.desktop .ticket-acoes input[type="radio"] {
+    margin-top: 0.1875rem;
+}
+
+.ticket-tratamento > .teste-ajuda {
+    margin-bottom: 0.75rem;
+}
+
+.ticket-acoes small {
+    display: block;
+    color: var(--wf-text-muted);
+    font-size: var(--fonte-pequena);
+}
+
 /* O tema fixa a altura dos campos; o texto do tratamento precisa de espaço. */
-.ticket-painel textarea.form-control {
+.ticket-tratamento textarea.form-control {
     height: auto;
     min-height: 6rem;
 }
